@@ -133,8 +133,8 @@ No Plan, mapping file or producer workspace is required alongside the pinned pub
 Consumers own deployment-role mapping, installer formats, source compatibility and offline dependency
 completeness. NVKR admits an explicit named-output selection and the versioned AICR inventory encoding as
 a byte-changing packaging relationship. This inventory contains artifact facts, not topology, values or
-installation order. Management seed/site bundles are designed under
-[ADR-34](0034-management-cluster-bundle-inputs.md), not implemented. Product-owned deployment content lives
+installation order. Management seed/site bundle inputs follow
+[ADR-34](0034-management-cluster-bundle-inputs.md). Product-owned deployment content lives
 as AICR recipes and configs beside its NVKR producer catalog and is captured by content. AICR owns the schema,
 selection, binding composition, rendering and layout. NVKR's plan-time reader checks binding names and kinds
 only; selected-component coverage remains AICR's responsibility. These concerns do not become an NVKR-owned

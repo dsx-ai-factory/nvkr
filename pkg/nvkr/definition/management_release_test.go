@@ -35,9 +35,6 @@ func TestManagementReleaseClosure(t *testing.T) {
 	if _, ok := outputs["aicr-inventory"]; !ok {
 		t.Fatal("release lost aicr-inventory")
 	}
-	if _, ok := outputs["management-seed-provisioned"]; ok {
-		t.Fatal("seed requires the deferred catalog inputs")
-	}
 	raw, err := os.ReadFile(filepath.Join(root, "inputs/catalogs/management-clusters/registry.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -53,16 +50,14 @@ func TestManagementReleaseClosure(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &registry); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ arch, output string }{
-		{"amd64", "management-site-capnico"},
-	} {
-		t.Run(tc.arch, func(t *testing.T) {
-			bundle, ok := outputs[tc.output]
-			if !ok || bundle.Format != OutputBundle || bundle.Platform != "linux/"+tc.arch {
+	for _, config := range []string{"seed-provisioned", "site-capnico"} {
+		t.Run(config, func(t *testing.T) {
+			bundle, ok := outputs["management-"+config]
+			if !ok || bundle.Format != OutputBundle || bundle.Platform != "linux/amd64" {
 				t.Fatal("missing native bundle output")
 			}
 			inventory := "management-inventory"
-			if !slices.Contains(bundle.Components, inventory) || !slices.Contains(bundle.Components, "site-capnico-recipe") || !slices.Contains(bundle.Components, "site-capnico") {
+			if !slices.Equal(bundle.Components, []string{inventory, config, config + "-recipe"}) {
 				t.Fatal("incomplete bundle component closure")
 			}
 			tool := slices.IndexFunc(effective.InternalTools, func(tool InternalTool) bool { return tool.Name == "management-runtime" })
@@ -70,7 +65,7 @@ func TestManagementReleaseClosure(t *testing.T) {
 				t.Fatal("bundle lacks native in-Run runtime")
 			}
 			executable := "management-aicr"
-			for _, producer := range []string{"site-capnico", "site-capnico-recipe"} {
+			for _, producer := range []string{config, config + "-recipe"} {
 				if registry.Components[producer].Tool != executable {
 					t.Fatalf("%s lost its distinct native executable", producer)
 				}
@@ -169,6 +164,8 @@ func checkManagementReleaseMaterials(materials map[string]string) error {
 		"cert-manager-acmesolver-image", "cert-manager-cainjector-image",
 		"cert-manager-controller-image", "cert-manager-startupapicheck-image",
 		"cert-manager-webhook-image", "controller-chart", "controller-profiles",
+		"cluster-api-provider-provisioned", "provisioned-provider-chart",
+		"seed-postgresql", "seed-postgresql-image",
 		"csi-node-driver-registrar-image", "nvke-controller", "postgresql",
 		"postgresql-image", "spiffe-csi-image", "spire", "spire-agent-image",
 		"spire-bash-image", "spire-controller-manager-image", "spire-crds",
@@ -209,6 +206,8 @@ func TestManagementReleaseMaterialMapping(t *testing.T) {
 	}{
 		{"complete", func(map[string]string) {}, false},
 		{"missing image", func(m map[string]string) { delete(m, "nktp-lgtm-image") }, true},
+		{"site database for seed", func(m map[string]string) { m["seed-postgresql"] = "postgresql" }, true},
+		{"site provider for seed", func(m map[string]string) { m["cluster-api-provider-provisioned"] = "capnico-controller" }, true},
 		{"same-format substitution", func(m map[string]string) {
 			m["nktp-collector-image"] = "management-nktp-operator-image"
 		}, true},

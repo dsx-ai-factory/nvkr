@@ -32,6 +32,10 @@ smoke:
   # Their signatures, provenance and membership remain required; any authored embedded metadata is checked strictly.
   # Helm and disk outputs have their own fixed non-tool format rule and are not listed here.
   nonToolOutputs:
+    - output: management-seed-provisioned
+      kind: bundle-oci
+      components: [management-inventory, seed-provisioned, seed-provisioned-recipe]
+      reason: bundle-archive
     - output: management-site-capnico
       kind: bundle-oci
       components: [management-inventory, site-capnico, site-capnico-recipe]
@@ -190,6 +194,10 @@ smoke:
     - output: postgresql-image
       kind: oci
       components: [postgresql-image]
+      reason: deployment-image
+    - output: seed-postgresql-image
+      kind: oci
+      components: [seed-postgresql-image]
       reason: deployment-image
     - output: spiffe-csi-image
       kind: oci

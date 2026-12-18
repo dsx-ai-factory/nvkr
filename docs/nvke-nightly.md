@@ -243,7 +243,7 @@ the legacy published-artifact consumer. The maintained signed candidate is the c
 
 The generated `nvkr-run-nvke-nightly.yml` producer uses the complete
 [release composite](../inputs/definitions/nvke/nvke-release.composite.yaml), including
-its package-derived inventories and the site-capnico bundle, with its own
+its package-derived inventories and the seed and site bundles, with its own
 [Environment](../inputs/environments/github-nvke-nightly.yaml). On first dispatch
 it freezes main once for from-source producers in `dsx-ai-factory/nvke`, `dsx-ai-factory/ovn-kubernetes`,
 `dsx-ai-factory/cluster-api-provider-nico` and `NVIDIA/aicr`. Released executable pins, including AICR, and acquired
@@ -292,9 +292,9 @@ Generation does not create credentials, registry permissions, retention policies
 
 ### Management bundle integration
 
-The release composite selects `management-site-capnico`, produced on AMD64,
-alongside `aicr-inventory`. This architecture-neutral bundle references the complete
-two-platform image indexes. Its
+The release composite selects `management-seed-provisioned` and `management-site-capnico`
+alongside `aicr-inventory`. Both architecture-neutral bundles are produced on AMD64
+and reference complete two-platform image indexes. Their
 internal AICR runtime is built within the Run; AICR remains a separately pinned
 executable. ARM64 execution must retain its own result and evidence outside Release
 membership; the AMD64 result does not cover it. The management NKTP chart and its
@@ -308,10 +308,10 @@ coverage, and fixed verification checks the bundle before import. A missing
 package, failed resolver or verification step, or incomplete evidence prevents
 the complete Release.
 
-The follow-up **Seed management release wiring** will add
-`management-seed-provisioned` after [issue #622](https://github.com/dsx-ai-factory/nvkr/issues/622)
-resolves the seed PostgreSQL choice and the catalog supplies the provisioned-provider
-chart and seed config. This site-only selection does not satisfy seed acceptance.
+The seed uses the provisioned provider and NVKE PostgreSQL 0.1.2. Nightly builds
+both charts from its frozen NVKE commit. The seed PostgreSQL image remains pinned;
+the packaging recipe rejects a different default image digest. The site keeps
+CAPNICo and Bitnami PostgreSQL.
 
 Management bundles are reference-only. They carry chart coordinates and versions and
 image-index references, not chart archives or container images. The operator supplies

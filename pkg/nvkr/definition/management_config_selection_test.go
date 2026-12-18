@@ -17,6 +17,7 @@ import (
 
 type managementConfigSelection struct {
 	output string
+	stage  string // recipe or bundle; both producers of one output must select its config
 	config string
 	data   []byte
 	mode   uint32
@@ -26,14 +27,18 @@ type managementConfigSelection struct {
 // Compare config identity, not output names: two differently named bundles can
 // still select the same config. Captured bytes must match the product-owned file.
 func checkManagementConfigSelection(configs map[string][]byte, selected []managementConfigSelection) error {
-	seen := make(map[string]string)
+	seen := make(map[[2]string]string)
 	for _, selection := range selected {
 		data, exists := configs[selection.config]
 		if !exists {
 			return fmt.Errorf("output %s selects unknown config %s", selection.output, selection.config)
 		}
-		if prior, exists := seen[selection.config]; exists {
-			return fmt.Errorf("outputs %s and %s duplicate config %s", prior, selection.output, selection.config)
+		key := [2]string{selection.stage, selection.config}
+		if prior, exists := seen[key]; exists {
+			return fmt.Errorf("outputs %s and %s duplicate config %s for %s", prior, selection.output, selection.config, selection.stage)
+		}
+		if selection.output != "management-"+strings.TrimSuffix(filepath.Base(selection.config), ".yaml") {
+			return fmt.Errorf("output %s %s selects wrong config %s", selection.output, selection.stage, selection.config)
 		}
 		if !bytes.Equal(data, selection.data) {
 			return fmt.Errorf("output %s captured different bytes for %s", selection.output, selection.config)
@@ -44,21 +49,35 @@ func checkManagementConfigSelection(configs map[string][]byte, selected []manage
 		if selection.digest != fmt.Sprintf("sha256:%x", sha256.Sum256(data)) {
 			return fmt.Errorf("output %s captured different digest for %s", selection.output, selection.config)
 		}
-		seen[selection.config] = selection.output
+		seen[key] = selection.output
 	}
 	for config := range configs {
-		if _, exists := seen[config]; !exists {
-			return fmt.Errorf("missing config %s", config)
+		for _, stage := range []string{"recipe", "bundle"} {
+			if _, exists := seen[[2]string{stage, config}]; !exists {
+				return fmt.Errorf("missing config %s for %s", config, stage)
+			}
 		}
 	}
 	return nil
 }
 
+// swapStage exchanges the outputs of the first two selections at one stage.
+func swapStage(s []managementConfigSelection, stage string) []managementConfigSelection {
+	var at []int
+	for i := range s {
+		if s[i].stage == stage {
+			at = append(at, i)
+		}
+	}
+	s[at[0]].output, s[at[1]].output = s[at[1]].output, s[at[0]].output
+	return s
+}
+
 func TestManagementReleaseConfigSelection(t *testing.T) {
 	root := "../../.."
 	paths, err := filepath.Glob(filepath.Join(root, "inputs/catalogs/management-clusters/configs/*.yaml"))
-	if err != nil || len(paths) == 0 {
-		t.Fatalf("list product configs: %v (%d files)", err, len(paths))
+	if err != nil || len(paths) != 2 {
+		t.Fatalf("expected seed and site configs: %v (%d files)", err, len(paths))
 	}
 	configs := make(map[string][]byte)
 	for _, path := range paths {
@@ -107,6 +126,15 @@ func TestManagementReleaseConfigSelection(t *testing.T) {
 				mutate    func([]managementConfigSelection) []managementConfigSelection
 			}{
 				{"missing config", "missing config", func(s []managementConfigSelection) []managementConfigSelection { return s[1:] }},
+				{"missing recipe", "for recipe", func(s []managementConfigSelection) []managementConfigSelection {
+					return slices.DeleteFunc(s, func(selection managementConfigSelection) bool { return selection.stage == "recipe" })
+				}},
+				{"swapped seed and site bundles", "bundle selects wrong config", func(s []managementConfigSelection) []managementConfigSelection {
+					return swapStage(s, "bundle")
+				}},
+				{"swapped seed and site recipes", "recipe selects wrong config", func(s []managementConfigSelection) []managementConfigSelection {
+					return swapStage(s, "recipe")
+				}},
 				{"duplicate under distinct output name", "duplicate config", func(s []managementConfigSelection) []managementConfigSelection {
 					duplicate := s[0]
 					duplicate.output += "-other-native"
@@ -175,14 +203,14 @@ func extractManagementConfigSelections(output string, nodes []managementPlanNode
 		if err := json.Unmarshal(node.Command, &command); err != nil {
 			return nil, err
 		}
-		if len(command) == 0 || command[0] != "bundle" {
+		if len(command) == 0 || (command[0] != "bundle" && command[0] != "recipe") {
 			continue
 		}
 		i := slices.Index(command, "--config")
 		if i < 0 || slices.Contains(command[i+1:], "--config") || slices.ContainsFunc(command, func(arg string) bool { return strings.HasPrefix(arg, "--config=") }) || i+1 >= len(command) || !strings.HasPrefix(command[i+1], "/nvkr/inputs/files/configs/") {
-			return nil, fmt.Errorf("management bundle %s has missing or unexpected config path", output)
+			return nil, fmt.Errorf("management %s %s has missing or unexpected config path", command[0], output)
 		}
-		selection := managementConfigSelection{output: output, config: strings.TrimPrefix(command[i+1], "/nvkr/inputs/files/")}
+		selection := managementConfigSelection{output: output, stage: command[0], config: strings.TrimPrefix(command[i+1], "/nvkr/inputs/files/")}
 		for _, file := range node.Files {
 			for _, entry := range file.Entries {
 				if entry.Path == selection.config {
@@ -212,7 +240,10 @@ func TestManagementConfigCommandExtraction(t *testing.T) {
 		{"repeated equals flag", "management-aicr", `["bundle","--config","/nvkr/inputs/files/configs/site-capnico.yaml","--config=/other/config.yaml"]`, true, 0},
 		{"unexpected path", "management-aicr", `["bundle","--config","/other/config.yaml"]`, true, 0},
 		{"unrelated bundle", "aicr", `["bundle","--config","/other/gb200.yaml"]`, false, 1},
-		{"management recipe", "management-aicr", `["recipe"]`, false, 1},
+		{"recipe missing flag", "management-aicr", `["recipe"]`, true, 0},
+		{"recipe unexpected path", "management-aicr", `["recipe","--config","/other/config.yaml"]`, true, 0},
+		{"management recipe", "management-aicr", `["recipe","--config","/nvkr/inputs/files/configs/site-capnico.yaml"]`, false, 2},
+		{"other management command", "management-aicr", `["version"]`, false, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			extra := managementPlanNode{BuilderType: "pinned-tool", Tool: tc.tool, Command: json.RawMessage(tc.command)}

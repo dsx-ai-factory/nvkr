@@ -775,8 +775,19 @@
     "name": "management-nktp-target-allocator-image"
   },
   {
+    "artifactId": "package/management-seed-provisioned",
+    "buildDigest": "sha256:b86d51c68b775b3d0b9c7304638c5e904c64e3d08a7fba2b50ef038aa00a082e",
+    "components": [
+      "management-inventory",
+      "seed-provisioned",
+      "seed-provisioned-recipe"
+    ],
+    "kind": "bundle-oci",
+    "name": "management-seed-provisioned"
+  },
+  {
     "artifactId": "package/management-site-capnico",
-    "buildDigest": "sha256:de9751bbbcbae0562536f3ad897f85bd4563e71ea30be36a22a7b72d78b10759",
+    "buildDigest": "sha256:7e7414199e9c0bf3b4222d518e035ab3765fcabc6fbd0e9b4ab802d8d8d9eb2f",
     "components": [
       "management-inventory",
       "site-capnico",
@@ -919,7 +930,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:dd94ca59c0ea0b1ec833366b1a605a8c0bdeff0c8e272b7e0a4547fdf2e78455",
+    "buildDigest": "sha256:97c070170300c2da5e096162d7d3fe79d7bf93450cc3ff2cde8bde8ec856f13a",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -944,7 +955,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:e287980c87da72f2beb14e9c595d213942be973fc660311537b1afd8958f5337",
+    "buildDigest": "sha256:17d99ebb3944fe00beea9821ef4ed6067f05f74066e7d848b37cdac2eeb48cd9",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -969,7 +980,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:cf1001a2606a6fd944b1a0de89cbff4a358b8d2ba63ec6c9365530a3b595854d",
+    "buildDigest": "sha256:9bcbf0c54aaeabd0b3955761b71b4859b86b9297cf7c05388de0c9c6042db414",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -994,7 +1005,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:c0460b13990882ba66bea44eb2ff11c254d63c1659f4494165e7bb319aa5b643",
+    "buildDigest": "sha256:0c613f9914c37f8fb4a6d73a4631a94c26e26fb4fe49e6917c9e8a0220738c36",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -1019,7 +1030,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:36464cfcb160153d5e5af79bdecd8c43002d06f6433960b50e4b2d14c8794da2",
+    "buildDigest": "sha256:8475aae1d800f1e2ed740f9df81330ddfbd9e1d7a50bbc6d7428109676d25605",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -1044,7 +1055,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-arm64/nvke-node-image",
-    "buildDigest": "sha256:44d1edf06d8d2698a1727551da489ff213d6059be9b38aa5744e32786175b90d",
+    "buildDigest": "sha256:4c6be4a695cdd9e94a4699abc1be334dfb415c5a6d2612547631cc03374a24f9",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -1069,7 +1080,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:7d16a9db79f1066189f21ee50b214b9391c493948db36f41e100d22990d68edb",
+    "buildDigest": "sha256:7c1900cff252b5d1a5998cc426ba9f4a0961a772b32e182b42bf6e48d6f264e8",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -1094,7 +1105,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-arm64/nvke-node-image",
-    "buildDigest": "sha256:caf34045c6039c85749e325ee31333df83be431d3e33f9296161bae69461aa9f",
+    "buildDigest": "sha256:bc565dc0f68795089649272bda2d3d99eebf175e03911e1df4e3d290398f9318",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -1238,6 +1249,50 @@
     ],
     "kind": "helm-oci",
     "name": "provisioned-provider-chart"
+  },
+  {
+    "artifactId": "package/seed-postgresql",
+    "buildDigest": "sha256:cfeab4e6d266c67db058b5182db77659cc1b6d65d78b5405c237b9903444504f",
+    "components": [
+      "seed-postgresql-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "seed-postgresql"
+  },
+  {
+    "artifactId": "package/seed-postgresql-image",
+    "buildDigest": "sha256:0a2d7fb88cad475a2a4f0e3c24d883ec2a2e663589181fa29e2baaaf425c2408",
+    "components": [
+      "seed-postgresql-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/seed-postgresql-image/linux/amd64/seed-postgresql-image",
+          "buildDigest": "sha256:2e7935289286b2d2339fe04e9e3cb8a27e53a0d230a8903fe7d9ae1519065d6c",
+          "buildTarget": "seed-postgresql-image/linux/amd64",
+          "component": "seed-postgresql-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/seed-postgresql-image/linux/amd64/seed-postgresql-image",
+          "sbomArtifactId": "sbom/seed-postgresql-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/seed-postgresql-image/linux/arm64/seed-postgresql-image",
+          "buildDigest": "sha256:af144933607cbcfdda91283f5bcb72fb88552749af554c0bd0e48fe036cc28a5",
+          "buildTarget": "seed-postgresql-image/linux/arm64",
+          "component": "seed-postgresql-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/seed-postgresql-image/linux/arm64/seed-postgresql-image",
+          "sbomArtifactId": "sbom/seed-postgresql-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "seed-postgresql-image"
   },
   {
     "artifactId": "package/spiffe-csi-image",

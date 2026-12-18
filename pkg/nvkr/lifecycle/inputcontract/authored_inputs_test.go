@@ -206,10 +206,11 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 			// pinned members for composites, which LoadDefinition alone refuses.
 			plan, err := lifecycle.CompileFiles(t.Context(), "inputs/definitions/"+tc.Definition, "inputs/environments/"+tc.Environment, "test")
 			if tc.Definition == "nvke/management.yaml" {
-				// This composite member is compiled through nvke-release.composite.yaml.
+				// The core member supplies the shared provisioned-provider chart
+				// runtime. The seed chart cannot run without that composite edge.
 				coded, ok := errors.AsType[*e.Error](err)
-				if plan != nil || !ok || coded.Code != e.CodeInvalidCatalog ||
-					err.Error() != `[NVKR-E-INVALID-CATALOG] internal tool "management-runtime" has no selected consumer` {
+				if plan != nil || !ok || coded.Code != e.CodeEngineCapability ||
+					err.Error() != `[NVKR-E-ENGINE-CAPABILITY] source producer "seed-postgresql-chart" lacks its native runtime producer` {
 					t.Fatalf("want standalone management member refusal, got %v", err)
 				}
 				return
