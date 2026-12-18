@@ -230,7 +230,7 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			// Frozen image builds must retain the matching composer, whose fixed
 			// binding set predates the three OS configuration packages.
 			switch filepath.Base(path) {
-			case "nvidia-tcg.json", "nvidia-local-kvm.json", "upstream-local-kvm.json", "nvidia-amd64-kvm.json", "native-local-kvm.json", "current-main-doca-ovs.json":
+			case "nvidia-tcg.json", "nvidia-local-kvm.json", "upstream-local-kvm.json", "native-local-kvm.json", "current-main-doca-ovs.json":
 				composer := overlay.Components["nvke-image-inputs"].Component
 				if composer == nil {
 					t.Fatal("frozen image overlay must pin its matching composer")
@@ -244,8 +244,12 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			// Source-role copies follow the release; frozen copies keep their reviewed pins.
 			tag, commit := nvkeFrozenTag, nvkeFrozenCommit
 			tree, epoch := nvkeFrozenTree, nvkeFrozenEpoch
-			if filepath.Base(path) == "ubuntu24.json" {
+			if filepath.Base(path) == "ubuntu24.json" || filepath.Base(path) == "nvidia-amd64-kvm.json" {
 				tag, commit, tree, epoch = release.Tag, release.Commit, release.TreeHash, release.SourceDateEpoch
+			}
+			// Replacing only the disk keeps the base composer, so its fixes reach the nightly.
+			if filepath.Base(path) == "nvidia-amd64-kvm.json" && (len(overlay.Components) != 1 || overlay.Components["nvke-node-image-amd64"].Component == nil) {
+				t.Fatal("AMD64 KVM overlay must replace only the node image")
 			}
 			if filepath.Base(path) == "current-main-doca-ovs.json" {
 				if overlay.Name != "nvke-current-main-doca-ovs" || len(overlay.Components) != 1 || overlay.Components["nvke-image-inputs"].Component == nil {
