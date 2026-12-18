@@ -380,10 +380,11 @@ Linux AMD64 and ARM64 are supported; foreign-architecture execution needs
 emulation and may affect timing and signal tests. If Docker keeps several platforms of the
 toolchain image, as its containerd image store can, admitting a platform other than the one Docker
 prefers needs Docker API 1.49 (Docker 28.1) or later. What counts is Docker's effective API version,
-so a `DOCKER_API_VERSION` below 1.49 has the same effect. When a pull of the platform still leaves
-Docker reporting another one, the error names the version in use if it can read it and it is below
-1.49; otherwise the error keeps Docker's own inspect failure. The selected toolchain image must
-provide Go and Make; Plan validation does not prove those tools are present.
+so a `DOCKER_API_VERSION` below 1.49 has the same effect. When Docker reports another platform and
+cannot be asked for this one, the error names the version in use if it can read it and it is below
+1.49, whether or not the image may be pulled. Otherwise a pulled image's error keeps Docker's own
+inspect failure, and an image that may not be pulled must be prepared again. The selected toolchain
+image must provide Go and Make; Plan validation does not prove those tools are present.
 Before staging any input, the executor admits that image for the suite's platform: it
 must already be in Docker with its pinned bytes for that platform, or Docker pulls that
 platform with your own Docker configuration, and a measured local image must be present.

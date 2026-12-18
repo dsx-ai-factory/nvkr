@@ -279,7 +279,14 @@ func TestEmulatedImageAdmission(t *testing.T) {
 		// An unreadable API version blames nothing and keeps the inspect error.
 		{"older Docker whose version is unreadable", "arm64", "arm64", "1.48", false, true, ImageAnonymous, e.CodeEngineCapability, 1,
 			"!Docker API 1.49", "requires API version 1.49"},
-		{"another platform on a scoped route", "arm64", "arm64", "1.49", false, false, ImageScopedReader, e.CodeEngineCapability, 0, "", ""},
+		// A route that may not pull asks for preparation again, unless the API is
+		// too old to name the platform, which preparing again cannot fix.
+		{"another platform on a scoped route", "arm64", "arm64", "1.49", false, false, ImageScopedReader, e.CodeEngineCapability, 0,
+			"repeat admitted preparation", ""},
+		{"older Docker on a scoped route", "arm64", "arm64", "1.48", false, false, ImageScopedReader, e.CodeEngineCapability, 0,
+			"needs Docker API 1.49 (Docker 28.1) or later, and the effective API version is 1.48", "requires API version 1.49"},
+		{"older Docker with an unreadable version on a scoped route", "arm64", "arm64", "1.48", false, true, ImageScopedReader, e.CodeEngineCapability, 0,
+			"repeat admitted preparation", ""},
 		{"absent", "", "amd64", "1.49", false, false, ImageAnonymous, "", 1, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

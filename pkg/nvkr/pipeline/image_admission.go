@@ -178,6 +178,13 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 	raw, err := inspect()
 	if err != nil {
 		if access != ImageAnonymous {
+			// Repeating preparation cannot help an API too old to name the
+			// platform, so say so; otherwise the image is simply missing.
+			if errors.Is(err, errVariantInspection) {
+				if api, below := apiBelow(ctx, output, inspectPlatformAPI); below {
+					return nil, olderAPI(err, platform, api)
+				}
+			}
 			return nil, e.Wrap(e.CodeEngineCapability, errPreparedImageUnavailable, "repeat admitted preparation")
 		}
 		if err := ctx.Err(); err != nil {
@@ -192,9 +199,7 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 			// store keeps several, and naming one needs image inspect --platform.
 			// Blame the API only when the effective version is below it.
 			if api, below := apiBelow(ctx, output, inspectPlatformAPI); below {
-				return nil, e.Wrap(e.CodeEngineCapability, err,
-					"Docker keeps several platforms of the image; admitting %s needs Docker API %s (Docker 28.1) or later, and the effective API version is %s",
-					platform, inspectPlatformAPI, api)
+				return nil, olderAPI(err, platform, api)
 			}
 			return nil, e.Wrap(e.CodeEngineCapability, err, "inspecting the %s variant of the pulled image", platform)
 		}
@@ -209,6 +214,14 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 // platform. It wraps the runtime's own error, which says why: a missing
 // variant, an older API, a timeout or a lost daemon connection.
 var errVariantInspection = errors.New("inspecting the image for the requested platform failed")
+
+// olderAPI refuses a platform that Docker's effective API version, api, is too
+// old to name.
+func olderAPI(err error, platform, api string) error {
+	return e.Wrap(e.CodeEngineCapability, err,
+		"Docker keeps several platforms of the image; admitting %s needs Docker API %s (Docker 28.1) or later, and the effective API version is %s",
+		platform, inspectPlatformAPI, api)
+}
 
 // inspectPlatformAPI is the Docker API version that adds image inspect --platform.
 const inspectPlatformAPI = "1.49"
