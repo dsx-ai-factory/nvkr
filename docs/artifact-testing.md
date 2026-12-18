@@ -253,7 +253,8 @@ The package then executes one bound suite at a time, holding the Run open for th
 
 1. Stage each input from the held Run into a private workspace as a read-only file: an
    executable is streamed and its bytes must be the bound build subject; an image is written as a
-   single-platform OCI archive that must hold the bound manifest, and its archive digest is recorded.
+   single-platform OCI archive that must hold the bound manifest, and its archive digest is rechecked
+   after the suite; the result records the manifest digest.
    Each input's output must be a Definition output name, which is always one file name; admission
    refuses any other before work starts.
 2. Import the exact test origin (repository, commit and tree) with the existing local source
