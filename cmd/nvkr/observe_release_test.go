@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,8 +30,12 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/assemble"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/conformance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/observation"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
@@ -46,6 +51,11 @@ import (
 // OCI metadata, evidence, certificate claims, subject binding, private execution
 // and receipt issuance remain enforced; no public test-only issuer is added.
 func observeReleaseFixture(t *testing.T) []string {
+	t.Helper()
+	return observeReleaseLayoutFixture(t, releaseBrowsePayloadFixture(t, "arm64").layout)
+}
+
+func observeReleaseLayoutFixture(t *testing.T, sourceLayout string) []string {
 	t.Helper()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -72,9 +82,8 @@ func observeReleaseFixture(t *testing.T) []string {
 		}
 		return raw
 	}
-	fixture := releaseBrowsePayloadFixture(t, "arm64")
 	layout := filepath.Join(t.TempDir(), "attested")
-	_, err = delivery.AttestPreparedEvidence(t.Context(), fixture.layout, layout, func(_ context.Context, subject string, raw []byte) ([]byte, error) {
+	_, err = delivery.AttestPreparedEvidence(t.Context(), sourceLayout, layout, func(_ context.Context, subject string, raw []byte) ([]byte, error) {
 		return bundle(subject, sbom.CycloneDXPredicateType, raw), nil
 	})
 	if err != nil {
@@ -246,6 +255,174 @@ func TestObserveAuthenticatedReleaseAndProfile(t *testing.T) {
 			out, err = runObserveTest(t, nil, bad...)
 			if cliErrorCode(err) != e.CodeUsage || out != "" {
 				t.Fatalf("profile admission: %v %s", err, out)
+			}
+		})
+	}
+}
+
+// Construct an ordinary publication with a two-platform image and subject-bound
+// SBOMs using the same public builders as delivery's image-index fixture.
+func observeImageRelease(t *testing.T) (string, delivery.ImageIndexDescription) {
+	t.Helper()
+	platforms := []string{"linux/amd64", "linux/arm64"}
+	var inputs []delivery.ImageIndexInput
+	for _, platform := range platforms {
+		dir := t.TempDir()
+		binary := filepath.Join(dir, "worker")
+		if err := os.WriteFile(binary, []byte("synthetic worker"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "image")
+		manifest, err := assemble.OCIImage(binary, "worker", 1, strings.TrimPrefix(platform, "linux/"), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inputs = append(inputs, delivery.ImageIndexInput{Platform: platform, LayoutPath: path, ManifestDigest: manifest})
+	}
+	index, err := delivery.AssembleImageIndex(t.Context(), platforms, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	desc, err := index.Description()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "index")
+	if err := index.WriteLayout(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	binding := &delivery.ImageIndexBinding{RequiredPlatforms: platforms}
+	var builds []ir.ImageIndexBuildChild
+	for _, child := range desc.Children {
+		build := digest.FromBytes([]byte("build " + child.Platform)).String()
+		binding.Children = append(binding.Children, delivery.ImageIndexChildBinding{Platform: child.Platform, ManifestDigest: child.ManifestDigest, Size: child.Size, BuildDigest: build, Component: "controller", BuildSubject: digest.FromBytes([]byte("export " + child.Platform)).String()})
+		builds = append(builds, ir.ImageIndexBuildChild{Platform: child.Platform, BuildDigest: build, Component: "controller"})
+	}
+	build, err := ir.ImageIndexBuildDigest(platforms, builds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := []delivery.ObjectInput{{Name: "controller", Kind: "container-image", ArtifactType: delivery.MediaOCIIndex, Path: path, Layout: true, SemanticDigest: desc.Digest, BlobDigest: desc.Digest, Output: &delivery.OutputBinding{Repository: "controller", Format: "oci", BuildDigest: build, Components: []string{"controller"}, ImageIndex: binding}}}
+	for _, child := range binding.Children {
+		bom, err := sbom.NewSubject(child.BuildDigest, child.Component, child.ManifestDigest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bom, err = sbom.ForSubject(bom, child.ManifestDigest, "build-output", child.BuildSubject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := bom.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		semantic, err := bom.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		objects = append(objects, delivery.ObjectInput{Name: "sbom-" + strings.TrimPrefix(semantic, "sha256:"), Kind: "sbom", ArtifactType: "application/vnd.cyclonedx+json", LayerMediaType: "application/vnd.cyclonedx+json", SemanticDigest: semantic, Bytes: raw, Evidence: &delivery.EvidenceBinding{Outputs: []string{"controller"}, Platform: child.Platform, Component: child.Component, Stage: "build-output", SubjectKind: "oci-manifest", SubjectDigest: child.ManifestDigest, InspectionInputDigest: child.BuildSubject}})
+	}
+	content, err := delivery.ContentDigest([]delivery.Output{{Name: "controller", Kind: "oci", Digest: desc.Digest, BuildDigest: build, Components: []string{"controller"}, ImageIndex: binding}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "release")
+	_, err = delivery.BuildPublicationRoot(t.Context(), root, delivery.PublicationRequest{Release: &delivery.ReleaseMetadata{DefinitionDigest: build, EnvironmentDigest: build, PlanDigest: build, ContentSubject: content}, Objects: objects})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, desc
+}
+
+func TestObserveAuthenticatedReleaseImagePlacement(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("normal lifecycle authentication requires Linux held static cosign execution")
+	}
+	// Clear ambient credentials before publishing the synthetic Release fixture.
+	_, _ = observeTLSAPI(t, nil)
+	root, index := observeImageRelease(t)
+	release := observeReleaseLayoutFixture(t, root)
+	releaseRepo, _, _ := strings.Cut(release[1], "@")
+	imageRepo := strings.TrimSuffix(releaseRepo, "/releases") + "/controller"
+	children := map[string]string{}
+	for _, child := range index.Children {
+		children[child.Platform] = child.ManifestDigest
+	}
+	profile := observation.ComparisonProfile{ExpectedClusterUID: "cluster-uid", Placements: []observation.ExpectedPlacement{{PlacementID: "controller", OutputName: "controller", Selector: observation.WorkloadSelector{Namespace: "ns-a", ContainerName: "main"}, ExpectedCount: 1, ExpectedPlatform: "linux/arm64"}}}
+	raw, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "profile.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, runtimeDigest string
+		reason              string
+		denied              bool
+		outcome             observation.ComparisonOutcome
+		code                e.Code
+		exit                int
+		coverage            observation.Coverage
+	}{
+		{"matched", children["linux/arm64"], "native-manifest-match", false, observation.OutcomeMatched, "", 0, observation.CoverageComplete},
+		{"wrong native child", children["linux/amd64"], "different-manifest", false, observation.OutcomeMismatched, "", 0, observation.CoverageComplete},
+		{"unknown digest", digest.FromBytes([]byte("unknown runtime image")).String(), "unknown-digest-kind", false, observation.OutcomeUnverified, "", 0, observation.CoverageComplete},
+		{"denied pods", "", "", true, observation.OutcomeUnverified, e.CodeObservationDenied, 57, observation.CoverageUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live, _ := observeTLSAPI(t, func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/api/v1/namespaces/ns-a/pods" {
+					return false
+				}
+				if tc.denied {
+					w.WriteHeader(http.StatusForbidden)
+					io.WriteString(w, `{"kind":"Status","code":403}`)
+					return true
+				}
+				_, _ = io.WriteString(w, `{"apiVersion":"v1","kind":"PodList","metadata":{"resourceVersion":"p1"},"items":[{"metadata":{"name":"pod-1","namespace":"ns-a","uid":"puid-1"},"spec":{"nodeName":"node-1","containers":[{"name":"main","image":"`+imageRepo+`@`+index.Digest+`"}]},"status":{"containerStatuses":[{"name":"main","imageID":"docker-pullable://`+imageRepo+`@`+tc.runtimeDigest+`"}]}}]}`)
+				return true
+			})
+			flags := append(append([]string{}, live...), release...)
+			out, err := runObserveTest(t, nil, append(flags, "--profile", path, "--format", "json")...)
+			if cliErrorCode(err) != tc.code || factory.GitHubStepExitCode(err) != tc.exit {
+				t.Fatalf("error=%v code=%s exit=%d", err, cliErrorCode(err), factory.GitHubStepExitCode(err))
+			}
+			var got struct {
+				Observation observation.Snapshot
+				Comparison  observation.ComparisonReport
+			}
+			if err := json.Unmarshal([]byte(out), &got); err != nil {
+				t.Fatalf("diagnostic: %v: %s", err, out)
+			}
+			if !got.Comparison.BaselineAuthenticated || got.Comparison.OverallOutcome != tc.outcome || got.Observation.Coverage != tc.coverage || len(got.Comparison.Outputs) != 1 {
+				t.Fatalf("diagnostic: %s", out)
+			}
+			output := got.Comparison.Outputs[0]
+			if output.Selected.Class != observation.ArtifactClassOCIImage || output.Selected.DigestDomain != "oci-image-index" || output.Selected.SubjectDigest != index.Digest || output.Selected.ExpectedNativeManifests["linux/arm64"] != children["linux/arm64"] || output.Outcome != tc.outcome || len(output.Placements) != 1 {
+				t.Fatalf("output: %s", out)
+			}
+			placement := output.Placements[0]
+			if placement.Outcome != tc.outcome {
+				t.Fatalf("placement: %s", out)
+			}
+			if tc.denied {
+				if placement.Coverage.Status != "incomplete" || !slices.Contains(got.Observation.Gaps, observation.Gap{Code: "live-read-failed", Detail: "namespace ns-a"}) || got.Comparison.TargetIdentity.ObservedClusterUID != "cluster-uid" || got.Observation.Live == nil || len(got.Observation.Live.Nodes) != 1 || len(got.Observation.Containers) != 0 || placement.ObservedCount != 0 || len(placement.Instances) != 0 {
+					t.Fatalf("partial diagnostic: %s", out)
+				}
+			} else {
+				if placement.Coverage.Status != "complete" || placement.ObservedCount != 1 || len(placement.Instances) != 1 {
+					t.Fatalf("placement instances: %s", out)
+				}
+				instance := placement.Instances[0]
+				if instance.Outcome != tc.outcome || instance.Reason != tc.reason || instance.Measurement.ObservedDigest != tc.runtimeDigest || instance.Measurement.ExpectedNativeDigest != children["linux/arm64"] {
+					t.Fatalf("instance: %s", out)
+				}
+				if tc.outcome == observation.OutcomeMatched && (instance.Measurement.IdentityLevel != conformance.OCIIdentityLevelNativeManifest || !instance.Measurement.NativeChildMeasured) {
+					t.Fatalf("native measurement: %s", out)
+				}
 			}
 		})
 	}
