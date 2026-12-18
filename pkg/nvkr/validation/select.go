@@ -108,10 +108,14 @@ func inputVersion(p provenance.Producer, input RegistrationInput, v1 bool) (stri
 	if input.VersionStamp == nil {
 		return "", nil
 	}
-	if value := p.VersionStamps[*input.VersionStamp]; strings.TrimSpace(value) != "" {
-		return value, nil
+	value, err := p.Stamp(*input.VersionStamp)
+	if err == nil && strings.TrimSpace(value) == "" {
+		err = e.New(e.CodeProvenanceMissing, "blank stamp %q for %q", *input.VersionStamp, p.Component)
 	}
-	return "", e.New(e.CodeProvenanceMissing, "output %q has no %s stamp for %q", input.Output, *input.VersionStamp, p.Component)
+	if err != nil {
+		return "", keepCode(err, "output %q", input.Output)
+	}
+	return value, nil
 }
 
 // cliVersion is NVKECTL_VERSION or its legacy alias NKECTL_VERSION. Both may be

@@ -210,6 +210,37 @@ func TestRegistrationV2Selectors(t *testing.T) {
 	}
 }
 
+// A returned v2 registration shares no selector with the catalog: writing
+// through its pointers changes neither later reads nor Describe.
+func TestRegistrationV2SelectorsAreDetached(t *testing.T) {
+	v2 := strings.Replace(string(shippedContract(t)), "validator-registration/v1", "validator-registration/v2", 1)
+	v2 = strings.Replace(v2, "    format: executable\n", "    format: executable\n    versionStamp: NVKECTL_VERSION\n    member: nvkectl\n", 1)
+	root := registrationFixture(t)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(v2))
+	catalog, err := LoadRegistrations(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range catalog.List() {
+		if input := entry.Inputs["executable"]; entry.APIVersion == registrationV2 {
+			*input.VersionStamp, *input.Member = "POISON", "poison"
+		}
+	}
+	described, err := catalog.Describe("nvke/nvkectl/contract")
+	if err != nil {
+		t.Fatal(err)
+	}
+	*described.Inputs["executable"].Member = "poison"
+	described, err = catalog.Describe("nvke/nvkectl/contract")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if input := described.Inputs["executable"]; input.VersionStamp == nil || *input.VersionStamp != "NVKECTL_VERSION" ||
+		input.Member == nil || *input.Member != "nvkectl" {
+		t.Fatalf("caller changed the catalog's selectors: %+v", input)
+	}
+}
+
 func TestRegistrationsStrictDocuments(t *testing.T) {
 	valid := string(shippedContract(t))
 	for _, tc := range []struct{ name, raw string }{

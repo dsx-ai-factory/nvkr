@@ -243,7 +243,7 @@ the limits is refused naming the suite, since several parameters can contribute.
 ### 4. Derive the test origin from the artifact's build source
 
 Validation selects the role named by `testOrigin.fromInput` and reads that producer's repository, commit
-and tree from lifecycle's provenance description; local `v1` binding does this today. Under the ADR-36
+and tree from lifecycle's provenance description; local `v1` and `v2` binding do this today. Under the ADR-36
 proposal the same rule applies to ADR-32 planning. `sourcegit` imports and verifies that revision.
 Registrations and invocations cannot substitute a branch,
 `latest` or a local checkout, or override toolchain pins. Other inputs keep their own source identity; sharing a

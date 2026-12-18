@@ -480,8 +480,24 @@ func (c *Registrations) Describe(id string) (Registration, error) {
 	return r.detached(), nil
 }
 
+// clonedText copies an optional string, so a detached registration shares none.
+func clonedText(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
+}
+
 func (r Registration) detached() Registration {
-	r.Inputs = maps.Clone(r.Inputs)
+	if r.Inputs != nil {
+		inputs := make(map[string]RegistrationInput, len(r.Inputs))
+		for role, input := range r.Inputs {
+			input.VersionStamp, input.Member = clonedText(input.VersionStamp), clonedText(input.Member)
+			inputs[role] = input
+		}
+		r.Inputs = inputs
+	}
 	r.Command = slices.Clone(r.Command)
 	if r.Acquisition != nil {
 		r.Acquisition = &Acquisition{Command: slices.Clone(r.Acquisition.Command)}
@@ -490,10 +506,7 @@ func (r Registration) detached() Registration {
 	if r.Parameters != nil {
 		parameters := make(map[string]Parameter, len(r.Parameters))
 		for name, parameter := range r.Parameters {
-			if parameter.Default != nil {
-				value := *parameter.Default
-				parameter.Default = &value
-			}
+			parameter.Default = clonedText(parameter.Default)
 			parameters[name] = parameter
 		}
 		r.Parameters = parameters
