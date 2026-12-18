@@ -32,6 +32,65 @@ func (prepared *PreparedRun) PreviewProvenance() (provenance.Description, error)
 	return d, nil
 }
 
+// RecordedPreview describes, before a build, what binding will read from the
+// completed Run. A local Run still stores the historical test input record,
+// which keeps a toolchain image only for a hermetic OCI build, attributes an
+// executable member only where the package holds one, and gives an index's
+// children only the facts they all share. This is that record adapted as
+// adaptRunProvenance adapts a stored one, with the preview's native children.
+// Its members name what the Run will attribute, without the digests only the
+// build observes, so it is not a valid description and must not be marshaled.
+func (prepared *PreparedRun) RecordedPreview() (provenance.Description, error) {
+	if prepared == nil || prepared.run == nil || prepared.plan == nil {
+		return provenance.Description{}, e.New(e.CodeUsage, "provenance preview requires a prepared Run")
+	}
+	outputs, record, err := plannedProducers(prepared.plan, prepared.run)
+	if err != nil {
+		return provenance.Description{}, err
+	}
+	return recordedOutputs(provenance.Description{SchemaVersion: provenance.DescriptionSchemaVersion,
+		Attempt: prepared.run.Attempt, PlanDigest: prepared.run.PlanDigest}, outputs, record)
+}
+
+// recordedOutputs adds the planned record's outputs to d, each index with the
+// native children of the same planned output.
+func recordedOutputs(d provenance.Description, native []provenance.Output, record testinput.Record) (provenance.Description, error) {
+	if len(native) != len(record.Outputs) {
+		return provenance.Description{}, e.New(e.CodeInternal, "planned producers and test inputs differ")
+	}
+	for i, old := range record.Outputs {
+		out := recordedOutput(old)
+		if native[i].Name != old.Name || native[i].BuildDigest != old.BuildDigest {
+			return provenance.Description{}, e.New(e.CodeInternal, "planned producers and test inputs differ for %q", old.Name)
+		}
+		if old.MultiPlatform {
+			for _, child := range native[i].Children {
+				out.Children = append(out.Children, provenance.Child{Platform: child.Platform, BuildDigest: child.BuildDigest, Producers: out.Producers})
+			}
+			out.Producers = nil
+		}
+		d.Outputs = append(d.Outputs, out)
+	}
+	return d, nil
+}
+
+// recordedOutput is one historical record row as provenance, which is all a
+// Run of that format can describe of its producers.
+func recordedOutput(old testinput.Output) provenance.Output {
+	out := provenance.Output{Name: old.Name, Format: old.Format, Platform: old.Platform, BuildDigest: old.BuildDigest, Digest: old.Digest}
+	for _, row := range old.Producers {
+		p := provenance.Producer{Component: row.Component, ToolchainImage: row.ToolchainImage, VersionStamps: row.VersionStamps}
+		if row.Source != nil {
+			p.Source = (*provenance.Revision)(row.Source)
+		}
+		if row.ExecutableMember {
+			p.Members = []provenance.Member{{Name: row.Component, Digest: row.SubjectDigest}}
+		}
+		out.Producers = append(out.Producers, p)
+	}
+	return out
+}
+
 // Compare every held producer stage with the same resolved facts used to
 // recompute the sibling. Packaging describes the package, not its producers.
 // Standalone SBOM bindings have no platform key; index bindings always do.
@@ -102,18 +161,7 @@ func adaptRunProvenance(version string, recomputed, stored []byte, held []delive
 	d := provenance.Description{SchemaVersion: provenance.DescriptionSchemaVersion, Attempt: record.Source.Attempt,
 		PlanDigest: record.Source.PlanDigest, ContentSubject: record.Source.ContentSubject}
 	for _, old := range record.Outputs {
-		out := provenance.Output{Name: old.Name, Format: old.Format, Platform: old.Platform,
-			BuildDigest: old.BuildDigest, Digest: old.Digest}
-		for _, row := range old.Producers {
-			p := provenance.Producer{Component: row.Component, ToolchainImage: row.ToolchainImage, VersionStamps: row.VersionStamps}
-			if row.Source != nil {
-				p.Source = (*provenance.Revision)(row.Source)
-			}
-			if row.ExecutableMember {
-				p.Members = []provenance.Member{{Name: row.Component, Digest: row.SubjectDigest}}
-			}
-			out.Producers = append(out.Producers, p)
-		}
+		out := recordedOutput(old)
 		if old.MultiPlatform {
 			if err := bindLegacyIndex(&out, held); err != nil {
 				return nil, err

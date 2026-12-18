@@ -222,3 +222,155 @@ func TestFetchImageAdmissionRequiresVendorCommand(t *testing.T) {
 		})
 	}
 }
+
+// An emulated admission accepts a daemon of another platform, and admits only
+// the requested platform's variant: a plain inspect first, which every Docker
+// supports, then --platform (Docker API 1.49) only when the plain inspect
+// reports another platform. A variant still missing is pulled only on the
+// anonymous route.
+func TestEmulatedImageAdmission(t *testing.T) {
+	t.Run("daemon of another platform", func(t *testing.T) {
+		path, subject, dir := imageAdmissionRuntimeFixture(t)
+		if err := os.WriteFile(filepath.Join(dir, "daemon"), []byte(`{"ID":"daemon-a","OSType":"linux","Architecture":"arm64"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := PrepareContainerImage(t.Context(), path, subject, "linux/amd64", ImageScopedReader); code(err) != e.CodeEngineCapability {
+			t.Fatalf("native admission on another platform: %v", err)
+		}
+		if _, err := prepareContainerImage(t.Context(), path, subject, "linux/amd64", ImageScopedReader, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	subject := "ghcr.io/example/image@sha256:" + strings.Repeat("a", 64)
+	document := func(arch string) []byte {
+		return []byte(fmt.Sprintf(`{"Id":%q,"RepoDigests":[%q],"Os":"linux","Architecture":%q}`, "sha256:"+strings.Repeat("b", 64), subject, arch))
+	}
+	for _, tc := range []struct {
+		name string
+		// present is the platform a plain inspect reports before and after a pull.
+		present, pulled string
+		// api is the effective API version; image inspect --platform needs 1.49.
+		api string
+		// variantFails makes image inspect --platform fail on a supported API,
+		// as a timeout would; versionFails makes the API version unreadable.
+		variantFails, versionFails bool
+		access                     ImageAccess
+		want                       e.Code
+		pulls                      int
+		// message is text the refusal must, or with "!" must not, contain.
+		message string
+		// cause is the runtime's own error, which the refusal must keep.
+		cause string
+	}{
+		{"older Docker with the platform present", "amd64", "amd64", "1.48", false, false, ImageScopedReader, "", 0, "", ""},
+		{"older Docker with another platform", "arm64", "amd64", "1.48", false, false, ImageAnonymous, "", 1, "", ""},
+		{"newer Docker with another platform", "arm64", "arm64", "1.49", false, false, ImageAnonymous, "", 1, "", ""},
+		// 1.100 sorts below 1.49 as text but is a newer API.
+		{"much newer Docker with another platform", "arm64", "arm64", "1.100", false, false, ImageAnonymous, "", 1, "", ""},
+		// Docker 28.0's containerd store keeps both platforms and a plain inspect
+		// prefers the daemon's: the error names the API needed and the effective one.
+		{"older Docker keeping both platforms", "arm64", "arm64", "1.48", false, false, ImageAnonymous, e.CodeEngineCapability, 1,
+			"needs Docker API 1.49 (Docker 28.1) or later, and the effective API version is 1.48", "requires API version 1.49"},
+		// On a supported API a failed variant inspect is reported as that, not as the version.
+		{"newer Docker whose variant inspect fails", "arm64", "arm64", "1.49", true, false, ImageAnonymous, e.CodeEngineCapability, 1,
+			"!Docker API 1.49", "context deadline exceeded"},
+		{"much newer Docker whose variant inspect fails", "arm64", "arm64", "1.100", true, false, ImageAnonymous, e.CodeEngineCapability, 1,
+			"!Docker API 1.49", "context deadline exceeded"},
+		// An unreadable API version blames nothing and keeps the inspect error.
+		{"older Docker whose version is unreadable", "arm64", "arm64", "1.48", false, true, ImageAnonymous, e.CodeEngineCapability, 1,
+			"!Docker API 1.49", "requires API version 1.49"},
+		// A route that may not pull asks for preparation again, unless the API is
+		// too old to name the platform, which preparing again cannot fix.
+		{"another platform on a scoped route", "arm64", "arm64", "1.49", false, false, ImageScopedReader, e.CodeEngineCapability, 0,
+			"repeat admitted preparation", ""},
+		{"older Docker on a scoped route", "arm64", "arm64", "1.48", false, false, ImageScopedReader, e.CodeEngineCapability, 0,
+			"needs Docker API 1.49 (Docker 28.1) or later, and the effective API version is 1.48", "requires API version 1.49"},
+		{"older Docker with an unreadable version on a scoped route", "arm64", "arm64", "1.48", false, true, ImageScopedReader, e.CodeEngineCapability, 0,
+			"repeat admitted preparation", ""},
+		{"absent", "", "amd64", "1.49", false, false, ImageAnonymous, "", 1, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pulled, flagged := false, 0
+			var pulls []string
+			_, err := admitImage(t.Context(), subject, "linux/amd64", tc.access, "observed-runtime", func(_ context.Context, args ...string) ([]byte, error) {
+				line := strings.Join(args, " ")
+				switch {
+				case args[0] == "pull":
+					pulls, pulled = append(pulls, line), true
+					return nil, nil
+				case line == "version --format {{.Client.APIVersion}}":
+					if tc.versionFails {
+						return nil, errors.New("cannot read the API version")
+					}
+					return []byte(tc.api + "\n"), nil
+				case strings.HasPrefix(line, "image inspect --platform linux/amd64 "):
+					flagged++
+					if api, _ := apiVersion(tc.api); api[0] == 1 && api[1] < 49 {
+						return nil, errors.New(`"--platform" requires API version 1.49`)
+					}
+					if tc.variantFails {
+						return nil, errors.New("context deadline exceeded")
+					}
+					if pulled {
+						return document("amd64"), nil
+					}
+					return nil, errors.New("no such image variant")
+				case line == "image inspect --format {{json .}} "+subject:
+					present := tc.present
+					if pulled {
+						present = tc.pulled
+					}
+					if present == "" {
+						return nil, errors.New("no such image")
+					}
+					return document(present), nil
+				}
+				t.Fatalf("unexpected call %q", line)
+				return nil, nil
+			}, true)
+			if code(err) != tc.want || len(pulls) != tc.pulls {
+				t.Fatalf("err=%v pulls=%q", err, pulls)
+			}
+			if text, absent := strings.CutPrefix(tc.message, "!"); tc.message != "" && strings.Contains(err.Error(), text) == absent {
+				t.Fatalf("refusal %q and expected text %q", err, tc.message)
+			}
+			if tc.cause != "" && (!errors.Is(err, errVariantInspection) || !strings.Contains(err.Error(), tc.cause)) {
+				t.Fatalf("refusal %q does not keep the inspect error %q", err, tc.cause)
+			}
+			if tc.pulls == 1 && pulls[0] != "pull --platform linux/amd64 "+subject {
+				t.Fatalf("pull=%q", pulls[0])
+			}
+			if tc.present == "amd64" && flagged != 0 {
+				t.Fatal("a plain inspect of the platform should not need --platform")
+			}
+		})
+	}
+}
+
+// apiBelow compares major then minor, and never blames a version it cannot read.
+func TestAPIBelow(t *testing.T) {
+	for _, tc := range []struct {
+		api   string
+		fails bool
+		below bool
+	}{
+		{api: "1.48", below: true},
+		{api: "1.49"},
+		{api: "1.100"},
+		{api: "0.99", below: true},
+		{api: "2.0"},
+		{api: "unknown"},
+		{api: "1"},
+		{fails: true},
+	} {
+		_, below := apiBelow(t.Context(), func(context.Context, ...string) ([]byte, error) {
+			if tc.fails {
+				return nil, errors.New("version unavailable")
+			}
+			return []byte(tc.api + "\n"), nil
+		}, inspectPlatformAPI)
+		if below != tc.below {
+			t.Errorf("api %q (fails %v): below=%v", tc.api, tc.fails, below)
+		}
+	}
+}

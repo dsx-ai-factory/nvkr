@@ -147,6 +147,100 @@ func TestRegistrationsHeldRootSurvivesDirectoryReplacement(t *testing.T) {
 	}
 }
 
+// v2 adds the versionStamp and member selectors; v1 declares neither, and a v2
+// role whose version is read must name its stamp.
+func TestRegistrationV2Selectors(t *testing.T) {
+	v1 := string(shippedContract(t))
+	v2 := strings.Replace(v1, "validator-registration/v1", "validator-registration/v2", 1)
+	selector := func(raw, field string) string {
+		return strings.Replace(raw, "    format: executable\n", "    format: executable\n    "+field+"\n", 1)
+	}
+	for _, tc := range []struct {
+		name, raw string
+		ok        bool
+		message   string // a refusal's expected text, where its reason matters
+	}{
+		{"v2-named-stamp", selector(v2, "versionStamp: NVKECTL_VERSION"), true, ""},
+		{"v2-stamp-and-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), "member: nvkectl"), true, ""},
+		{"v2-version-read-without-stamp", v2, false, ""},
+		{"v2-unread-version-needs-no-stamp", strings.Replace(v2, "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1), true, ""},
+		{"v2-acquisition-version-read-without-stamp", strings.Replace(strings.Replace(v2,
+			"  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1),
+			"command: [go, mod, download]", "command: [go, mod, download, \"${inputs.executable.version}\"]", 1), false, ""},
+		// The same document with the stamp loads, so the refusal above is the missing stamp.
+		{"v2-acquisition-version-read-with-stamp", selector(strings.Replace(strings.Replace(v2,
+			"  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1),
+			"command: [go, mod, download]", "command: [go, mod, download, \"${inputs.executable.version}\"]", 1), "versionStamp: NVKECTL_VERSION"), true, ""},
+		{"v2-invalid-stamp-name", selector(v2, "versionStamp: NVKECTL VERSION"), false, ""},
+		{"v2-unsafe-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), "member: \"bad\\u0000name\""), false, ""},
+		{"v1-stamp", selector(v1, "versionStamp: NVKECTL_VERSION"), false, ""},
+		{"v1-member", selector(v1, "member: nvkectl"), false, ""},
+		// v1 refuses the selectors by name, so an empty value is refused too.
+		{"v1-empty-stamp", selector(v1, `versionStamp: ""`), false, ""},
+		{"v1-empty-member", selector(v1, `member: ""`), false, ""},
+		// In v2 an empty selector names nothing; omitting it is the fallback.
+		{"v2-empty-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), `member: ""`), false, "names nothing"},
+		{"v2-empty-stamp", selector(strings.Replace(v2, "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1), `versionStamp: ""`), false, ""},
+		// Where the version is read, an empty stamp is still reported as empty.
+		{"v2-empty-stamp-read", selector(v2, `versionStamp: ""`), false, "names nothing"},
+		// A member is matched exactly, so one that can never match is refused at loading.
+		{"v2-blank-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), `member: " "`), false, "without surrounding space"},
+		{"v2-padded-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), `member: " nvkectl"`), false, "without surrounding space"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(tc.raw))
+			catalog, err := LoadRegistrations(t.Context(), root)
+			if !tc.ok {
+				catalogCode(t, err, e.CodeUsage)
+				if !strings.Contains(err.Error(), tc.message) {
+					t.Fatalf("refusal %q does not say %q", err, tc.message)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range catalog.List() {
+				if entry.ID == "nvke/nvkectl/contract" && entry.APIVersion != registrationV2 {
+					t.Fatalf("loaded %+v", entry)
+				}
+			}
+		})
+	}
+}
+
+// A returned v2 registration shares no selector with the catalog: writing
+// through its pointers changes neither later reads nor Describe.
+func TestRegistrationV2SelectorsAreDetached(t *testing.T) {
+	v2 := strings.Replace(string(shippedContract(t)), "validator-registration/v1", "validator-registration/v2", 1)
+	v2 = strings.Replace(v2, "    format: executable\n", "    format: executable\n    versionStamp: NVKECTL_VERSION\n    member: nvkectl\n", 1)
+	root := registrationFixture(t)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), []byte(v2))
+	catalog, err := LoadRegistrations(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range catalog.List() {
+		if input := entry.Inputs["executable"]; entry.APIVersion == registrationV2 {
+			*input.VersionStamp, *input.Member = "POISON", "poison"
+		}
+	}
+	described, err := catalog.Describe("nvke/nvkectl/contract")
+	if err != nil {
+		t.Fatal(err)
+	}
+	*described.Inputs["executable"].Member = "poison"
+	described, err = catalog.Describe("nvke/nvkectl/contract")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if input := described.Inputs["executable"]; input.VersionStamp == nil || *input.VersionStamp != "NVKECTL_VERSION" ||
+		input.Member == nil || *input.Member != "nvkectl" {
+		t.Fatalf("caller changed the catalog's selectors: %+v", input)
+	}
+}
+
 func TestRegistrationsStrictDocuments(t *testing.T) {
 	valid := string(shippedContract(t))
 	for _, tc := range []struct{ name, raw string }{
@@ -156,7 +250,7 @@ func TestRegistrationsStrictDocuments(t *testing.T) {
 		{"nested-case-alias", strings.Replace(valid, "acquisition:\n  command:", "acquisition:\n  Command:", 1)},
 		{"duplicate-key", valid + "timeout: 10m\n"},
 		{"old-version", strings.Replace(valid, "nvkr.dev/validator-registration/v1", "nvkr.dev/validator/v1", 1)},
-		{"unknown-version", strings.Replace(valid, "validator-registration/v1", "validator-registration/v2", 1)},
+		{"unknown-version", strings.Replace(valid, "validator-registration/v1", "validator-registration/v3", 1)},
 		{"wrong-kind", strings.Replace(valid, "kind: ValidatorRegistration", "kind: Validator", 1)},
 		{"null", strings.Replace(valid, "timeout: 30m", "timeout: null", 1)},
 		{"type", strings.Replace(valid, "timeout: 30m", "timeout: [30m]", 1)},

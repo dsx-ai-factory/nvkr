@@ -10,9 +10,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -34,6 +36,9 @@ type PublishedImageExport struct {
 	Platform       string `json:"platform"`
 	ArchiveDigest  string `json:"archiveDigest"`
 	Size           int64  `json:"size"`
+	// Name is the tag reference the archive names the image with, when the
+	// export was named; otherwise the archive names it by Reference.
+	Name string `json:"name,omitempty"`
 }
 
 // ExportPublishedImage selects an exact named output from a checked publication.
@@ -122,7 +127,37 @@ func ExportPublishedImage(ctx context.Context, root, objectName, reference, plat
 		blobs[digest] = file
 		total += file.Size()
 	}
-	return exportHeldPublishedImage(ctx, ref, platform, out, descriptor, blobs)
+	return exportHeldPublishedImage(ctx, ref, "", platform, out, descriptor, blobs)
+}
+
+// importableTag matches the tag grammar Docker and containerd import under,
+// which, unlike name.StrictValidation, refuses a tag starting with "." or "-".
+var importableTag = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+
+// ImportableTag parses imageName as a tag reference that Docker and
+// containerd can import under.
+func ImportableTag(imageName string) (name.Tag, error) {
+	tag, err := name.NewTag(imageName, name.StrictValidation)
+	if err != nil {
+		return name.Tag{}, err
+	}
+	if !importableTag.MatchString(tag.TagStr()) {
+		return name.Tag{}, fmt.Errorf("tag %q is not importable", tag.TagStr())
+	}
+	return tag, nil
+}
+
+// admitImageName admits an empty name, or a canonical tag reference in the
+// digest reference's repository.
+func admitImageName(ref name.Digest, imageName string) error {
+	if imageName == "" {
+		return nil
+	}
+	tag, err := ImportableTag(imageName)
+	if err != nil || tag.Name() != imageName || tag.Context().Name() != ref.Context().Name() {
+		return e.New(e.CodeUsage, "image export name must be a canonical tag reference in the digest reference's repository")
+	}
+	return nil
 }
 
 func admitImageExport(ctx context.Context, objectName, reference, platform, out string) (name.Digest, error) {
@@ -155,7 +190,7 @@ func publishedImageOutput(inspection Inspection, objectName string) (PublishedOb
 	return object, nil
 }
 
-func exportHeldPublishedImage(ctx context.Context, ref name.Digest, platform, out string,
+func exportHeldPublishedImage(ctx context.Context, ref name.Digest, imageName, platform, out string,
 	descriptor Descriptor, blobs map[string]*heldfile.File,
 ) (PublishedImageExport, error) {
 	parent, _, err := securepath.OpenDirectory(filepath.Dir(out))
@@ -163,12 +198,19 @@ func exportHeldPublishedImage(ctx context.Context, ref name.Digest, platform, ou
 		return PublishedImageExport{}, e.Wrap(e.CodeVerifyFailed, err, "opening image export destination parent")
 	}
 	defer parent.Close()
-	descriptor.Annotations = map[string]string{ocispec.AnnotationRefName: ref.Name()}
+	// Importers name the image from this annotation; a tag name lets them store
+	// it under that tag, while the descriptor still binds the exact digest.
+	locator := ref.Name()
+	if imageName != "" {
+		locator = imageName
+	}
+	descriptor.Annotations = map[string]string{ocispec.AnnotationRefName: locator}
 	archiveDigest, size, err := writePublishedImageArchive(ctx, parent, filepath.Base(out), descriptor, blobs)
 	if err != nil {
 		return PublishedImageExport{}, err
 	}
-	return PublishedImageExport{Reference: ref.Name(), Repository: ref.Context().Name(), ManifestDigest: descriptor.Digest, Platform: platform, ArchiveDigest: archiveDigest, Size: size}, nil
+	return PublishedImageExport{Reference: ref.Name(), Repository: ref.Context().Name(), ManifestDigest: descriptor.Digest, Platform: platform,
+		ArchiveDigest: archiveDigest, Size: size, Name: imageName}, nil
 }
 
 // The archive transaction uses only the held parent and anonymous blob snapshots.
