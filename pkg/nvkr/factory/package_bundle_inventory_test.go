@@ -5,6 +5,7 @@ package factory
 
 import (
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,6 +49,7 @@ func TestBundleInventoryPublicationReproduction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	plan.DefinitionPath, plan.EnvironmentPath = "definition.yaml", "environment.yaml"
 	nodes, artifacts := planIndex(plan)
 	if err := executePackage(ctx, plan, nodes["package/worker"], artifacts, io.Discard); err != nil {
 		t.Fatal(err)
@@ -61,26 +63,52 @@ func TestBundleInventoryPublicationReproduction(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeInventoryBundleFixture(t, plan, artifacts, layout)
+	if err := executeSBOM(ctx, plan, nodes["inventory/sbom"], artifacts, io.Discard); err != nil {
+		t.Fatal(err)
+	}
 	if err := executePackage(ctx, plan, nodes["package/inventory"], artifacts, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	publication := nodes["package/publication-inventory"]
-	outputs, err := lifecyclePublicationOutputs(ctx, plan, publication, artifacts)
+	if err := executePackage(ctx, plan, publication, artifacts, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	controls := artifacts[preparedEvidenceMetadataID(outputPublicationRoute("inventory"))]
+	inspection, err := delivery.InspectMetadata(ctx, controls.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outputs, err := delivery.MetadataOutputs(inspection.Root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(outputs) != 1 || outputs[0].Name != "inventory" {
 		t.Fatalf("wrong publication membership: %+v", outputs)
 	}
-	// The native bytes still exist on disk. The material observer must not
-	// recover an omitted input from the complete Plan's artifact paths.
-	delete(artifacts, nodes["package/worker"].ImageIndex.Children[1].ArtifactID)
-	materials, err := observeProducerMaterialsWithLimits(ctx, plan, nodes["inventory/build-consumer"], productionProducerMaterialLimits, false, artifacts)
-	if err == nil {
-		_ = materials.Close()
-		t.Fatal("observed a native image outside the supplied artifacts")
+	reject := func(t *testing.T, visible map[string]Artifact, code e.Code) {
+		t.Helper()
+		materials, err := observeProducerMaterialsWithLimits(t.Context(), plan, nodes["inventory/build-consumer"], productionProducerMaterialLimits, false, visible)
+		if err == nil {
+			_ = materials.Close()
+			t.Fatal("accepted invalid material inputs")
+		}
+		assertFactoryErrorCode(t, err, code)
 	}
-	assertFactoryErrorCode(t, err, e.CodeReleaseIncomplete)
+	for _, key := range []string{"artifact/inventory/inventory", "result/inventory/inventory"} {
+		t.Run("mismatched ID/"+key, func(t *testing.T) {
+			visible := maps.Clone(artifacts)
+			entry := visible[key]
+			entry.ID = "foreign"
+			visible[key] = entry
+			reject(t, visible, e.CodePipelineDrift)
+		})
+	}
+	t.Run("native image omitted", func(t *testing.T) {
+		// The bytes still exist on disk. Do not recover them from the Plan.
+		visible := maps.Clone(artifacts)
+		delete(visible, nodes["package/worker"].ImageIndex.Children[1].ArtifactID)
+		reject(t, visible, e.CodeReleaseIncomplete)
+	})
 }
 
 func writeInventoryBundleFixture(t *testing.T, plan *Plan, artifacts map[string]Artifact, layout string) {

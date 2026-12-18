@@ -101,8 +101,9 @@ func observeBuildMaterials(
 	return observeProducerMaterialsWithLimits(ctx, plan, factoryNode, productionProducerMaterialLimits, false, nil)
 }
 
-// Builds read the Plan's artifacts. Package reproduction supplies only the
-// visible inputs, without replacing the graph used to authenticate them.
+// Builds use the Plan's artifacts. Bundle packaging supplies the session index
+// on the first pass and only the visible inputs during reproduction. Neither
+// replaces the complete graph used to authenticate inventory materials.
 func observeProducerMaterialsWithLimits(
 	ctx context.Context,
 	plan *Plan,
