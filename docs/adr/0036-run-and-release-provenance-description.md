@@ -3,9 +3,9 @@
 - **Decision status:** Proposed (revised 2026-12-17), pending named-decider ratification.
 - **Implementation maturity:** Local Runs share producer facts with the SBOM writer and expose the v1
   description for preview and captured diagnostics. They still store `test-inputs.json`. Validator
-  binding of registration `v1` reads the description on existing and build-first local Runs. The next
-  registration version's selectors, native child selection, v7 Run records and Release publication remain
-  proposed.
+  binding of registrations `v1` and `v2` reads the description on existing and build-first local Runs,
+  including `v2`'s `versionStamp` and `member` selectors for executable inputs. Native child selection,
+  v7 Run records and Release publication remain proposed.
 - **Acceptance-test maturity:** Local contract tests only. No hosted Run, Release or suite acceptance claimed.
 - **Deciders:** njhensley (proposed).
 - **Index:** ADR-36 in the consolidated NVKR ADR set.
@@ -180,9 +180,10 @@ Deliver the changes in this order:
      attribute, so a member it will not attribute is also refused before the build; only the member's digest
      waits for binding. Once Runs record native provenance, member names come from observation, and member
      refusals happen after the build and before any byte is staged. Keep the
-     ADR-24 `v1` cases, including the legacy alias and conflicting stamps. The `v1` part is done; the
-     `versionStamp`, named stamp and member criteria and native child selection come with the next
-     registration version.
+     ADR-24 `v1` cases, including the legacy alias and conflicting stamps. The `v1` and `v2` executable
+     parts are done: a `versionStamp` is required wherever its value is read, a named stamp or member the
+     Run will not record is refused before the build, and the observed member's digest is still checked
+     against the build subject at binding. Native child selection is still to come.
 2. Implement Release publication and readers together. Test root binding, conflicting sources, missing
    or substituted members, legacy missing facts and the distinction between planning and payload checks.
    Test matching revisions with different source tags (ADR-32 §3).

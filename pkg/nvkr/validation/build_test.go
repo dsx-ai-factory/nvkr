@@ -317,7 +317,9 @@ func TestBuildRefusesAV2MemberTheRunWillNotAttribute(t *testing.T) {
 			}
 			build, planned, opened := fixtureBuild(), []BuildRequest{}, []string{}
 			p := &build.preview.Outputs[0].Producers[0]
+			// The Run attributes the executable under its component's name.
 			p.Component, p.VersionStamps = "nvke-tools", map[string]string{"BUILD_VERSION": "v2.0.0"}
+			p.Members = []provenance.Member{{Name: "nvke-tools"}}
 			build.executeErr = e.New(e.CodeBuildFailed, "stop after admission")
 			_, err = prepared.build(t.Context(), fixtureBuildRequest(), planner(build, &planned), opener(fixtureRun(), &opened))
 			if tc.code == "" {

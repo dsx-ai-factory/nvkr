@@ -177,6 +177,9 @@ func TestRegistrationV2Selectors(t *testing.T) {
 		// v1 refuses the selectors by name, so an empty value is refused too.
 		{"v1-empty-stamp", selector(v1, `versionStamp: ""`), false},
 		{"v1-empty-member", selector(v1, `member: ""`), false},
+		// In v2 an empty selector names nothing; omitting it is the fallback.
+		{"v2-empty-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), `member: ""`), false},
+		{"v2-empty-stamp", selector(strings.Replace(v2, "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1), `versionStamp: ""`), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := registrationFixture(t)
