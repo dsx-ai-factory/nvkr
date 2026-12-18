@@ -72,6 +72,28 @@ not reference `path`, because acquisition runs without inputs; an `environment` 
 a path that exists only while `command` runs. The catalog directory
 may be given in any spelling (`./dir`, `dir/`); a symlinked catalog root is refused.
 
+In `v1`, an input is an NVKE CLI executable and `version` is its `NVKECTL_VERSION` stamp, or the
+legacy `NKECTL_VERSION`. `apiVersion: nvkr.dev/validator-registration/v2` binds an executable of any
+component and adds two optional input fields:
+
+```yaml
+inputs:
+  controller:
+    output: nvke-tools
+    component: nvke-tools
+    format: executable
+    versionStamp: BUILD_VERSION   # required when ${inputs.controller.version} is read
+    member: nvke-tools            # optional when the producer has exactly one member
+```
+
+`versionStamp` names the one build stamp that `version` expands to; reading `version` without it fails
+loading, and a missing or blank stamp fails binding as `provenance-missing`. `member` names the member to
+stage, matched exactly: a pattern such as `*` is not expanded, and a name with surrounding space fails
+loading. An empty `versionStamp` or `member` also fails loading; omit it instead. Without `member`,
+the producer must have exactly one member; none is `provenance-missing` and several is
+`NVKR-E-AMBIGUOUS`. A local Run names an executable member after its component. In `v2`, only the
+`testOrigin` role must be a source build, and only the `image` role needs a pinned toolchain image.
+
 `parameters` is optional. It declares each run-scoped value the commands read, such as how far a
 suite runs or whether it is a dry run, by name, each with an optional `default`:
 
@@ -213,9 +235,10 @@ platform. The binding records the Run's content subject and each output's digest
 subject. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
-root. Before building, the compiled Plan must contain every selected input as an output of the
-declared component, all on one declared platform, and must not come from a composite Definition, whose
-Runs cannot be bound yet. A failed build binds nothing. If the build completes but binding
+root. Before building, lifecycle's provenance preview must describe every selected input as a
+single-platform output of the declared component, all on one declared platform, with the stamp the
+version comes from, and the Definition must not be composite, whose Runs cannot be bound yet.
+Binding reads the completed Run's provenance description, never its Plan. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.
 
 The package then executes one bound suite at a time, holding the Run open for the whole suite:
@@ -376,8 +399,18 @@ The command calls the Go Plan loader directly; no helper subprocess or local
 NVKE clone is required.
 
 Linux AMD64 and ARM64 are supported; foreign-architecture execution needs
-emulation and may affect timing and signal tests. The selected toolchain image
-must provide Go and Make; Plan validation does not prove those tools are present.
+emulation and may affect timing and signal tests. If Docker keeps several platforms of the
+toolchain image, as its containerd image store can, admitting a platform other than the one Docker
+prefers needs Docker API 1.49 (Docker 28.1) or later. What counts is Docker's effective API version,
+so a `DOCKER_API_VERSION` below 1.49 has the same effect. When Docker reports another platform and
+cannot be asked for this one, the error names the version in use if it can read it and it is below
+1.49, whether or not the image may be pulled. Otherwise a pulled image's error keeps Docker's own
+inspect failure, and an image that may not be pulled must be prepared again. The selected toolchain
+image must provide Go and Make; Plan validation does not prove those tools are present.
+Before staging any input, the executor admits that image for the suite's platform: it
+must already be in Docker with its pinned bytes for that platform, or Docker pulls that
+platform with your own Docker configuration, and a measured local image must be present.
+Suite containers never pull at launch.
 
 ### Test input record
 
@@ -451,7 +484,7 @@ This is process cleanup, not a guarantee that all external resources disappeared
 
 | Resource or phase | Existing owner and requirements |
 |---|---|
-| Subject and source | NVKR factory selects one output from the complete Plan; sourcegit imports its exact commit/tree; the eventual adapter must reuse private staging and pipeline execution ownership |
+| Subject and source | NVKR selects one output from lifecycle's provenance description; sourcegit imports its exact commit/tree; the eventual adapter must reuse private staging and pipeline execution ownership |
 | Host and capacity | Caller/upstream CI supplies a disposable, native Linux host with root, sufficient capacity, `/dev/vtpmx`, Go, Make, GNU timeout/coreutils, Kind, kubectl, Helm, clusterctl and jq for VIP checks |
 | Runtime daemons | Host owner supplies standalone containerd, nerdctl and BuildKit; upstream `cli/hack/bootstrap-e2e-host.sh` installs them in CI; daemon installation and Docker removal are not suite teardown duties |
 | Controller image | Caller/CI builds it into the same containerd image store and names it with `NVKECTL_CONTROLLER_IMAGE`; this is a supporting dependency, not the CLI subject |

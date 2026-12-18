@@ -82,7 +82,7 @@ func TestIsolatedCommandArguments(t *testing.T) {
 			if args[0] != "run" || !slices.Contains(args, "--rm") || !slices.Contains(args, "--init") || !slices.Contains(args, "--read-only") {
 				t.Fatal("isolation baseline lost", args)
 			}
-			for flag, value := range map[string]string{"--name": "nvkr-fixture", "--platform": "linux/arm64", "--cap-drop": "ALL",
+			for flag, value := range map[string]string{"--pull": "never", "--name": "nvkr-fixture", "--platform": "linux/arm64", "--cap-drop": "ALL",
 				"--security-opt": "no-new-privileges", "--workdir": "/src/cli", "--tmpfs": "/tmp:rw,exec,mode=1777"} {
 				if got, ok := flagValue(args, flag); !ok || got != value {
 					t.Fatalf("%s = %q, want %q", flag, got, value)

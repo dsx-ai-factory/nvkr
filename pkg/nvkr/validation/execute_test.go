@@ -27,9 +27,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 )
 
 var fixturePayload = []byte("#!/bin/sh\necho nvkectl\n")
@@ -83,6 +85,11 @@ type fakeExecutor struct {
 	output  func(pipeline.IsolatedCommand) string
 	tick    time.Time
 	userErr error
+	// images records each admitted image; imageErr refuses admission.
+	images   []string
+	imageErr error
+	// onAdmit, if set, runs during admission with its context.
+	onAdmit func(context.Context) error
 	// outputLimit overrides the kept test output limit when set.
 	outputLimit int64
 	// outputGrace overrides how long output may stall after the deadline when set.
@@ -94,6 +101,14 @@ type fakeExecutor struct {
 }
 
 func (f *fakeExecutor) admitUser() error { return f.userErr }
+
+func (f *fakeExecutor) admitImage(ctx context.Context, image, platform string) error {
+	f.images = append(f.images, image+" "+platform)
+	if f.onAdmit != nil {
+		return f.onAdmit(ctx)
+	}
+	return f.imageErr
+}
 
 func (f *fakeExecutor) importSource(_ context.Context, _ []string, directory, repository, commit, tree string, _ io.Writer) error {
 	f.imports = append(f.imports, TestOrigin{Repository: repository, Commit: commit, Tree: tree})
@@ -141,7 +156,7 @@ func (f *fakeExecutor) executor() suiteExecutor {
 	if grace == 0 {
 		grace = outputStallGrace
 	}
-	return suiteExecutor{admitUser: f.admitUser, importSource: f.importSource, run: f.run, now: f.now, outputLimit: limit, outputGrace: grace}
+	return suiteExecutor{admitUser: f.admitUser, admitImage: f.admitImage, importSource: f.importSource, run: f.run, now: f.now, outputLimit: limit, outputGrace: grace}
 }
 
 func exitStatus(t *testing.T, code int) error {
@@ -161,6 +176,7 @@ func boundFixture(t *testing.T, prepared *PreparedValidation) (*BoundValidation,
 	run, opened := fixtureRun(), []string{}
 	run.payload = fixturePayload
 	run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+	run.provenance.Outputs[0].Producers[0].Members[0].Digest = payloadDigest(fixturePayload)
 	bound, err := prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
 	if err != nil {
 		t.Fatal(err)
@@ -222,6 +238,9 @@ func TestExecuteRunsRegisteredCommand(t *testing.T) {
 	if len(fake.imports) != 1 || fake.imports[0] != suite.TestOrigin {
 		t.Fatalf("test origin not imported exactly: %+v", fake.imports)
 	}
+	if len(fake.images) != 1 || fake.images[0] != suite.Image+" "+suite.Platform {
+		t.Fatalf("toolchain image not admitted once for the suite platform: %v", fake.images)
+	}
 	if len(run.members) != 1 || run.members[0] != "nvkectl nvkectl linux/arm64" || run.operations != 1 {
 		t.Fatalf("input not streamed once inside one held operation: %v %d", run.members, run.operations)
 	}
@@ -257,6 +276,105 @@ func TestExecuteRunsRegisteredCommand(t *testing.T) {
 		t.Fatalf("test phase lost isolation, command or timeout: %+v", test)
 	}
 	requireEmptyRoot(t, root)
+}
+
+// A refused toolchain image stops the suite before any input is staged,
+// source imported or container started.
+func TestExecuteRefusedImageStagesNothing(t *testing.T) {
+	bound, run := boundFixture(t, preparedFixture(t))
+	root := t.TempDir()
+	fake := &fakeExecutor{t: t, imageErr: e.New(e.CodeFetchFailed, "pull access denied")}
+	result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root}, fake.executor())
+	catalogCode(t, err, e.CodeFetchFailed)
+	if result.Status != StatusExecutionError || !strings.Contains(result.Reason, "admitting toolchain image") ||
+		result.Cleanup != CleanupNotRequired {
+		t.Fatalf("refusal not recorded as setup failure before any workspace: %+v", result)
+	}
+	if len(run.members) != 0 || len(fake.imports) != 0 || len(fake.commands) != 0 {
+		t.Fatalf("refused image staged %v, imported %v, ran %d", run.members, fake.imports, len(fake.commands))
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Fatalf("refused image created a workspace: %v", entries)
+	}
+	// An uncoded refusal is a preflight failure.
+	fake = &fakeExecutor{t: t, imageErr: errors.New("daemon unavailable")}
+	_, err = bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root}, fake.executor())
+	catalogCode(t, err, e.CodePreflightFailed)
+}
+
+// A suite canceled while its image is admitted is recorded as canceled, with
+// nothing staged, imported or run.
+func TestExecuteCanceledDuringAdmission(t *testing.T) {
+	bound, run := boundFixture(t, preparedFixture(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fake := &fakeExecutor{t: t, onAdmit: func(ctx context.Context) error {
+		cancel()
+		<-ctx.Done()
+		return e.Wrap(e.CodeTimeout, ctx.Err(), "image admission canceled")
+	}}
+	result, err := bound.execute(ctx, "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor())
+	catalogCode(t, err, e.CodeTimeout)
+	if result.Termination != TerminationCanceled || result.Cleanup != CleanupNotRequired {
+		t.Fatalf("cancellation during admission not recorded: %+v", result)
+	}
+	if len(run.members) != 0 || len(fake.imports) != 0 || len(fake.commands) != 0 {
+		t.Fatalf("canceled admission staged %v, imported %v, ran %d", run.members, fake.imports, len(fake.commands))
+	}
+}
+
+// Admission receives the suite's own platform.
+func TestExecuteAdmitsTheSuitePlatform(t *testing.T) {
+	run, opened := fixtureRun(), []string{}
+	run.payload = fixturePayload
+	run.description.Outputs[0].Arch = "amd64"
+	run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+	run.provenance.Outputs[0].Platform = "linux/amd64"
+	run.provenance.Outputs[0].Producers[0].Members[0].Digest = payloadDigest(fixturePayload)
+	bound, err := preparedFixture(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	fake := &fakeExecutor{t: t}
+	if _, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.images) != 1 || fake.images[0] != fixtureImage+" linux/amd64" {
+		t.Fatalf("admission did not receive the suite platform: %v", fake.images)
+	}
+}
+
+// admitLocalImage hands the runtime the image, the suite's platform and the
+// image's route.
+func TestAdmitLocalImagePassesPlatformAndRoute(t *testing.T) {
+	var calls []string
+	prepareImage = func(_ context.Context, image, platform string, access pipeline.ImageAccess) (*pipeline.PreparedImage, error) {
+		calls = append(calls, image+" "+platform+" "+string(access))
+		return nil, nil
+	}
+	t.Cleanup(func() { prepareImage = pipeline.PrepareEmulatedContainerImage })
+	registry, local := "golang@sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	for _, image := range []string{registry, local} {
+		if err := admitLocalImage(t.Context(), image, "linux/amd64"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{registry + " linux/amd64 anonymous", local + " linux/amd64 measured-local-image"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("admission calls %q, want %q", calls, want)
+	}
+}
+
+func TestImageRoute(t *testing.T) {
+	for image, want := range map[string]pipeline.ImageAccess{
+		"golang@sha256:" + strings.Repeat("a", 64): pipeline.ImageAnonymous,
+		"sha256:" + strings.Repeat("b", 64):        pipeline.ImageMeasuredLocal,
+	} {
+		if got := imageRoute(image); got != want {
+			t.Errorf("imageRoute(%q) = %q, want %q", image, got, want)
+		}
+	}
 }
 
 func TestExecuteResolvesRelativeWorkspaceRoot(t *testing.T) {
@@ -1523,4 +1641,103 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.buf.String()
+}
+
+// A v2 suite binds an executable of any component, reads its version from
+// the named stamp alone, and stages the named member. Lifecycle attributes a
+// local Run's executable member under its component's name.
+func TestExecuteStagesTheNamedV2Member(t *testing.T) {
+	root := registrationFixture(t)
+	raw := bytes.Replace(shippedContract(t), []byte("validator-registration/v1"), []byte("validator-registration/v2"), 1)
+	raw = bytes.Replace(raw, []byte("    component: nvkectl\n    format: executable\n"),
+		[]byte("    component: nvke-tools\n    format: executable\n    versionStamp: BUILD_VERSION\n    member: nvke-tools\n"), 1)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, opened := fixtureRun(), []string{}
+	run.payload = fixturePayload
+	run.description.Outputs[0].Components = []string{"nvke-tools"}
+	run.description.Outputs[0].BuildSubjects[0] = delivery.BuildSubject{Component: "nvke-tools", Digest: payloadDigest(fixturePayload)}
+	p := &run.provenance.Outputs[0].Producers[0]
+	p.Component = "nvke-tools"
+	p.VersionStamps = map[string]string{"BUILD_VERSION": "v2.0.0", "NVKECTL_VERSION": "v1.2.3"}
+	p.Members = []provenance.Member{{Name: "LICENSE", Digest: fixtureBuildDigest}, {Name: "nvke-tools", Digest: payloadDigest(fixturePayload)}}
+	bound, err := prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	input := bound.Suites()[0].Inputs["executable"]
+	if input.Member != "nvke-tools" || input.Version != "v2.0.0" || input.Component != "nvke-tools" {
+		t.Fatalf("v2 binding: %+v", input)
+	}
+	fake := &fakeExecutor{t: t}
+	result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor())
+	if err != nil || result.Status != StatusPassed {
+		t.Fatalf("v2 execution: %+v, %v", result, err)
+	}
+	if len(run.members) != 1 || run.members[0] != "nvkectl nvke-tools linux/arm64" {
+		t.Fatalf("staged %v", run.members)
+	}
+	if version, _ := environmentValue(fake.commands[1].Environment, "NVKECTL_ARTIFACT_VERSION"); version != "v2.0.0" {
+		t.Fatalf("version reference expanded to %q", version)
+	}
+}
+
+// v2 requires a source revision only of the test origin's role and a
+// toolchain image only of the image's role, and stages exactly the bound member.
+func TestV2RolesRequireOnlyTheirFacts(t *testing.T) {
+	root := registrationFixture(t)
+	raw := bytes.Replace(shippedContract(t), []byte("validator-registration/v1"), []byte("validator-registration/v2"), 1)
+	raw = bytes.Replace(raw, []byte("    format: executable\n"), []byte("    format: executable\n    versionStamp: NVKECTL_VERSION\n    member: nvkectl-bin\n"+
+		"  tool:\n    output: helper\n    component: helper\n    format: executable\n"), 1)
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newRun := func() *fakeRun {
+		run := fixtureRun()
+		run.payload = fixturePayload
+		run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+		run.provenance.Outputs[0].Producers[0].Members = []provenance.Member{{Name: "nvkectl-bin", Digest: payloadDigest(fixturePayload)}}
+		helper := fixtureOutput()
+		helper.Name, helper.Components = "helper", []string{"helper"}
+		// The fake streams one payload for every member.
+		helper.BuildSubjects = []delivery.BuildSubject{{Component: "helper", Digest: payloadDigest(fixturePayload)}}
+		run.description.Outputs = append(run.description.Outputs, helper)
+		// The helper is acquired, with no revision or toolchain image.
+		described := fixtureProvenanceOutput()
+		described.Name = "helper"
+		described.Producers = []provenance.Producer{{Component: "helper", AcquisitionDigest: fixtureSubject,
+			Members: []provenance.Member{{Name: "helper", Digest: payloadDigest(fixturePayload)}}}}
+		run.provenance.Outputs = append(run.provenance.Outputs, described)
+		return run
+	}
+	run, opened := newRun(), []string{}
+	bound, err := prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, (&fakeExecutor{t: t}).executor())
+	_ = bound.Close()
+	if err != nil || result.Status != StatusPassed {
+		t.Fatalf("execution: %+v, %v", result, err)
+	}
+	if !slices.Contains(run.members, "nvkectl nvkectl-bin linux/arm64") {
+		t.Fatalf("staged %v", run.members)
+	}
+	// The same acquired producer cannot supply the test origin or the image.
+	for _, field := range []string{"testOrigin", "image"} {
+		changed := bytes.Replace(raw, []byte(field+":\n  fromInput: executable"), []byte(field+":\n  fromInput: tool"), 1)
+		writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), changed)
+		prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(newRun(), &opened))
+		catalogCode(t, err, e.CodeEngineCapability)
+	}
 }
