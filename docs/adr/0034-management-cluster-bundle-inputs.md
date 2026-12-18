@@ -31,7 +31,9 @@ tree; `configs/` holds one AICR config per bundle. Initial configs are `seed-pro
 Roles are `nvke-seed` and `nvke-site`; provider mixins are AICR data.
 [CODEOWNERS](../../.github/CODEOWNERS) requests review from `@dsx-ai-factory/nvke-write` for recipe
 and config changes, including values, bindings, install order and role/provider content.
-NVKR maintainers own capture, pins and execution contracts.
+NVKR maintainers own capture, pins and execution contracts. The
+[management-cluster catalog guide](../../inputs/catalogs/management-clusters/README.md) names the NVKE chart
+owners to ask about recipe values, bindings and role/provider content.
 
 The accelerated-cluster catalog rename is separate migration work. This decision creates no input directory,
 producer or output. The shared management tree uses `--external-only`; built-in AICR recipes cannot silently

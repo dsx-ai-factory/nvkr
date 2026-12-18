@@ -58,7 +58,7 @@ regenerate those copies and their predecessor bindings after editing their owner
 and its fixture checks. The producer registry and lock stay at that catalog's root;
 a fixture inventory belongs in `testdata/`, outside captured recipe files.
 [CODEOWNERS](../../.github/CODEOWNERS) requests review from `@dsx-ai-factory/nvke-write` for changes
-to recipe values, bindings, install order and roles. NVKR maintainers own tool pins and execution contracts.
+to recipe and config changes, including values, bindings, install order and roles. NVKR maintainers own tool pins and execution contracts.
 
 Declared `files` subtrees are excluded from producer-registry discovery, including maintenance. A non-NVKR
 `recipes/registry.yaml` is read as AICR data; an NVKR registry inside an owned subtree is rejected as an
