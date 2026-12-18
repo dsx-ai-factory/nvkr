@@ -7,6 +7,7 @@ package validation
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -351,13 +352,26 @@ func TestExecuteRecordsReportAfterAFailingExitStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			return dir
-		}, StatusExecutionError, "suite command exited with status 1, and its report could not be retained", false},
+		}, StatusFailed, "suite command exited with status 1, and its report could not be retained", false},
+		{"a report that is a symbolic link", true, func(t *testing.T) string { return t.TempDir() }, StatusFailed,
+			"suite command exited with status 1, and its report could not be read", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bound, retain := junitFixtureBound(t), tc.retain(t)
 			fake := &fakeExecutor{t: t, results: []error{nil, exitStatus(t, 1)}}
 			if tc.report {
 				fake.during = writesReport(t, failing)
+			}
+			if tc.name == "a report that is a symbolic link" {
+				outside := filepath.Join(t.TempDir(), "outside.xml")
+				if err := os.WriteFile(outside, []byte(failing), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				fake.during = func(command pipeline.IsolatedCommand) {
+					if command.Offline {
+						_ = os.Symlink(outside, filepath.Join(command.Reports, "site.junit.xml"))
+					}
+				}
 			}
 			result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir(), ReportsOut: retain}, fake.executor())
 			catalogCode(t, err, e.CodeBuildFailed)
@@ -367,6 +381,11 @@ func TestExecuteRecordsReportAfterAFailingExitStatus(t *testing.T) {
 			if !tc.record {
 				if result.Report != nil {
 					t.Fatalf("recorded %+v", result.Report)
+				}
+				if retain != "" && tc.name != "a copy that already exists" {
+					if entries, _ := os.ReadDir(retain); len(entries) != 0 {
+						t.Fatalf("retained %v", entries)
+					}
 				}
 				return
 			}
@@ -396,6 +415,17 @@ func TestRunComparesOutAndWorkspaceRootThroughLinks(t *testing.T) {
 	if err := os.Symlink(real, alias); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(real, "a"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	aliasA := filepath.Join(t.TempDir(), "alias-a")
+	if err := os.Symlink(filepath.Join(real, "a"), aliasA); err != nil {
+		t.Fatal(err)
+	}
+	pendingLink := filepath.Join(t.TempDir(), "pending-link")
+	if err := os.Symlink(filepath.Join(real, "pending-out"), pendingLink); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, out, root string
 	}{
@@ -405,6 +435,10 @@ func TestRunComparesOutAndWorkspaceRootThroughLinks(t *testing.T) {
 		{"a workspace root inside the output directory, through a link", filepath.Join(alias, "ws"), filepath.Join(workspace, "inner")},
 		{"an output directory inside the workspace root, by case", filepath.Join(real, "WS", "out"), workspace},
 		{"a workspace root inside the output directory, by case, neither existing", filepath.Join(real, "fresh-out"), filepath.Join(real, "FRESH-OUT", "inner")},
+		// The filesystem applies '..' after the link, to real/a's parent, so this is real/ws/out.
+		{"an output directory inside the workspace root, by '..' after a link", aliasA + string(filepath.Separator) + ".." +
+			string(filepath.Separator) + "ws" + string(filepath.Separator) + "out", workspace},
+		{"a workspace root that is a dangling link to the output directory", filepath.Join(real, "pending-out"), pendingLink},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRunFixture(t)
@@ -432,6 +466,19 @@ func TestRunComparesOutAndWorkspaceRootThroughLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	// The path admitted is the path created, where the filesystem resolves it.
+	t.Run("a directory beside the workspace root, by '..' after a link", func(t *testing.T) {
+		f := newRunFixture(t)
+		request := f.request("nvke/nvkectl/contract")
+		request.Out = aliasA + string(filepath.Separator) + ".." + string(filepath.Separator) + "beside-dots"
+		request.WorkspaceRoot = workspace
+		if _, err := run(t.Context(), request, f.invocation()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(real, "beside-dots", "result.json")); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // A result.json that cannot be written is an error the run returns with its
@@ -454,5 +501,43 @@ func TestRunReturnsTheErrorOfWritingTheResult(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(filepath.Join(request.Out, "result.json")); string(got) != "planted" {
 		t.Fatalf("result.json %q", got)
+	}
+}
+
+// A suite stopped by a launch error, a timeout or a cancellation records no report
+// and retains none, even when it wrote one.
+func TestExecuteRecordsNoReportWhenTheCommandDidNotExit(t *testing.T) {
+	report := junitReport(passingCase)
+	timedOut := e.Wrap(e.CodeTimeout, pipeline.ErrCommandTimedOut, "container execution canceled")
+	for _, tc := range []struct {
+		name        string
+		result      func(t *testing.T) error
+		cancel      bool
+		termination Termination
+	}{
+		{"the runtime refused to launch it", func(t *testing.T) error { return exitStatus(t, 125) }, false, TerminationLaunchError},
+		{"its command was not found", func(t *testing.T) error { return exitStatus(t, 127) }, false, TerminationLaunchError},
+		{"its timeout fired", func(*testing.T) error { return timedOut }, false, TerminationTimeout},
+		{"it was canceled", func(*testing.T) error { return e.Wrap(e.CodeTimeout, context.Canceled, "container execution canceled") }, true, TerminationCanceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bound, retain := junitFixtureBound(t), t.TempDir()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			write := writesReport(t, report)
+			fake := &fakeExecutor{t: t, results: []error{nil, tc.result(t)}, during: func(command pipeline.IsolatedCommand) {
+				write(command)
+				if tc.cancel && command.Offline {
+					cancel()
+				}
+			}}
+			result, _ := bound.execute(ctx, "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir(), ReportsOut: retain}, fake.executor())
+			if result.Termination != tc.termination || result.Status != StatusExecutionError || result.Report != nil {
+				t.Fatalf("execution %+v", result)
+			}
+			if entries, err := os.ReadDir(retain); err != nil || len(entries) != 0 {
+				t.Fatalf("retained %v %v", entries, err)
+			}
+		})
 	}
 }

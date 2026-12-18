@@ -155,14 +155,15 @@ reaches no suite, and the result prints it in full, so it must not hold a secret
 when none was given.
 
 `--out <dir>` names a directory that must not exist. The command creates it, with its parents, and writes
-`result.json`, the same canonical record it prints, and `reports/`, holding a copy of the report each suite's
-`junit-xml/v1` interpreter read, under the file name its registration declares. A suite's
+`result.json`, the same canonical record it prints, and `reports/`, holding a copy of the report each suite declares
+for `junit-xml/v1` and wrote, under the file name its registration declares. A suite's
 `results.testReport` then names that file by its path relative to `reports/`, the SHA-256 of its exact bytes and its
 length. The report is read once the command exits. After exit 0 the interpreter decides from it. After a failing exit
 status the suite has failed by that status, and its report is recorded and retained but not interpreted, so a suite
 whose tests failed names its report too. A suite that wrote no report, that was stopped by a timeout, cancellation
-or launch error, or whose report was over the kept output limit or unreadable, has no `testReport`, and a report that
-cannot be copied makes the suite an execution error. `result.json` is written for a run whose suites failed as well.
+or launch error, or whose report was over the kept output limit or unreadable, has no `testReport`. After exit 0 a
+report that cannot be copied makes the suite an execution error. After a failing exit status the suite stays failed,
+and its reason says why the report was not recorded. `result.json` is written for a run whose suites failed as well.
 A refusal or a failed build writes nothing and creates no output directory. An empty `--out`, two selected suites
 that declare the same report name, an output directory that already exists and one that contains or lies inside
 `--workspace-root`, also through a symbolic link or a name that differs only by case, are refused as `usage` before

@@ -404,15 +404,16 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	}
 	// A command that exited with a failing status failed by that status, and its
 	// report is not interpreted. It is still recorded and retained, because the
-	// failing tests it names are what a reader of a failed run needs.
+	// failing tests it names are what a reader of a failed run needs. A report that
+	// cannot be read or copied is not recorded, so the suite stays failed and its
+	// reason says why.
 	if failedByExit && suite.Results != nil {
 		if interpreter := resultInterpreters[suite.Results.Interpreter]; interpreter.report != nil {
 			input := interpretedInput{reports: test.Reports, retain: options.ReportsOut, limit: x.outputLimit}
 			file, report, _, reason, err := readReport(suite.ID, interpreter.report(*suite.Results), input)
 			switch {
 			case err != nil:
-				result.Status, result.Reason = StatusExecutionError, result.Reason+", and its "+strings.TrimPrefix(reason, "suite ")
-				verdictErr = err
+				result.Reason += ", and its " + strings.TrimPrefix(reason, "suite ")
 			case file != nil:
 				_ = file.Close()
 				result.Report = &report

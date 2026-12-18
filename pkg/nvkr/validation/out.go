@@ -21,42 +21,53 @@ const (
 )
 
 // admitOut refuses an output directory that is not path text, that overlaps the
-// workspace root or that already exists, before any work. A previous invocation's
-// files are never overwritten or mixed with this one's.
-func admitOut(out, workspaceRoot string) error {
+// workspace root or that already exists, before any work, and returns its resolved
+// path, which the invocation creates. A previous invocation's files are never
+// overwritten or mixed with this one's.
+func admitOut(out, workspaceRoot string) (resolved string, err error) {
 	if !pathText(out) {
-		return usage("validation requires a valid output directory")
+		return "", usage("validation requires a valid output directory")
 	}
 	physicalOut, err := physical(out)
 	if err != nil {
-		return e.Wrap(e.CodeUsage, err, "resolving the validation output directory")
+		return "", e.Wrap(e.CodeUsage, err, "resolving the validation output directory")
 	}
 	physicalRoot, err := physical(workspaceRoot)
 	if err != nil {
-		return e.Wrap(e.CodeUsage, err, "resolving the validation workspace root")
+		return "", e.Wrap(e.CodeUsage, err, "resolving the validation workspace root")
 	}
 	if overlaps(physicalOut, physicalRoot) {
-		return usage("the validation output directory and the workspace root must not contain one another")
+		return "", usage("the validation output directory and the workspace root must not contain one another")
 	}
-	switch _, err := os.Lstat(out); {
+	switch _, err := os.Lstat(physicalOut); {
 	case err == nil:
-		return usage("the validation output directory must not exist")
+		return "", usage("the validation output directory must not exist")
 	case !errors.Is(err, fs.ErrNotExist):
-		return e.Wrap(e.CodeUsage, err, "checking the validation output directory")
+		return "", e.Wrap(e.CodeUsage, err, "checking the validation output directory")
 	}
-	return nil
+	return physicalOut, nil
 }
+
+// maxPathLinks bounds the dangling links physical follows, as a kernel bounds a
+// lookup, so a loop of links is refused.
+const maxPathLinks = 40
 
 // physical returns the path the filesystem sees: absolute, with the symbolic
 // links of its nearest existing ancestor resolved and the names that do not exist
-// yet appended, so an alias of a directory compares equal to the directory.
+// yet appended, so an alias of a directory compares equal to the directory. A '..'
+// is applied after the link before it is resolved, as the filesystem applies it,
+// and a link whose target does not exist yet is followed to that target.
 func physical(path string) (string, error) {
-	current, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
+	current := path
+	if !filepath.IsAbs(current) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		current = wd + string(filepath.Separator) + current
 	}
 	var missing []string
-	for {
+	for links := 0; ; {
 		resolved, err := filepath.EvalSymlinks(current)
 		switch {
 		case err == nil:
@@ -64,13 +75,40 @@ func physical(path string) (string, error) {
 		case !errors.Is(err, fs.ErrNotExist):
 			return "", err
 		}
-		parent := filepath.Dir(current)
+		if info, lerr := os.Lstat(current); lerr == nil && info.Mode()&fs.ModeSymlink != 0 {
+			if links++; links > maxPathLinks {
+				return "", errors.New("too many symbolic links")
+			}
+			target, err := os.Readlink(current)
+			if err != nil {
+				return "", err
+			}
+			if !filepath.IsAbs(target) {
+				target = parentOf(current) + string(filepath.Separator) + target
+			}
+			current = target
+			continue
+		}
+		parent := parentOf(current)
 		if parent == current {
 			return "", err
 		}
-		missing = append([]string{filepath.Base(current)}, missing...)
+		if name := current[len(parent):]; strings.Trim(name, string(filepath.Separator)) != "" {
+			missing = append([]string{strings.Trim(name, string(filepath.Separator))}, missing...)
+		}
 		current = parent
 	}
+}
+
+// parentOf drops the last name of an absolute path without cleaning it, so a '..'
+// before that name stays for the filesystem to apply after any link.
+func parentOf(path string) string {
+	trimmed := strings.TrimRight(path, string(filepath.Separator))
+	i := strings.LastIndex(trimmed, string(filepath.Separator))
+	if i <= 0 {
+		return string(filepath.Separator)
+	}
+	return trimmed[:i]
 }
 
 // overlaps reports whether one of two physical paths is, or is inside, the other.

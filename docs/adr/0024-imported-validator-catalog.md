@@ -326,9 +326,9 @@ cancellation or launch error, or wrote a report over the kept output limit or on
 none. `validators run --out <dir>` takes a directory that must not exist and writes `result.json`, the canonical
 record, and `reports/`, a copy of each report under its declared name, so `path` is relative to `reports/`. It writes
 `result.json` for a run whose suites failed or had an execution error too. A refusal or a failed build returns no
-record and creates no output directory. A suite whose report cannot be copied, or cannot be read after a failing exit
-status, is an execution error, since its result would name bytes nobody can fetch, and an existing file is never
-overwritten. Before any work, `usage` refuses an empty `--out`, two selected suites that declare the same report name
+record and creates no output directory. After exit 0, a suite whose report cannot be copied is an execution error,
+since its result would name bytes nobody can fetch. After a failing exit status, a report that cannot be read or copied
+is not recorded, the suite stays failed and its reason says why. An existing file is never overwritten. Before any work, `usage` refuses an empty `--out`, two selected suites that declare the same report name
 or names that differ only by case, an output directory that exists, and one that contains or lies inside the
 workspace root, compared after resolving symbolic links and ignoring case so an alias of either directory is refused
 too. In `v2`,

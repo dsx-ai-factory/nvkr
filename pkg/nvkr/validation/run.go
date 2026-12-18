@@ -238,8 +238,11 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	if problem := metadataProblem(request.Metadata); problem != "" {
 		return nil, usage("validation metadata " + problem)
 	}
+	// out is the resolved output directory: the path admitted is the path created.
+	var out string
 	if request.Out != "" {
-		if err := admitOut(request.Out, request.WorkspaceRoot); err != nil {
+		var err error
+		if out, err = admitOut(request.Out, request.WorkspaceRoot); err != nil {
 			return nil, err
 		}
 	}
@@ -276,9 +279,9 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 		Metadata:        maps.Clone(request.Metadata)}
 	options := ExecuteOptions{WorkspaceRoot: request.WorkspaceRoot, Stdout: request.Stdout, Stderr: request.Stderr}
 	var firstErr error
-	if request.Out != "" {
-		options.ReportsOut = filepath.Join(request.Out, outReportsDir)
-		if err := createOut(request.Out, options.ReportsOut); err != nil {
+	if out != "" {
+		options.ReportsOut = filepath.Join(out, outReportsDir)
+		if err := createOut(out, options.ReportsOut); err != nil {
 			return nil, errors.Join(err, bound.Close())
 		}
 	}
@@ -314,8 +317,8 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	default:
 		firstErr = errors.Join(firstErr, releaseErr)
 	}
-	if request.Out != "" {
-		if err := writeOutResult(request.Out, result); err != nil {
+	if out != "" {
+		if err := writeOutResult(out, result); err != nil {
 			firstErr = errors.Join(firstErr, err)
 		}
 	}
