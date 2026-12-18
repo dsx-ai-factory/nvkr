@@ -107,6 +107,14 @@ func checkMetadataEvidenceEdges(t *testing.T, plan *Plan, output, sibling string
 			t.Fatal(err)
 		}
 	})
+	// Required edges stay present, so only an exact edge set rejects the sibling.
+	t.Run("extra publisher input", func(t *testing.T) {
+		changed := maps.Clone(nodes)
+		node := changed[publisher]
+		node.Inputs = uniqueSorted(append(slices.Clone(node.Inputs), otherAttested))
+		changed[publisher] = node
+		assertFactoryErrorCode(t, validateMetadataEvidenceGraph(plan, route, changed, artifacts), e.CodePipelineDrift)
+	})
 	for _, tc := range []struct {
 		node, edge, substitute, sibling string
 		output                          bool

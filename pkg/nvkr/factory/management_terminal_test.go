@@ -77,7 +77,7 @@ func replayManagementTerminal(t *testing.T, plan *Plan, bundle *GeneratedBundle,
 		}
 	}
 	var acquired Artifact
-	for _, id := range ids {
+	for _, id := range bundleNode.InventoryInputs {
 		input := visible[id]
 		if input.Kind == "oci-image" && nodes[input.Producer].Kind == NodeAcquire {
 			record := "result/" + input.BuildTarget + "/" + input.Component
