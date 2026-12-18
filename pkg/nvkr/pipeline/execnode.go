@@ -33,6 +33,14 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	if err := n.Validate(); err != nil {
 		return nil, err
 	}
+	if opts.BuildAsCaller {
+		if !opts.Launch || n.Kind != ir.KindBuild || n.BuilderType != ir.BuilderOCIHermetic || !n.SourceReadOnly || n.WriteDir == "" {
+			return nil, e.New(e.CodeEngineCapability, "caller identity requires a launched, isolated OCI build")
+		}
+		if err := AdmitIsolatedCommandUser(); err != nil {
+			return nil, err
+		}
+	}
 	if n.ToolchainProducer == nil && opts.RuntimeTool != nil {
 		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")
 	}

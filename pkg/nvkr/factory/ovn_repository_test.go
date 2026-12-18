@@ -150,7 +150,14 @@ func TestOVNRepositoryReplay(t *testing.T) {
 	t.Chdir(t.TempDir())
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Hour)
 	defer cancel()
-	session := newOperationSession(r.plan, compiledPlacement(r.plan), nil, nil)
+	placement := compiledPlacement(r.plan)
+	// The chart and Debian builds write directly into the test directory.
+	// BuildKit uses its own rootless volumes and fixed container identity.
+	placement.producer = func(n ir.Node, opts pipeline.RunOptions) (*pipeline.ArtifactResult, error) {
+		opts.BuildAsCaller = n.Kind == ir.KindBuild && n.BuilderType == ir.BuilderOCIHermetic
+		return (pipeline.Local{}).ExecNode(n, opts)
+	}
+	session := newOperationSession(r.plan, placement, nil, nil)
 	for _, node := range r.producers {
 		t.Logf("produce %s", node.ID)
 		if err := session.dispatch(ctx, r.plan, node); err != nil {
