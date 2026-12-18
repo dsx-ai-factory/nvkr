@@ -286,7 +286,8 @@ func TestLocalProvenancePreviewAndEvidence(t *testing.T) {
 
 func TestLocalProvenanceCaptureSBOM(t *testing.T) {
 	owner, _, dir := localDiagnosticFixture(t)
-	plan, err := owner.Plan()
+	var plan factory.Plan
+	err := canonical.UnmarshalExact([]byte(owner.state.plan), &plan)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,8 +16,8 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 )
 
 var (
@@ -32,8 +32,8 @@ var (
 type fakeRun struct {
 	description    lifecycle.LocalDiagnosticDescription
 	descriptionErr error
-	producers      map[string]*factory.CLIArtifactTestInputs
-	producerErr    error
+	provenance     provenance.Description
+	provenanceErr  error
 	closes         int
 	closeErr       error
 	onClose        func()
@@ -49,16 +49,8 @@ type fakeRun struct {
 func (r *fakeRun) Description() (lifecycle.LocalDiagnosticDescription, error) {
 	return r.description, r.descriptionErr
 }
-func (r *fakeRun) Producer(output, _ string) (*factory.CLIArtifactTestInputs, error) {
-	if r.producerErr != nil {
-		return nil, r.producerErr
-	}
-	inputs, ok := r.producers[output]
-	if !ok {
-		return nil, e.New(e.CodeUsage, "no matching standalone CLI output")
-	}
-	copied := *inputs
-	return &copied, nil
+func (r *fakeRun) Provenance() (provenance.Description, error) {
+	return r.provenance, r.provenanceErr
 }
 func (r *fakeRun) Close() error {
 	r.closes++
@@ -76,16 +68,28 @@ func fixtureOutput() delivery.PublicationOutput {
 	}
 }
 
+// fixtureProvenanceOutput describes fixtureOutput as lifecycle's provenance
+// handle does: one source-built nvkectl producer with its stamp, toolchain
+// image and attributed executable member.
+func fixtureProvenanceOutput() provenance.Output {
+	return provenance.Output{Name: "nvkectl", Format: lifecycle.OutputExecutable, BuildDigest: fixtureBuildDigest,
+		Digest: fixtureOutputDigest, Platform: "linux/arm64", Producers: []provenance.Producer{{
+			Component: "nvkectl",
+			Source: &provenance.Revision{Repository: "https://github.com/dsx-ai-factory/nvke",
+				Commit: strings.Repeat("1", 40), Tree: strings.Repeat("2", 40)},
+			VersionStamps:  map[string]string{"NVKECTL_VERSION": "v1.2.3"},
+			ToolchainImage: fixtureImage,
+			Members:        []provenance.Member{{Name: "nvkectl", Digest: fixtureSubject}},
+		}}}
+}
+
 func fixtureRun() *fakeRun {
-	return &fakeRun{
-		description: lifecycle.LocalDiagnosticDescription{Attempt: "build-001", PlanDigest: "sha256:" + strings.Repeat("d", 64), ContentSubject: fixtureContent,
-			Outputs: []delivery.PublicationOutput{fixtureOutput()}},
-		producers: map[string]*factory.CLIArtifactTestInputs{"nvkectl": {
-			Output: "nvkectl", BuildDigest: fixtureBuildDigest, Platform: "linux/arm64",
-			Repo: "https://github.com/dsx-ai-factory/nvke", Commit: strings.Repeat("1", 40), TreeHash: strings.Repeat("2", 40),
-			ToolchainImage: fixtureImage, ExpectedVersion: "v1.2.3",
-		}},
-	}
+	description := lifecycle.LocalDiagnosticDescription{Attempt: "build-001", PlanDigest: "sha256:" + strings.Repeat("d", 64), ContentSubject: fixtureContent,
+		Outputs: []delivery.PublicationOutput{fixtureOutput()}}
+	return &fakeRun{description: description,
+		provenance: provenance.Description{SchemaVersion: provenance.DescriptionSchemaVersion, Attempt: description.Attempt,
+			PlanDigest: description.PlanDigest, ContentSubject: description.ContentSubject,
+			Outputs: []provenance.Output{fixtureProvenanceOutput()}}}
 }
 
 // A bound suite keeps its parameter values, detached from callers.
@@ -176,14 +180,24 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"ambiguous-component", func(r *fakeRun) {
 			r.description.Outputs[0].BuildSubjects = append(r.description.Outputs[0].BuildSubjects, delivery.BuildSubject{Component: "nvkectl", Digest: fixtureBuildDigest})
 		}, e.CodeVerifyFailed},
-		{"producer-refused", func(r *fakeRun) { r.producerErr = e.New(e.CodeInvalidCatalog, "CLI version stamp is required") }, e.CodeInvalidCatalog},
-		// The Run has the output, but its Plan build is not a matching CLI producer.
-		{"producer-not-found", func(r *fakeRun) { delete(r.producers, "nvkectl") }, e.CodeVerifyFailed},
-		{"producer-output-differs", func(r *fakeRun) { r.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
-		{"producer-build-differs", func(r *fakeRun) { r.producers["nvkectl"].BuildDigest = fixtureSubject }, e.CodeVerifyFailed},
+		{"stamp-missing", func(r *fakeRun) { r.provenance.Outputs[0].Producers[0].VersionStamps = nil }, e.CodeInvalidCatalog},
+		// The Run has the output, but its provenance does not describe it.
+		{"provenance-output-missing", func(r *fakeRun) { r.provenance.Outputs[0].Name = "other" }, e.CodeProvenanceMissing},
+		{"provenance-other-run", func(r *fakeRun) { r.provenance.Attempt = "build-002" }, e.CodeVerifyFailed},
+		{"provenance-build-differs", func(r *fakeRun) { r.provenance.Outputs[0].BuildDigest = fixtureSubject }, e.CodeVerifyFailed},
+		{"provenance-digest-differs", func(r *fakeRun) { r.provenance.Outputs[0].Digest = fixtureSubject }, e.CodeVerifyFailed},
 		// The shipped suites pass the version in their environment; a launch cannot carry this one.
-		{"version-too-long", func(r *fakeRun) { r.producers["nvkectl"].ExpectedVersion = strings.Repeat("v", maxLaunchStringBytes) }, e.CodeEngineCapability},
-		{"producer-platform-differs", func(r *fakeRun) { r.producers["nvkectl"].Platform = "linux/amd64" }, e.CodeVerifyFailed},
+		{"version-too-long", func(r *fakeRun) {
+			r.provenance.Outputs[0].Producers[0].VersionStamps["NVKECTL_VERSION"] = strings.Repeat("v", maxLaunchStringBytes)
+		}, e.CodeEngineCapability},
+		{"provenance-platform-differs", func(r *fakeRun) { r.provenance.Outputs[0].Platform = "linux/amd64" }, e.CodeVerifyFailed},
+		// Members come from observation; the staged one must be attributed and match the build subject.
+		{"member-missing", func(r *fakeRun) { r.provenance.Outputs[0].Producers[0].Members = nil }, e.CodeProvenanceMissing},
+		{"member-differs", func(r *fakeRun) { r.provenance.Outputs[0].Producers[0].Members[0].Digest = fixtureBuildDigest }, e.CodeVerifyFailed},
+		{"executable-index", func(r *fakeRun) {
+			r.description.Outputs[0].ExecutableIndex = &delivery.ExecutableIndexBinding{}
+		}, e.CodeEngineCapability},
+		{"provenance-refused", func(r *fakeRun) { r.provenanceErr = e.New(e.CodePipelineDrift, "stored test inputs differ") }, e.CodePipelineDrift},
 		{"description-refused", func(r *fakeRun) { r.descriptionErr = e.New(e.CodeGateUnmet, "local diagnostic artifacts are closed") }, e.CodeGateUnmet},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -268,11 +282,13 @@ func multiRoleRun() *fakeRun {
 		output := fixtureOutput()
 		output.Name = name
 		run.description.Outputs = append(run.description.Outputs, output)
-		producer := *run.producers["nvkectl"]
-		producer.Output = name
-		producer.Repo, producer.Commit, producer.TreeHash = "https://example.invalid/"+name, strings.Repeat(string(rune('3'+i)), 40), strings.Repeat(string(rune('5'+i)), 40)
+		described := fixtureProvenanceOutput()
+		described.Name = name
+		producer := &described.Producers[0]
+		producer.Source = &provenance.Revision{Repository: "https://example.invalid/" + name,
+			Commit: strings.Repeat(string(rune('3'+i)), 40), Tree: strings.Repeat(string(rune('5'+i)), 40)}
 		producer.ToolchainImage = name + "@sha256:" + strings.Repeat("7", 64)
-		run.producers[name] = &producer
+		run.provenance.Outputs = append(run.provenance.Outputs, described)
 	}
 	return run
 }
@@ -296,7 +312,11 @@ func TestBindRoutesTestOriginAndImageToTheirRoles(t *testing.T) {
 func TestBindRefusesInputsOnDifferentPlatforms(t *testing.T) {
 	run, opened := multiRoleRun(), []string{}
 	run.description.Outputs[1].Arch = "amd64"
-	run.producers["nvkectl-source"].Platform = "linux/amd64"
+	for i := range run.provenance.Outputs {
+		if run.provenance.Outputs[i].Name == "nvkectl-source" {
+			run.provenance.Outputs[i].Platform = "linux/amd64"
+		}
+	}
 	bound, err := multiRolePrepared(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
 	catalogCode(t, err, e.CodeEngineCapability)
 	if bound != nil || run.closes != 1 {

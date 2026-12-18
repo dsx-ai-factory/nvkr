@@ -12,15 +12,15 @@ import (
 	"sync"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 )
 
 // completedRun is what binding and execution need from one captured, completed
 // Run. Execution holds the Run for a whole suite and streams checked inputs.
 type completedRun interface {
 	Description() (lifecycle.LocalDiagnosticDescription, error)
-	Producer(output, component string) (*factory.CLIArtifactTestInputs, error)
+	Provenance() (provenance.Description, error)
 	WithDiagnosticOperation(ctx context.Context, observe func(context.Context, lifecycle.LocalDiagnosticDescription) error) error
 	WriteExecutableMember(ctx context.Context, output, member, platform string, maxBytes int64, destination io.Writer) (lifecycle.ExecutableMemberDescription, error)
 	Close() error
@@ -38,14 +38,6 @@ func openLocalRun(ctx context.Context, attempt string) (completedRun, error) {
 		return nil, err
 	}
 	return localRun{owner}, nil
-}
-
-func (r localRun) Producer(output, component string) (*factory.CLIArtifactTestInputs, error) {
-	plan, err := r.Plan()
-	if err != nil {
-		return nil, err
-	}
-	return factory.SelectCLIArtifactTestInputs(plan, output, component)
 }
 
 // BoundValidation holds the completed Run open and records each suite's exact
@@ -130,13 +122,19 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 	if err != nil {
 		return nil, err
 	}
-	producers := map[string]*factory.CLIArtifactTestInputs{}
+	described, err := run.Provenance()
+	if err != nil {
+		return nil, err
+	}
+	if described.Attempt != description.Attempt || described.PlanDigest != description.PlanDigest || described.ContentSubject != description.ContentSubject {
+		return nil, e.New(e.CodeVerifyFailed, "Run provenance describes another Run")
+	}
 	bound := &BoundValidation{run: run, identity: RunIdentity{Attempt: description.Attempt, PlanDigest: description.PlanDigest,
 		ContentSubject: description.ContentSubject}}
 	for _, suite := range p.suites {
 		result := BoundSuite{PreparedSuite: suite, Inputs: map[string]BoundInput{}}
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			input, producer, err := bindInput(description, suite.Requires.Platforms, suite.Inputs[role], run, producers)
+			input, producer, err := bindInput(description, described, suite.Requires.Platforms, suite.Inputs[role])
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
@@ -146,7 +144,7 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 			result.Platform = input.Platform
 			result.Inputs[role] = input
 			if role == suite.TestOrigin.FromInput {
-				result.TestOrigin = TestOrigin{Repository: producer.Repo, Commit: producer.Commit, Tree: producer.TreeHash}
+				result.TestOrigin = TestOrigin{Repository: producer.Source.Repository, Commit: producer.Source.Commit, Tree: producer.Source.Tree}
 			}
 			if role == suite.Image.FromInput {
 				result.Image = producer.ToolchainImage
@@ -161,10 +159,10 @@ func bindRun(p *PreparedValidation, run completedRun) (*BoundValidation, error) 
 }
 
 // bindInput requires exactly one named output of the declared format and
-// platform, built from exactly one subject of the declared component, and a
-// producer description that agrees with it.
-func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []string, input RegistrationInput, run completedRun,
-	producers map[string]*factory.CLIArtifactTestInputs) (BoundInput, *factory.CLIArtifactTestInputs, error) {
+// platform in the checked Run, built from exactly one subject of the declared
+// component, and provenance that selects the same output, producer and member.
+func bindInput(description lifecycle.LocalDiagnosticDescription, described provenance.Description, platforms []string,
+	input RegistrationInput) (BoundInput, provenance.Producer, error) {
 	matches := 0
 	var output int
 	for i := range description.Outputs {
@@ -174,15 +172,18 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []str
 		}
 	}
 	if matches != 1 {
-		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "Run must contain exactly one output named %q", input.Output)
+		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "Run must contain exactly one output named %q", input.Output)
 	}
 	selected := description.Outputs[output]
 	platform := selected.OS + "/" + selected.Arch
 	if selected.Kind != input.Format {
-		return BoundInput{}, nil, e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, selected.Kind, input.Format)
+		return BoundInput{}, provenance.Producer{}, e.New(e.CodeEngineCapability, "output %q is %q, not %q", input.Output, selected.Kind, input.Format)
+	}
+	if selected.ImageIndex != nil || selected.ExecutableIndex != nil {
+		return BoundInput{}, provenance.Producer{}, e.New(e.CodeEngineCapability, "output %q is a multi-platform index; bind a Run that builds it for one platform", input.Output)
 	}
 	if !slices.Contains(platforms, platform) {
-		return BoundInput{}, nil, e.New(e.CodeEngineCapability, "output %q platform %q is not a declared platform", input.Output, platform)
+		return BoundInput{}, provenance.Producer{}, e.New(e.CodeEngineCapability, "output %q platform %q is not a declared platform", input.Output, platform)
 	}
 	var digest string
 	subjects := 0
@@ -193,27 +194,25 @@ func bindInput(description lifecycle.LocalDiagnosticDescription, platforms []str
 		}
 	}
 	if subjects != 1 {
-		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q build subject", input.Output, input.Component)
+		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q must have exactly one %q build subject", input.Output, input.Component)
 	}
-	key := input.Output + "\x00" + input.Component
-	producer, ok := producers[key]
-	if !ok {
-		var err error
-		if producer, err = run.Producer(input.Output, input.Component); err != nil {
-			// The Run has the output, so a missing producer is a Run mismatch, not misuse.
-			if coded := (*e.Error)(nil); errors.As(err, &coded) && coded.Code == e.CodeUsage {
-				return BoundInput{}, nil, e.Wrap(e.CodeVerifyFailed, err, "output %q has no matching Plan producer", input.Output)
-			}
-			return BoundInput{}, nil, err
-		}
-		producers[key] = producer
+	chosen, err := selectInput(described, platforms, input)
+	if err != nil {
+		return BoundInput{}, provenance.Producer{}, err
 	}
-	if producer.Output != input.Output || producer.BuildDigest != selected.BuildDigest || producer.Platform != platform {
-		return BoundInput{}, nil, e.New(e.CodeVerifyFailed, "output %q differs from its Plan producer", input.Output)
+	if chosen.output.BuildDigest != selected.BuildDigest || chosen.output.Digest != selected.Digest || chosen.output.Platform != platform {
+		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q differs from its provenance", input.Output)
+	}
+	member, err := executableMember(chosen.producer, input.Output)
+	if err != nil {
+		return BoundInput{}, provenance.Producer{}, err
+	}
+	if member != digest {
+		return BoundInput{}, provenance.Producer{}, e.New(e.CodeVerifyFailed, "output %q member %q differs from its build subject", input.Output, input.Component)
 	}
 	return BoundInput{Output: input.Output, Component: input.Component, Format: input.Format, Platform: platform,
 		Digest: digest, OutputDigest: selected.Digest,
-		BuildDigest: selected.BuildDigest, Version: producer.ExpectedVersion}, producer, nil
+		BuildDigest: selected.BuildDigest, Version: chosen.version}, chosen.producer, nil
 }
 
 // versions returns each bound input role's version.

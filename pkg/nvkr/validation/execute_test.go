@@ -83,6 +83,9 @@ type fakeExecutor struct {
 	output  func(pipeline.IsolatedCommand) string
 	tick    time.Time
 	userErr error
+	// images records each admitted image; imageErr refuses admission.
+	images   []string
+	imageErr error
 	// outputLimit overrides the kept test output limit when set.
 	outputLimit int64
 	// outputGrace overrides how long output may stall after the deadline when set.
@@ -94,6 +97,11 @@ type fakeExecutor struct {
 }
 
 func (f *fakeExecutor) admitUser() error { return f.userErr }
+
+func (f *fakeExecutor) admitImage(_ context.Context, image, platform string) error {
+	f.images = append(f.images, image+" "+platform)
+	return f.imageErr
+}
 
 func (f *fakeExecutor) importSource(_ context.Context, _ []string, directory, repository, commit, tree string, _ io.Writer) error {
 	f.imports = append(f.imports, TestOrigin{Repository: repository, Commit: commit, Tree: tree})
@@ -141,7 +149,7 @@ func (f *fakeExecutor) executor() suiteExecutor {
 	if grace == 0 {
 		grace = outputStallGrace
 	}
-	return suiteExecutor{admitUser: f.admitUser, importSource: f.importSource, run: f.run, now: f.now, outputLimit: limit, outputGrace: grace}
+	return suiteExecutor{admitUser: f.admitUser, admitImage: f.admitImage, importSource: f.importSource, run: f.run, now: f.now, outputLimit: limit, outputGrace: grace}
 }
 
 func exitStatus(t *testing.T, code int) error {
@@ -161,6 +169,7 @@ func boundFixture(t *testing.T, prepared *PreparedValidation) (*BoundValidation,
 	run, opened := fixtureRun(), []string{}
 	run.payload = fixturePayload
 	run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+	run.provenance.Outputs[0].Producers[0].Members[0].Digest = payloadDigest(fixturePayload)
 	bound, err := prepared.bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
 	if err != nil {
 		t.Fatal(err)
@@ -222,6 +231,9 @@ func TestExecuteRunsRegisteredCommand(t *testing.T) {
 	if len(fake.imports) != 1 || fake.imports[0] != suite.TestOrigin {
 		t.Fatalf("test origin not imported exactly: %+v", fake.imports)
 	}
+	if len(fake.images) != 1 || fake.images[0] != suite.Image+" "+suite.Platform {
+		t.Fatalf("toolchain image not admitted once for the suite platform: %v", fake.images)
+	}
 	if len(run.members) != 1 || run.members[0] != "nvkectl nvkectl linux/arm64" || run.operations != 1 {
 		t.Fatalf("input not streamed once inside one held operation: %v %d", run.members, run.operations)
 	}
@@ -257,6 +269,29 @@ func TestExecuteRunsRegisteredCommand(t *testing.T) {
 		t.Fatalf("test phase lost isolation, command or timeout: %+v", test)
 	}
 	requireEmptyRoot(t, root)
+}
+
+// A refused toolchain image stops the suite before any input is staged,
+// source imported or container started.
+func TestExecuteRefusedImageStagesNothing(t *testing.T) {
+	bound, run := boundFixture(t, preparedFixture(t))
+	root := t.TempDir()
+	fake := &fakeExecutor{t: t, imageErr: e.New(e.CodeFetchFailed, "pull access denied")}
+	result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root}, fake.executor())
+	catalogCode(t, err, e.CodeFetchFailed)
+	if result.Status != StatusExecutionError || !strings.Contains(result.Reason, "admitting toolchain image") {
+		t.Fatalf("refusal not recorded as setup failure: %+v", result)
+	}
+	if len(run.members) != 0 || len(fake.imports) != 0 || len(fake.commands) != 0 {
+		t.Fatalf("refused image staged %v, imported %v, ran %d", run.members, fake.imports, len(fake.commands))
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Fatalf("refused image created a workspace: %v", entries)
+	}
+	// An uncoded refusal is a preflight failure.
+	fake = &fakeExecutor{t: t, imageErr: errors.New("daemon unavailable")}
+	_, err = bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root}, fake.executor())
+	catalogCode(t, err, e.CodePreflightFailed)
 }
 
 func TestExecuteResolvesRelativeWorkspaceRoot(t *testing.T) {

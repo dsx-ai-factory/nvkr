@@ -11,8 +11,8 @@ import (
 	"slices"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 )
 
 // BuildRequest names the authored inputs of a new local Run. Definition and
@@ -30,7 +30,7 @@ type BuildRequest struct {
 
 // plannedBuild is a compiled local Run that has not executed yet.
 type plannedBuild interface {
-	Producer(output, component string) (*factory.CLIArtifactTestInputs, error)
+	Preview() (provenance.Description, error)
 	AdmitCapture() error
 	Execute(ctx context.Context) (builtRun, error)
 }
@@ -54,9 +54,7 @@ func planLocalBuild(ctx context.Context, request BuildRequest) (plannedBuild, er
 	return localBuild{prepared: prepared, request: request}, nil
 }
 
-func (b localBuild) Producer(output, component string) (*factory.CLIArtifactTestInputs, error) {
-	return b.prepared.CLIArtifactTestInputs(output, component)
-}
+func (b localBuild) Preview() (provenance.Description, error) { return b.prepared.PreviewProvenance() }
 
 func (b localBuild) AdmitCapture() error { return b.prepared.AdmitLocalDiagnosticCapture() }
 
@@ -105,27 +103,24 @@ func (p *PreparedValidation) build(ctx context.Context, request BuildRequest, pl
 	if err := planned.AdmitCapture(); err != nil {
 		return nil, err
 	}
+	preview, err := planned.Preview()
+	if err != nil {
+		return nil, err
+	}
 	for _, suite := range p.suites {
 		platform := ""
 		versions := map[string]string{}
 		for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
-			input := suite.Inputs[role]
-			producer, err := planned.Producer(input.Output, input.Component)
+			chosen, err := selectInput(preview, suite.Requires.Platforms, suite.Inputs[role])
 			if err != nil {
 				return nil, keepCode(err, "suite %q input %q", suite.ID, role)
 			}
-			if producer.Output != input.Output {
-				return nil, e.New(e.CodeVerifyFailed, "suite %q input %q: planned output differs from %q", suite.ID, role, input.Output)
-			}
-			if !slices.Contains(suite.Requires.Platforms, producer.Platform) {
-				return nil, e.New(e.CodeEngineCapability, "suite %q input %q: planned platform %q is not a declared platform", suite.ID, role, producer.Platform)
-			}
 			// Binding runs a suite in one container, so its inputs share a platform.
-			if platform != "" && producer.Platform != platform {
-				return nil, e.New(e.CodeEngineCapability, "suite %q inputs are planned for different platforms %q and %q", suite.ID, platform, producer.Platform)
+			if platform != "" && chosen.output.Platform != platform {
+				return nil, e.New(e.CodeEngineCapability, "suite %q inputs are planned for different platforms %q and %q", suite.ID, platform, chosen.output.Platform)
 			}
-			platform = producer.Platform
-			versions[role] = producer.ExpectedVersion
+			platform = chosen.output.Platform
+			versions[role] = chosen.version
 		}
 		// The planned versions are the bound ones, so the launch is checked before building.
 		if err := checkLaunchSize(e.CodeEngineCapability, suite.Registration, suiteReferences(suite.Registration, suite.ParameterValues, versions)); err != nil {

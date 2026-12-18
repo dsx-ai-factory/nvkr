@@ -158,6 +158,12 @@ requires the ADR-16 artifact check under policy before staging. Neither a valida
 root-authenticated metadata alone suffices. Missing required provenance fails with `provenance-missing`
 before staging.
 
+`v1` registrations already bind this way against local Runs. Binding and build-first select from
+lifecycle's provenance description under the `v1` rules (§1), and the staged member must match the build
+subject. Before staging, the local executor admits the toolchain image without credentials: a registry
+image already present with its pinned bytes, or pulled anonymously, and a measured local image only when
+present. Suite containers never pull at launch.
+
 ```sh
 nvkr validators run --validator-catalog ./company-validators --run .nvkr/runs/<attempt> \
   --test-env local nvke/nvkectl/contract
@@ -362,7 +368,7 @@ stamp the producer did not record, returns `provenance-missing`.
 | Upstream interface | Upstream owners (for the CLI, NVKE #1578) | A registration cannot create a missing entrypoint |
 | Suite completeness | Upstream inventory, checked by the interpreter | Exit zero and test counts do not prove exhaustive coverage |
 | Run membership | Lifecycle checks local Run bytes; publication owners authenticate | Local binding is diagnostic, not authenticated membership |
-| Producer facts and checked bytes | ADR-36 (proposed) | Lifecycle checks the local test input record today. Catalog binding still uses the factory selector. |
+| Producer facts and checked bytes | ADR-36 (proposed) | Local binding reads lifecycle's provenance description for `v1` only. Release inputs and the next registration version are not implemented. |
 | Network and credentials | Executor and pipeline enforce; a delivery owner injects | Acquisition currently has unrestricted egress, and the shared `/cache` mount is inside the trust boundary |
 | Infrastructure | NVKR-managed kind clusters; supported hardware integrations | A declared capability is not capacity or a lease |
 | CI and qualification | ADR-21 generator; ADR-16 evidence | Catalog files grant no workflow, runner or release authority |

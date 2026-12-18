@@ -213,9 +213,10 @@ platform. The binding records the Run's content subject and each output's digest
 subject. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
-root. Before building, the compiled Plan must contain every selected input as an output of the
-declared component, all on one declared platform, and must not come from a composite Definition, whose
-Runs cannot be bound yet. A failed build binds nothing. If the build completes but binding
+root. Before building, lifecycle's provenance preview must describe every selected input as a
+single-platform output of the declared component, all on one declared platform, with the stamp the
+version comes from, and the Definition must not be composite, whose Runs cannot be bound yet.
+Binding reads the completed Run's provenance description, never its Plan. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.
 
 The package then executes one bound suite at a time, holding the Run open for the whole suite:
@@ -378,6 +379,9 @@ NVKE clone is required.
 Linux AMD64 and ARM64 are supported; foreign-architecture execution needs
 emulation and may affect timing and signal tests. The selected toolchain image
 must provide Go and Make; Plan validation does not prove those tools are present.
+Before staging any input, the executor admits that image without credentials: it must
+already be in Docker with its pinned bytes or be pullable anonymously, and a measured
+local image must be present. Suite containers never pull at launch.
 
 ### Test input record
 
