@@ -57,7 +57,9 @@ The chart directory contains `COMPONENT.tgz` for each component in
 Before checking any catalog config, the script renders `seed-postgres.tgz` with
 a synthetic image reference and Secret name, without site values. It checks the
 Service and its target port, Secret keys, image, writable `PGDATA` mount and
-default `emptyDir`.
+default `emptyDir`. A second render with persistence enabled checks the claim,
+that `PGDATA` is its mount point, and the init scripts that create the seed
+databases.
 Use AICR v1.5.0 and Helm v4.2.4; both versions are checked.
 Only the prepared Linux path verifies archive and executable hashes. The check resolves,
 bundles and verifies the exact OCI layer, then checks chart versions, binding

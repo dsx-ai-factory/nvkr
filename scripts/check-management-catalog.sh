@@ -101,6 +101,47 @@ reject_seed_mutation 'wrong seed container port' '(pg_port.containerPort) = 5433
 reject_seed_mutation 'UDP seed container' '(pg_port.protocol) = "UDP"'
 reject_seed_mutation 'SCTP seed container' '(pg_port.protocol) = "SCTP"'
 reject_seed_mutation 'read-only seed data' '(data_mount.readOnly) = true'
+# The catalog README relies on two more chart facts: the init scripts create the
+# three databases, and an enabled claim becomes the PGDATA directory itself.
+# The second fact is why the seed exports no storage values.
+helm template seed-postgres "$seed_chart" --namespace postgres \
+  --set-string auth.existingSecret=seed-probe,persistence.size=3Gi,persistence.storageClass=seed-probe-class \
+  --set persistence.enabled=true | yq -o=json -I=0 '.' | jq -s '.' > "$scratch/seed-pvc.json" ||
+  fail 'cannot render or decode the seed PostgreSQL chart with persistence'
+check_seed_storage() {
+  jq -e '
+    def only: if length == 1 then .[0] else error("expected exactly one match") end;
+    def named($name): [.[] | select(.name == $name)] | only;
+    ([.[] | select(.kind == "PersistentVolumeClaim")] | only) as $claim |
+    ([.[] | select(.kind == "ConfigMap")] | only) as $init |
+    ([.[] | select(.kind == "Deployment")] | only | .spec.template.spec) as $pod |
+    ($pod.containers | only) as $container |
+    ($pod.volumes | named("data")) as $data |
+    ([$pod.volumes[] | select(.configMap.name == $init.metadata.name)] | only) as $scripts |
+    $claim.metadata.namespace == "postgres" and $claim.spec.storageClassName == "seed-probe-class" and
+    $claim.spec.resources.requests.storage == "3Gi" and
+    $data == {name:"data", persistentVolumeClaim:{claimName:$claim.metadata.name}} and
+    ($container.env | named("PGDATA") | .value) == ($container.volumeMounts | named("data") | .mountPath) and
+    ($container.volumeMounts | named($scripts.name) | .mountPath) == "/docker-entrypoint-initdb.d" and
+    ($init.data | keys) == ["init-cwe.sql", "init-temporal.sql"] and
+    ($init.data["init-cwe.sql"] | test("CREATE DATABASE \"cloud-workflow\";")) and
+    ($init.data["init-temporal.sql"] | test("CREATE DATABASE temporal;") and test("CREATE DATABASE temporal_visibility;"))
+  ' "$1" >/dev/null || fail 'seed PostgreSQL storage or init scripts differ from the NVKE chart contract'
+}
+reject_seed_storage() {
+  jq '
+    def container: .[] | select(.kind == "Deployment") | .spec.template.spec.containers[];
+  '"$2" "$scratch/seed-pvc.json" > "$scratch/seed-pvc-negative.json"
+  expect_failure 'seed PostgreSQL storage or init scripts differ' "$1" check_seed_storage "$scratch/seed-pvc-negative.json"
+}
+check_seed_storage "$scratch/seed-pvc.json"
+reject_seed_storage 'seed claim without storage class' 'del(.[] | select(.kind == "PersistentVolumeClaim") | .spec.storageClassName)'
+reject_seed_storage 'seed data on emptyDir' '(.[] | select(.kind == "Deployment") | .spec.template.spec.volumes[] |
+  select(.name == "data")) = {name:"data", emptyDir:{}}'
+reject_seed_storage 'seed PGDATA below the mount' '(container | .env[] | select(.name == "PGDATA") | .value) |= . + "/pgdata"'
+reject_seed_storage 'seed init scripts not mounted' '(container | .volumeMounts) |= map(select(.mountPath != "/docker-entrypoint-initdb.d"))'
+reject_seed_storage 'seed init without visibility database' '(.[] | select(.kind == "ConfigMap") | .data["init-temporal.sql"]) |=
+  sub("CREATE DATABASE temporal_visibility;"; "")'
 shopt -s nullglob
 configs=("$root"/configs/*.yaml)
 [[ ${#configs[@]} == 2 ]] || fail 'expected seed-provisioned and site-capnico configs'
