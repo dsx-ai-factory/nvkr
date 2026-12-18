@@ -103,7 +103,14 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 	}
 }
 
-func TestStandaloneNightlyPreflight(t *testing.T) {
+func TestNightlyPreflightOutsideMergeGate(t *testing.T) {
+	for name, job := range readMergeGateJobs(t) {
+		for _, step := range job.Steps {
+			if strings.Contains(step.Run, "nightly-preflight") {
+				t.Fatalf("merge gate job %s must not run nightly preflight", name)
+			}
+		}
+	}
 	if slices.Contains(makePrerequisites(t)["ci-check"], "nightly-preflight") {
 		t.Fatal("nightly-preflight must stay outside ci-check")
 	}

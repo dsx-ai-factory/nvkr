@@ -3,10 +3,12 @@
 The authored [workflow](../.github/workflows/nvkr-nightly.yml) runs daily at
 03:17 UTC in `dsx-ai-factory/nvkr` and supports ordinary manual branch dispatch.
 Forks can dispatch their branches manually; scheduled jobs run only upstream.
-One public `ubuntu-24.04` AMD64 job builds and tests together, without NVIDIA
-runners, repository secrets, signing permissions or registry writes.
+Both triggers run `make nightly-preflight` on native Linux AMD64 and ARM64
+with the catalog pins. A separate AMD64 job builds and tests NVKE `main`.
+All jobs use public GitHub-hosted runners without repository secrets, signing
+permissions or registry writes.
 
-The job checks out the selected NVKR commit and resolves NVKE `main` once.
+The end-to-end job checks out the selected NVKR commit and resolves NVKE `main` once.
 The existing `TestEndToEnd` Go test uses that exact source revision to build fresh
 local Runs, bootstrap a real site-controller KVM VM through kind/Lima, and test
 one tenant control-plane node and one worker. Acceptance requires actual host
@@ -74,12 +76,9 @@ env -u DOCKER_CONTEXT DOCKER_HOST=unix:///var/run/docker.sock docker image rm lo
 
 `make clean` does not remove either.
 
-No hosted workflow runs `make nightly-preflight`. The local `make ci-check`
-target also omits it.
-Scheduled and manually dispatched nightly runs use `TestEndToEnd` on AMD64
-with NVKE `main`. No hosted run checks this build preparation on ARM64 or
-with the NVKE catalog pins. Run `make nightly-preflight` on a native Linux
-host for that coverage.
+Scheduled and manually dispatched nightly runs check both architectures
+independently of each other and of `TestEndToEnd`. A failure in one job does
+not cancel the others. Neither Merge Gate nor `make ci-check` runs preflight.
 
 Preparation usually took about three minutes in the December 2–15 hosted AMD64
 nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
@@ -92,7 +91,7 @@ active work before the test binary exits. Preflight compiles both plans within
 that shared budget, even with a warm Buildx cache. The full nightly still limits
 each plan compilation to two minutes.
 
-On failure, the nightly job summary shows the last 200 phase and `NVKR-E-`
+On failure, each nightly job summary shows the last 200 phase and `NVKR-E-`
 lines from the public test log. Look for the phase before the error. The times
 below are approximate intervals between markers in the
 [December 12 AMD64 nightly](https://github.com/dsx-ai-factory/nvkr/actions/runs/48925377459),
@@ -134,8 +133,8 @@ gh run watch RUN_ID --repo YOUR_GITHUB_USERNAME/nvkr --exit-status
 ```
 
 The Actions UI also supports **NVKR nightly NVKE end-to-end tests → Run workflow**
-with the PR branch selected. No workflow inputs are required. This nightly
-intentionally freezes NVKE main once per cycle; it accepts no NVKE-ref override.
+with the PR branch selected. No workflow inputs are required. The end-to-end
+job freezes NVKE main once per cycle; it accepts no NVKE-ref override.
 The versioned catalog selections do not promise support for arbitrary
 older source revisions. Contributors with
 upstream write access can use `dsx-ai-factory/nvkr` instead of a fork.
