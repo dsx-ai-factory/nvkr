@@ -126,6 +126,9 @@ func TestManagementReleaseConfigSelection(t *testing.T) {
 				mutate    func([]managementConfigSelection) []managementConfigSelection
 			}{
 				{"missing config", "missing config", func(s []managementConfigSelection) []managementConfigSelection { return s[1:] }},
+				{"missing recipe", "for recipe", func(s []managementConfigSelection) []managementConfigSelection {
+					return slices.DeleteFunc(s, func(selection managementConfigSelection) bool { return selection.stage == "recipe" })
+				}},
 				{"swapped seed and site bundles", "bundle selects wrong config", func(s []managementConfigSelection) []managementConfigSelection {
 					return swapStage(s, "bundle")
 				}},

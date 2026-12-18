@@ -25,7 +25,7 @@ func TestManagementSourceRevisionPreservesNativeExecutables(t *testing.T) {
 		applied          int
 		runtimeChanged   bool
 	}{
-		// The AICR release executable has no source, so its repository selects nothing.
+		// The AICR executable is acquired, not built from source, so its repository selects nothing.
 		{"aicr control", "https://github.com/NVIDIA/aicr", 0, false},
 		// The runtime image is the only from-source management component.
 		{"nvkr runtime", "https://github.com/dsx-ai-factory/nvkr", 1, true},

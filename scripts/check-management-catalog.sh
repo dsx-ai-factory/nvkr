@@ -135,6 +135,10 @@ reject_seed_storage() {
   expect_failure 'seed PostgreSQL storage or init scripts differ' "$1" check_seed_storage "$scratch/seed-pvc-negative.json"
 }
 check_seed_storage "$scratch/seed-pvc.json"
+reject_seed_storage 'seed claim with default size' '(.[] | select(.kind == "PersistentVolumeClaim") | .spec.resources.requests.storage) = "1Gi"'
+reject_seed_storage 'seed extra init script' '(.[] | select(.kind == "ConfigMap") | .data["extra.sql"]) = "SELECT 1;"'
+reject_seed_storage 'seed init without workflow database' '(.[] | select(.kind == "ConfigMap") | .data["init-cwe.sql"]) |=
+  sub("CREATE DATABASE \"cloud-workflow\";"; "")'
 reject_seed_storage 'seed claim without storage class' 'del(.[] | select(.kind == "PersistentVolumeClaim") | .spec.storageClassName)'
 reject_seed_storage 'seed data on emptyDir' '(.[] | select(.kind == "Deployment") | .spec.template.spec.volumes[] |
   select(.name == "data")) = {name:"data", emptyDir:{}}'
