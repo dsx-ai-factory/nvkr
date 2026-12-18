@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -57,8 +58,13 @@ func TestMetadataEvidenceGraphRequiresEachOutputEdge(t *testing.T) {
 	if first.Name == "" {
 		t.Fatal("expected two named outputs of the same build")
 	}
+	checkMetadataEvidenceEdges(t, plan, first.Name, sibling.Name)
+}
+
+func checkMetadataEvidenceEdges(t *testing.T, plan *Plan, output, sibling string) {
+	t.Helper()
 	nodes, artifacts := planIndex(plan)
-	publisher := NodePublish + "/" + outputPublicationRoute(first.Name)
+	publisher := NodePublish + "/" + outputPublicationRoute(output)
 	route, ok := preparedEvidenceRoute(plan, nodes[publisher])
 	if !ok {
 		t.Fatal("missing output-local production route")
@@ -66,28 +72,47 @@ func TestMetadataEvidenceGraphRequiresEachOutputEdge(t *testing.T) {
 	if err := validateMetadataEvidenceGraph(plan, route, nodes, artifacts); err != nil {
 		t.Fatal(err)
 	}
-	other := outputPublicationRoute(sibling.Name)
-	payload, otherPayload := route.Input, "package/"+outputPublicationPackage(sibling.Name)
+	other := outputPublicationRoute(sibling)
+	payload, otherPayload := route.Input, "package/"+outputPublicationPackage(sibling)
 	prepared, otherPrepared := preparedEvidenceMetadataID(route.Name), preparedEvidenceMetadataID(other)
 	attested, otherAttested := attestedEvidenceMetadataID(route.Name), attestedEvidenceMetadataID(other)
 	producer := artifacts[payload].Producer
 	attester := NodeAttestEvidence + "/" + route.Name
 	tool := "tool/" + plan.Definition.CosignTool
+	t.Logf("output=%s package.outputs=%v attest.inputs=%v attest.outputs=%v publish.inputs=%v",
+		output, nodes[producer].Outputs, nodes[attester].Inputs, nodes[attester].Outputs, nodes[publisher].Inputs)
+	t.Run("normalized", func(t *testing.T) {
+		changed := maps.Clone(nodes)
+		node := changed[publisher]
+		node.Inputs = slices.Clone(node.Inputs)
+		slices.Reverse(node.Inputs)
+		node.Inputs = uniqueSorted(node.Inputs)
+		changed[publisher] = node
+		if err := validateMetadataEvidenceGraph(plan, route, changed, artifacts); err != nil {
+			t.Fatal(err)
+		}
+	})
 	for _, tc := range []struct {
-		node, edge, substitute string
-		output                 bool
+		node, edge, substitute, sibling string
+		output                          bool
 	}{
-		{producer, payload, otherPayload, true},
-		{producer, prepared, otherPrepared, true},
-		{attester, prepared, otherPrepared, false},
-		{attester, tool, payload, false},
-		{attester, attested, otherAttested, true},
-		{publisher, payload, otherPayload, false},
-		{publisher, attested, otherAttested, false},
-		{publisher, tool, prepared, false},
+		{producer, payload, attested, otherPayload, true},
+		{producer, prepared, tool, otherPrepared, true},
+		{attester, prepared, payload, otherPrepared, false},
+		{attester, tool, payload, "", false},
+		{attester, attested, prepared, otherAttested, true},
+		{publisher, payload, prepared, otherPayload, false},
+		{publisher, attested, prepared, otherAttested, false},
+		{publisher, tool, prepared, "", false},
 	} {
-		for _, change := range []string{"delete", "substitute"} {
-			t.Run(tc.node+"/"+tc.edge+"/"+change, func(t *testing.T) {
+		// Both routes use the same tool, so it has no sibling edge.
+		for _, change := range []struct{ name, replacement string }{
+			{"delete", ""}, {"substitute", tc.substitute}, {"sibling", tc.sibling},
+		} {
+			if change.name == "sibling" && change.replacement == "" {
+				continue
+			}
+			t.Run(tc.node+"/"+tc.edge+"/"+change.name, func(t *testing.T) {
 				changed := maps.Clone(nodes)
 				node := changed[tc.node]
 				edges := &node.Inputs
@@ -98,15 +123,30 @@ func TestMetadataEvidenceGraphRequiresEachOutputEdge(t *testing.T) {
 				if i < 0 {
 					t.Fatalf("missing baseline edge %q", tc.edge)
 				}
-				*edges = slices.Delete(slices.Clone(*edges), i, i+1)
-				if change == "substitute" {
-					*edges = uniqueSorted(append(*edges, tc.substitute))
+				expected := *edges
+				*edges = slices.Delete(slices.Clone(expected), i, i+1)
+				if id := change.replacement; id != "" {
+					if artifacts[id].ID != id {
+						t.Fatalf("replacement %s is not a planned artifact", id)
+					}
+					*edges = uniqueSorted(append(*edges, id))
 				}
 				changed[node.ID] = node
-				assertFactoryErrorCode(t, validateMetadataEvidenceGraph(plan, route, changed, artifacts), e.CodePipelineDrift)
+				err := validateMetadataEvidenceGraph(plan, route, changed, artifacts)
+				missing, added := edgeDifference(expected, *edges), edgeDifference(*edges, expected)
+				t.Logf("output=%s node=%s expected=%v observed=%v missing=%q added=%q error=%v",
+					output, node.ID, expected, *edges, missing, added, err)
+				if missing != tc.edge || added != change.replacement {
+					t.Fatal("mutation did not isolate the requested edge")
+				}
+				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
 			})
 		}
 	}
+}
+
+func edgeDifference(a, b []string) string {
+	return strings.Join(slices.DeleteFunc(slices.Clone(a), func(id string) bool { return slices.Contains(b, id) }), ",")
 }
 
 func TestMetadataEvidenceGraphRejectsMissingAndPayloadEdges(t *testing.T) {
