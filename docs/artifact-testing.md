@@ -88,7 +88,9 @@ inputs:
 
 `versionStamp` names the one build stamp that `version` expands to; reading `version` without it fails
 loading, and a missing or blank stamp fails binding as `provenance-missing`. `member` names the member to
-stage. Without it, the producer must have exactly one member; none is `provenance-missing` and several is
+stage, matched exactly: a pattern such as `*` is not expanded, and a name with surrounding space fails
+loading. An empty `versionStamp` or `member` also fails loading; omit it instead. Without `member`,
+the producer must have exactly one member; none is `provenance-missing` and several is
 `NVKR-E-AMBIGUOUS`. A local Run names an executable member after its component. In `v2`, only the
 `testOrigin` role must be a source build, and only the `image` role needs a pinned toolchain image.
 

@@ -16,7 +16,6 @@ import (
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
-	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -99,32 +98,12 @@ type RegistrationInput struct {
 	Format    string `json:"format" yaml:"format"`
 	// VersionStamp (v2) names the producer's rendered stamp that
 	// ${inputs.<role>.version} expands to. It is required when that is read.
-	VersionStamp string `json:"versionStamp,omitempty" yaml:"versionStamp,omitempty"`
-	// Member (v2) names the attributed member to stage. Without it the
-	// producer must attribute exactly one member.
-	Member string `json:"member,omitempty" yaml:"member,omitempty"`
-}
-
-// inputSelectors reports whether a document names versionStamp or member on
-// any input, and whether any it names is empty, which the decoded form cannot
-// show. v1 predates both selectors, so naming either is refused; in v2 an
-// empty selector names nothing, so it is refused rather than read as omitted.
-func inputSelectors(raw []byte) (named, empty bool) {
-	var document struct {
-		Inputs map[string]map[string]any `yaml:"inputs"`
-	}
-	if yaml.Unmarshal(raw, &document) != nil {
-		return false, false // decodeDocument has already accepted the document
-	}
-	for _, input := range document.Inputs {
-		for _, key := range []string{"versionStamp", "member"} {
-			if value, present := input[key]; present {
-				named = true
-				empty = empty || value == ""
-			}
-		}
-	}
-	return named, empty
+	// Like Parameter.Default it is a pointer, so a present but empty selector
+	// is refused rather than read as omitted.
+	VersionStamp *string `json:"versionStamp,omitempty" yaml:"versionStamp,omitempty"`
+	// Member (v2) names the attributed member to stage, exactly: patterns are
+	// not expanded. Without it the producer must attribute exactly one member.
+	Member *string `json:"member,omitempty" yaml:"member,omitempty"`
 }
 
 // FromInput derives a value from the named input role's producer.
@@ -171,14 +150,18 @@ func (r *Registration) validate(id string) error {
 		if !segment.MatchString(role) || !safetext.Valid(input.Output, 256, false) || !validText(input.Component) || !validText(input.Format) {
 			return usage("invalid registration input role")
 		}
-		if r.APIVersion == registrationV1 && (input.VersionStamp != "" || input.Member != "") {
+		if r.APIVersion == registrationV1 && (input.VersionStamp != nil || input.Member != nil) {
 			return e.New(e.CodeUsage, "input role %q: versionStamp and member require %s", role, registrationV2)
 		}
-		if input.VersionStamp != "" && !environmentName.MatchString(input.VersionStamp) {
+		if (input.VersionStamp != nil && *input.VersionStamp == "") || (input.Member != nil && *input.Member == "") {
+			return e.New(e.CodeUsage, "input role %q: an empty versionStamp or member names nothing; omit it instead", role)
+		}
+		if input.VersionStamp != nil && !environmentName.MatchString(*input.VersionStamp) {
 			return e.New(e.CodeUsage, "input role %q versionStamp must be a stamp name", role)
 		}
-		if input.Member != "" && !safetext.Valid(input.Member, 256, false) {
-			return e.New(e.CodeUsage, "input role %q member must be safe text of at most 256 bytes", role)
+		// A member is a name, matched exactly, so surrounding space can never match.
+		if member := input.Member; member != nil && (!safetext.Valid(*member, 256, false) || strings.TrimSpace(*member) != *member) {
+			return e.New(e.CodeUsage, "input role %q member must be a name of at most 256 bytes without surrounding space", role)
 		}
 	}
 	if _, ok := r.Inputs[r.TestOrigin.FromInput]; !ok {
@@ -223,7 +206,7 @@ func (r *Registration) validate(id string) error {
 	// A v2 version reference expands to one named stamp, so the role must name it.
 	if r.APIVersion == registrationV2 {
 		for _, role := range slices.Sorted(maps.Keys(r.versionReads())) {
-			if r.Inputs[role].VersionStamp == "" {
+			if r.Inputs[role].VersionStamp == nil {
 				return e.New(e.CodeUsage, "input role %q is read as ${inputs.%s.version} but declares no versionStamp", role, role)
 			}
 		}
@@ -469,12 +452,6 @@ func loadRegistrationRoot(ctx context.Context, root *catalogRoot) (*Registration
 				}
 				if err := registration.validate(repository + "/" + group + "/" + suite); err != nil {
 					return nil, e.Wrap(e.CodeUsage, err, "registration %q", relative)
-				}
-				switch named, empty := inputSelectors(raw); {
-				case registration.APIVersion == registrationV1 && named:
-					return nil, e.New(e.CodeUsage, "registration %q: versionStamp and member require %s", relative, registrationV2)
-				case empty:
-					return nil, e.New(e.CodeUsage, "registration %q: an empty versionStamp or member names nothing; omit it instead", relative)
 				}
 				result.entries[registration.ID] = registration
 				result.documents[registration.ID] = blobDigest(raw)

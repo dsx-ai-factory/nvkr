@@ -158,28 +158,34 @@ func TestRegistrationV2Selectors(t *testing.T) {
 	for _, tc := range []struct {
 		name, raw string
 		ok        bool
+		message   string // a refusal's expected text, where its reason matters
 	}{
-		{"v2-named-stamp", selector(v2, "versionStamp: NVKECTL_VERSION"), true},
-		{"v2-stamp-and-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), "member: nvkectl"), true},
-		{"v2-version-read-without-stamp", v2, false},
-		{"v2-unread-version-needs-no-stamp", strings.Replace(v2, "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1), true},
+		{"v2-named-stamp", selector(v2, "versionStamp: NVKECTL_VERSION"), true, ""},
+		{"v2-stamp-and-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), "member: nvkectl"), true, ""},
+		{"v2-version-read-without-stamp", v2, false, ""},
+		{"v2-unread-version-needs-no-stamp", strings.Replace(v2, "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1), true, ""},
 		{"v2-acquisition-version-read-without-stamp", strings.Replace(strings.Replace(v2,
 			"  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1),
-			"command: [go, mod, download]", "command: [go, mod, download, \"${inputs.executable.version}\"]", 1), false},
+			"command: [go, mod, download]", "command: [go, mod, download, \"${inputs.executable.version}\"]", 1), false, ""},
 		// The same document with the stamp loads, so the refusal above is the missing stamp.
 		{"v2-acquisition-version-read-with-stamp", selector(strings.Replace(strings.Replace(v2,
 			"  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1),
-			"command: [go, mod, download]", "command: [go, mod, download, \"${inputs.executable.version}\"]", 1), "versionStamp: NVKECTL_VERSION"), true},
-		{"v2-invalid-stamp-name", selector(v2, "versionStamp: NVKECTL VERSION"), false},
-		{"v2-unsafe-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), "member: \"bad\\u0000name\""), false},
-		{"v1-stamp", selector(v1, "versionStamp: NVKECTL_VERSION"), false},
-		{"v1-member", selector(v1, "member: nvkectl"), false},
+			"command: [go, mod, download]", "command: [go, mod, download, \"${inputs.executable.version}\"]", 1), "versionStamp: NVKECTL_VERSION"), true, ""},
+		{"v2-invalid-stamp-name", selector(v2, "versionStamp: NVKECTL VERSION"), false, ""},
+		{"v2-unsafe-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), "member: \"bad\\u0000name\""), false, ""},
+		{"v1-stamp", selector(v1, "versionStamp: NVKECTL_VERSION"), false, ""},
+		{"v1-member", selector(v1, "member: nvkectl"), false, ""},
 		// v1 refuses the selectors by name, so an empty value is refused too.
-		{"v1-empty-stamp", selector(v1, `versionStamp: ""`), false},
-		{"v1-empty-member", selector(v1, `member: ""`), false},
+		{"v1-empty-stamp", selector(v1, `versionStamp: ""`), false, ""},
+		{"v1-empty-member", selector(v1, `member: ""`), false, ""},
 		// In v2 an empty selector names nothing; omitting it is the fallback.
-		{"v2-empty-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), `member: ""`), false},
-		{"v2-empty-stamp", selector(strings.Replace(v2, "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1), `versionStamp: ""`), false},
+		{"v2-empty-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), `member: ""`), false, "names nothing"},
+		{"v2-empty-stamp", selector(strings.Replace(v2, "  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", "", 1), `versionStamp: ""`), false, ""},
+		// Where the version is read, an empty stamp is still reported as empty.
+		{"v2-empty-stamp-read", selector(v2, `versionStamp: ""`), false, "names nothing"},
+		// A member is matched exactly, so one that can never match is refused at loading.
+		{"v2-blank-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), `member: " "`), false, "without surrounding space"},
+		{"v2-padded-member", selector(selector(v2, "versionStamp: NVKECTL_VERSION"), `member: " nvkectl"`), false, "without surrounding space"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := registrationFixture(t)
@@ -187,6 +193,9 @@ func TestRegistrationV2Selectors(t *testing.T) {
 			catalog, err := LoadRegistrations(t.Context(), root)
 			if !tc.ok {
 				catalogCode(t, err, e.CodeUsage)
+				if !strings.Contains(err.Error(), tc.message) {
+					t.Fatalf("refusal %q does not say %q", err, tc.message)
+				}
 				return
 			}
 			if err != nil {

@@ -112,18 +112,18 @@ func TestSelectInputAppliesV2Rules(t *testing.T) {
 		code    e.Code
 		version string
 	}{
-		{name: "named-stamp", input: func(i *RegistrationInput) { i.VersionStamp = "NVKECTL_VERSION" }, version: "v1.2.3"},
+		{name: "named-stamp", input: func(i *RegistrationInput) { i.VersionStamp = new("NVKECTL_VERSION") }, version: "v1.2.3"},
 		{name: "other-stamp-alone", mutate: func(d *provenance.Description) {
 			producer(d).VersionStamps["BUILD_VERSION"] = "v9"
-		}, input: func(i *RegistrationInput) { i.VersionStamp = "BUILD_VERSION" }, version: "v9"},
+		}, input: func(i *RegistrationInput) { i.VersionStamp = new("BUILD_VERSION") }, version: "v9"},
 		{name: "no-version-read"},
-		{name: "missing-stamp", input: func(i *RegistrationInput) { i.VersionStamp = "BUILD_VERSION" }, code: e.CodeProvenanceMissing},
+		{name: "missing-stamp", input: func(i *RegistrationInput) { i.VersionStamp = new("BUILD_VERSION") }, code: e.CodeProvenanceMissing},
 		{name: "blank-stamp", mutate: func(d *provenance.Description) {
 			producer(d).VersionStamps["BUILD_VERSION"] = " "
-		}, input: func(i *RegistrationInput) { i.VersionStamp = "BUILD_VERSION" }, code: e.CodeProvenanceMissing},
+		}, input: func(i *RegistrationInput) { i.VersionStamp = new("BUILD_VERSION") }, code: e.CodeProvenanceMissing},
 		{name: "legacy-alias-not-implied", mutate: func(d *provenance.Description) {
 			producer(d).VersionStamps = map[string]string{"NKECTL_VERSION": "v1.0.0"}
-		}, input: func(i *RegistrationInput) { i.VersionStamp = "NVKECTL_VERSION" }, code: e.CodeProvenanceMissing},
+		}, input: func(i *RegistrationInput) { i.VersionStamp = new("NVKECTL_VERSION") }, code: e.CodeProvenanceMissing},
 		{name: "any-component", mutate: func(d *provenance.Description) { producer(d).Component = "containerd" },
 			input: func(i *RegistrationInput) { i.Component = "containerd" }},
 		{name: "shared-output", mutate: func(d *provenance.Description) {
@@ -185,10 +185,17 @@ func TestStagedMember(t *testing.T) {
 		{name: "v2-only-member", members: []provenance.Member{license}, want: "LICENSE"},
 		{name: "v2-no-member", code: e.CodeProvenanceMissing},
 		{name: "v2-several-members", members: []provenance.Member{license, cli}, code: e.CodeAmbiguous},
+		// A member is matched as a literal name: a pattern is never expanded.
+		{name: "v2-pattern-is-not-expanded", members: []provenance.Member{cli}, member: "*", code: e.CodeProvenanceMissing},
+		{name: "v2-prefix-pattern-is-not-expanded", members: []provenance.Member{cli}, member: "nvkectl*", code: e.CodeProvenanceMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := provenance.Producer{Component: "nvkectl", Members: tc.members}
-			name, _, err := stagedMember(p, RegistrationInput{Output: "nvkectl", Member: tc.member}, tc.v1)
+			input := RegistrationInput{Output: "nvkectl"}
+			if tc.member != "" {
+				input.Member = new(tc.member)
+			}
+			name, _, err := stagedMember(p, input, tc.v1)
 			if tc.code != "" {
 				catalogCode(t, err, tc.code)
 				return
@@ -218,6 +225,7 @@ func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
 	}
 	for _, suite := range suites {
 		for role, input := range suite.Inputs {
+			v1Version := ""
 			chosen, err := selectInput(recorded, suite.Requires.Platforms, input, suite.use(role))
 			if err == nil {
 				_, _, err = stagedMember(chosen.producer, input, suite.use(role).v1)
@@ -228,6 +236,24 @@ func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
 			if chosen.version == "" || chosen.producer.Source == nil || chosen.producer.ToolchainImage == "" || chosen.output.Platform != "linux/amd64" {
 				t.Fatalf("%s %s selected %+v", suite.ID, role, chosen)
 			}
+			v1Version = chosen.version
+
+			// The same input under v2 names its stamp and member; both must be
+			// what lifecycle records, and a stamp it does not record is missing.
+			v2 := suite
+			v2.APIVersion = registrationV2
+			input.VersionStamp, input.Member = new("NVKECTL_VERSION"), new("nvkectl")
+			chosen, err = selectInput(recorded, v2.Requires.Platforms, input, v2.use(role))
+			if err != nil {
+				t.Fatalf("%s %s under v2: %v", suite.ID, role, err)
+			}
+			member, _, err := stagedMember(chosen.producer, input, false)
+			if err != nil || member != "nvkectl" || chosen.version != v1Version {
+				t.Fatalf("%s %s under v2 staged %q at %q, %v", suite.ID, role, member, chosen.version, err)
+			}
+			input.VersionStamp = new("BUILD_VERSION")
+			_, err = selectInput(recorded, v2.Requires.Platforms, input, v2.use(role))
+			catalogCode(t, err, e.CodeProvenanceMissing)
 		}
 	}
 }

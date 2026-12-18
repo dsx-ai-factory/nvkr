@@ -105,13 +105,13 @@ func inputVersion(p provenance.Producer, input RegistrationInput, v1 bool) (stri
 	if v1 {
 		return cliVersion(p)
 	}
-	if input.VersionStamp == "" {
+	if input.VersionStamp == nil {
 		return "", nil
 	}
-	if value := p.VersionStamps[input.VersionStamp]; strings.TrimSpace(value) != "" {
+	if value := p.VersionStamps[*input.VersionStamp]; strings.TrimSpace(value) != "" {
 		return value, nil
 	}
-	return "", e.New(e.CodeProvenanceMissing, "output %q has no %s stamp for %q", input.Output, input.VersionStamp, p.Component)
+	return "", e.New(e.CodeProvenanceMissing, "output %q has no %s stamp for %q", input.Output, *input.VersionStamp, p.Component)
 }
 
 // cliVersion is NVKECTL_VERSION or its legacy alias NKECTL_VERSION. Both may be
@@ -138,7 +138,10 @@ func cliVersion(p provenance.Producer) (string, error) {
 // stages the member named by the component. v2 stages the role's named member,
 // or the producer's only member when the role names none.
 func stagedMember(p provenance.Producer, input RegistrationInput, v1 bool) (string, string, error) {
-	name := input.Member
+	name := "" // the producer's only member
+	if input.Member != nil {
+		name = *input.Member
+	}
 	if v1 {
 		name = p.Component
 	}
