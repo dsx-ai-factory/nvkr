@@ -28,11 +28,14 @@ func TestManagementSourceRevisionPreservesNativeExecutables(t *testing.T) {
 		t.Run(arch, func(t *testing.T) {
 			name := "management-aicr"
 			original, exists := stack.Catalog.Components[name]
+			if !exists {
+				t.Fatalf("missing %s", name)
+			}
 			before, err := original.ForPlatform("linux/" + arch)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !exists || before.FromSource || before.Prebuilt == nil || before.Prebuilt.Executable == nil || before.Prebuilt.Executable.Platform != "linux/"+arch {
+			if before.FromSource || before.Prebuilt == nil || before.Prebuilt.Executable == nil || before.Prebuilt.Executable.Platform != "linux/"+arch {
 				t.Fatal("expected acquired native executable")
 			}
 			if !reflect.DeepEqual(original, after.Catalog.Components[name]) {

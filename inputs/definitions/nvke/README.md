@@ -221,7 +221,7 @@ selects their outputs.
 | Output group | Owning inputs | Selection |
 |---|---|---|
 | CLI | `../../catalogs/nvke` | `nvkectl` executable index with Linux AMD64 and ARM64 children, from the shared NVKE v0.25.0-rc.5 source pin |
-| Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The NVKE pin set also locks the NGC NKTP 0.2.0 chart that NVKE `v0.25.0-rc.5` installs; the management member selects its independently pinned NKTP chart separately |
+| Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The NVKE pin set also locks the NGC NKTP 0.2.0 chart that NVKE `v0.25.0-rc.5` installs; no output selects that chart. The management member selects its independently pinned NKTP chart separately |
 | Management NKTP | `management.yaml` and `../../catalogs/nvke` | `management-nktp` chart and eight `management-nktp-*-image` indexes, each with AMD64 and ARM64 payloads |
 | Inventories and management bundles | `nvke-release.composite.yaml`, `../../catalogs/nvke` and `../../catalogs/management-clusters` | `aicr-inventory` and `management-site-capnico`; the native AICR runtime belongs to the management member |
 | Operator tools | `../../catalogs/tools` | `operator-tools` executable index with Linux AMD64 and ARM64 children, each containing Helm and kubectl at the same pinned versions. kubectl 1.37 supports API servers within one minor version (1.36 to 1.38); use a compatible client for a 1.35 cluster. |
