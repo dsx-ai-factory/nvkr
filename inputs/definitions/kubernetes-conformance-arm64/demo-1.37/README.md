@@ -3,7 +3,7 @@
 This variant keeps the four named ARM64 outputs of the parent Definition and
 reuses its Hydrophone producer, bounded report-download patch, BusyBox image
 and kubectl. It selects the Kubernetes v1.37.4 conformance suite, matching the
-rc.5 installer's Kubernetes version used by the native demo.
+rc.6 installer's Kubernetes version used by the native demo.
 
 The suite's official image index is
 `sha256:3ca82e54af4debd3cdfe34553932842bc7418f4c4a4e6a1415014005de5cbe31`;

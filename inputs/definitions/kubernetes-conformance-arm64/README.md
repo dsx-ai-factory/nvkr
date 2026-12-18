@@ -46,7 +46,7 @@ or for hosted publication.
 The shared native demo's two ARM64 conformance Definitions select
 `conformance-image-1-37` for the Kubernetes 1.37.4 suite and `kubectl` for the
 source-built 1.37.4 clients. Both its NVIDIA and upstream OVN paths obtain the
-site and tenant version from the rc.5 NVKE installer template, which selects
+site and tenant version from the rc.6 NVKE installer template, which selects
 1.37.4. The default AMD64 `nightly-go` installer now follows the same release
 pin and version, although its Definition does not select conformance. See the
 [installer selections](../../../docs/local-nvke-demo.md#native-linux-and-mac-path).

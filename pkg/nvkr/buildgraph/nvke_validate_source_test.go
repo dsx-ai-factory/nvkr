@@ -30,8 +30,10 @@ func TestNVKEValidateSourceProducer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pin.Commit != "676e67942b206f4ab4fff02ca8f7a3a5d215850a" {
-		t.Fatalf("review validation image producer at updated source %s", pin.Commit)
+	if pin.Commit != "dadd39df3fee99ce9ddd20a119b1a4e040c0968c" ||
+		pin.TreeHash != "ec844a961023fed11fd1b28f5818f29cd1beb1fc" ||
+		pin.SourceDateEpoch != 1797379604 || pin.Tag != "v0.25.0-rc.6" {
+		t.Fatalf("review validation image producer at updated source: %+v", pin)
 	}
 	component := cat.Components["nvke-validate"]
 	if component.Commit != pin.Commit || component.TreeHash != pin.TreeHash || component.SourceDate != pin.SourceDateEpoch || !component.FromSource || component.Prebuilt != nil {
@@ -123,10 +125,10 @@ func TestNVKEValidateUpstreamContract(t *testing.T) {
 		{"controller/test/e2e/Makefile", "a92b11f09ddabd3aad20bf3f674ceb1a9ce4d4cc73fa21ddfacc20c143d0a461"},
 		{"controller/test/e2e/Dockerfile", "6491acba4a56ec6bd18db2516653c2d1236d7d2bc644c2ad2c4492df7a4641cc"},
 		{"controller/test/e2e/Dockerfile.dockerignore", "af8f8b68d1a197d4f68032fd3645e872dc89f640fcbd80a2b4f52dd147813653"},
-		{"controller/test/e2e/go.mod", "63736a6c2a0deaa02a3ff882986f14eaaf78e898a77a5979f4b77df1b7dafbb8"},
-		{"controller/test/e2e/go.sum", "396d054231de5e15b60d1ed19e2a3c0b0e25ec713257e521cb82ba70afd23d8c"},
-		{"controller/api/go.mod", "6bf84b8c6605ca0792594d39c7ce90e64663e143a9f64bb532edd003ab00212d"},
-		{"controller/api/go.sum", "46713359a9e3fabb8fffc697e77d4584f26f6a6bd8e9e0abed0d967605728815"},
+		{"controller/test/e2e/go.mod", "d8dbb1048c22f925e68acd9776d71f6f7fb91380b52749980b3388f2958c8626"},
+		{"controller/test/e2e/go.sum", "bd3e5fd05e3db76d98b4db486518b988908415c63d4ac022a215af7e32ec394e"},
+		{"controller/api/go.mod", "c8e53802ebaaa543d1a93b8a28963271dbdc1a1908aa7b51df8810bd0fe83775"},
+		{"controller/api/go.sum", "586d27540d3ea42ed2d06a41fcf98952869fb8cb0c8b4e58d51a00b57032d60f"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(tc.path)))

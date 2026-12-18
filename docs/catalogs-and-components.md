@@ -144,9 +144,9 @@ It is separate from [core and the maintained composites](https://github.com/dsx-
 A downstream composite can pin this complete Definition when it needs the image; required output
 membership then includes both native children and their ordinary SBOM/provenance and terminal observations.
 
-The current producer adapts the pinned NVKE
-[Makefile](https://github.com/dsx-ai-factory/nvke/blob/676e67942b206f4ab4fff02ca8f7a3a5d215850a/controller/test/e2e/Makefile)
-and [Dockerfile](https://github.com/dsx-ai-factory/nvke/blob/676e67942b206f4ab4fff02ca8f7a3a5d215850a/controller/test/e2e/Dockerfile):
+The current producer adapts the pinned NVKE `v0.25.0-rc.6`
+[Makefile](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/controller/test/e2e/Makefile)
+and [Dockerfile](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/controller/test/e2e/Dockerfile):
 repository-root context, `controller/test/e2e` Dockerfile directory, exact source tag/revision/epoch and
 OCI timestamp rewriting. It uses the digest-pinned rootless BuildKit toolchain and the Dockerfile's
 digest-pinned Go and Alpine bases. The Dockerfile-specific ignore file limits the context to licenses,

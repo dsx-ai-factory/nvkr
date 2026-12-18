@@ -37,20 +37,20 @@ does not make their derived inventories into component outputs.
 | [GB200 AICR](../accelerated-clusters/nvke-gb200.yaml) | 3 | Kubeflow training Helm, Flux and Argo CD bundles |
 | [Validation (optional)](validate.yaml) | 1 | Source-built `nvke-validate` OCI image index for AMD64 and ARM64; excluded from the maintained composites |
 
-The optional validation Definition selects its own NVKE catalog references and ordinary scanner/signing
-tools. Downstream composites may pin it as an additional complete member; it does not enlarge core or
-the maintained release and development selections. Its compile-pair entry reuses the core Environment
+The optional validation Definition uses the shared NVKE `v0.25.0-rc.6` source pin and selects its own
+NVKE catalog references and ordinary scanner/signing tools. Downstream composites may pin it as an
+additional complete member; it does not enlarge core or the maintained release and development selections. Its compile-pair entry reuses the core Environment
 as a comparison fixture, without enrolling a standalone workflow. See the
 [catalog guide](../../../docs/catalogs-and-components.md#nvke-validation-image) for its source contract
 and evidence limits.
 
-No member carries NKTP. NVKE `v0.25.0-rc.5` installs the NKTP `0.2.0` chart from NGC's public Helm repository,
+No member carries NKTP. NVKE `v0.25.0-rc.6` installs the NKTP `0.4.0` chart from NGC's public Helm repository,
 and a Release that lacks a chart leaves NVKE on that chart's public repository. The NVKE pin set still locks
 the chart's version and archive digest.
 
 The `provisioned-provider-chart` output contains the Helm chart named `cluster-api-provider-provisioned`.
 In pinned production releases, the chart is version `0.1.0`. Its appVersion is the full `nvke-provisioned-provider` commit in
-[`pins.lock.yaml`](../../catalogs/nvke/pins.lock.yaml). The production provider image uses the release-aligned NVKE `v0.25.0-rc.5` source.
+[`pins.lock.yaml`](../../catalogs/nvke/pins.lock.yaml). The production provider image uses the release-aligned NVKE `v0.25.0-rc.6` source.
 Nightly builds the chart and image from the NVKE `main` commit frozen for that Run. Find the NVKE commit in
 `plan.json` under `runtimeInputs.sources` in the [nightly Run's `nvkr-runtime-inputs` artifact](../../../docs/nvke-nightly.md#dispatch-a-complete-floating-gpu-site-candidate).
 The exported Release lists the image digest under `cluster-api-provider-provisioned`.
@@ -200,8 +200,8 @@ selects their outputs.
 
 | Output group | Owning inputs | Selection |
 |---|---|---|
-| CLI | `../../catalogs/nvke` | `nvkectl` executable index with Linux AMD64 and ARM64 children, from the shared NVKE v0.25.0-rc.5 source pin |
-| Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The NVKE pin set also locks the NGC NKTP 0.2.0 chart that NVKE `v0.25.0-rc.5` installs; no output selects it |
+| CLI | `../../catalogs/nvke` | `nvkectl` executable index with Linux AMD64 and ARM64 children, from the shared NVKE v0.25.0-rc.6 source pin |
+| Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The NVKE pin set also locks the NGC NKTP 0.4.0 chart that NVKE `v0.25.0-rc.6` installs; no output selects it |
 | Operator tools | `../../catalogs/tools` | `operator-tools` executable index with Linux AMD64 and ARM64 children, each containing Helm and kubectl at the same pinned versions. kubectl 1.37 supports API servers within one minor version (1.36 to 1.38); use a compatible client for a 1.35 cluster. |
 | Node images | `../../catalogs/node-images` | Separate native AMD64 and ARM64 plain and public-bootstrap FDE QCOW2s, with explicit material producers; the Disks Ubuntu 24 family adds `../../catalogs/node-images/variants/ubuntu24.json` |
 | Deployment images | `../../catalogs/runtime-dependencies` | Fifteen image indexes, each requiring AMD64 and ARM64: PostgreSQL, eleven SPIRE images including OIDC test hooks, and three Temporal images |
@@ -337,7 +337,7 @@ relocate it.
 Until then, consumers must explicitly relocate/bind those references; chart and image delivery alone
 does not prove offline installation or that a deployed workload uses the signed image outputs.
 
-The controller and CLI now select NVKE `v0.25.0-rc.5`. The config-only reference image is not a complete
+The controller and CLI now select NVKE `v0.25.0-rc.6`. The config-only reference image is not a complete
 provisioning configuration. Fleet payload selection and delivery of the Kubernetes release resources
 remain separate consumer work; updating source pins does not establish deployment acceptance.
 
@@ -346,8 +346,8 @@ native image digests. Do not maintain a second digest table in documentation. Po
 retain their source-owned index digests as well as the selected native child pins; acquisition checks
 actual parent-to-child membership before using the native image.
 
-Every NVKE release-family source selects one release, NVKE release candidate `v0.25.0-rc.5` at
-`676e67942b206f4ab4fff02ca8f7a3a5d215850a`, which contains the merged optional-input implementation (NVKE PR 2419).
+Every NVKE release-family source selects one release, NVKE release candidate `v0.25.0-rc.6` at
+`dadd39df3fee99ce9ddd20a119b1a4e040c0968c`, which contains the merged optional-input implementation (NVKE PR 2419).
 That covers OS assembly, the base agent and SPIRE packaging, the sysconfig, boot and identity packages,
 and Calico, kubeadm and DOCA OVS acquisition. The provisioned-provider chart and the explicitly frozen overlays keep their own
 pins; the [catalog maintenance guide](../../../docs/catalog-maintenance.md) lists them. The release
