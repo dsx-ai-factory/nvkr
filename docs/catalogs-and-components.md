@@ -136,6 +136,31 @@ a Helm chart, and a host package is not necessarily a Debian archive. Specialize
 also have their own admitted output contracts. Existing `SourceBuildRegistry`, producer output types
 and final format spellings remain unchanged; this vocabulary introduces no serialized schema migration.
 
+## NVKE validation image
+
+The optional [validation Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/validate.yaml) selects the NVKE catalog's
+`nvke-validate` producer as one named OCI image index requiring `linux/amd64` and `linux/arm64`.
+It is separate from [core and the maintained composites](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#working-definitions-for-an-nvke-gpu-site).
+A downstream composite can pin this complete Definition when it needs the image; required output
+membership then includes both native children and their ordinary SBOM/provenance and terminal observations.
+
+The current producer adapts the pinned NVKE `v0.25.0-rc.6`
+[Makefile](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/controller/test/e2e/Makefile)
+and [Dockerfile](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/controller/test/e2e/Dockerfile):
+repository-root context, `controller/test/e2e` Dockerfile directory, exact source tag/revision/epoch and
+OCI timestamp rewriting. It uses the digest-pinned rootless BuildKit toolchain and the Dockerfile's
+digest-pinned Go and Alpine bases. The Dockerfile-specific ignore file limits the context to licenses,
+the E2E module and the source-local controller API replacement. Go modules come from the declared
+versions and checksums in that pinned source; the Dockerfile uses network access through its default
+Go proxy with direct fallback. This is not an offline build. Source-pin updates require reviewing this
+contract again, including the Dockerfile, ignore file and both modules' manifests and checksums.
+
+NVKR compiles independent native builds and assembles its own index. This does not establish byte
+identity with upstream's single multi-platform Buildx export. No validation image has been built locally
+for this addition, and neither native build, publication nor cluster validation acceptance is recorded.
+Producing the image grants no claim that a cluster passed validation; deployment, credentials, execution
+and result acceptance remain downstream responsibilities.
+
 ## Share sources with explicit roles
 
 Several producers can refer to one source key and reuse its exact pinned checkout. A single repository
