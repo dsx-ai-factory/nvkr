@@ -28,11 +28,11 @@ func TestGitHubExpressionOperands(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			id := tc.value
 			index := "[" + tc.operand + "]"
-			if got := githubVariableExpression("github:" + id); got != "${{ vars"+index+" }}" {
-				t.Errorf("variable: %s", got)
+			if got := githubSecretExpression("github:" + id); got != "${{ secrets"+index+" }}" {
+				t.Errorf("secret: %s", got)
 			}
 			destination := definition.ObjectStoreDestination{S3: &definition.S3ObjectStoreDestination{ExpectedBucketOwnerRef: "github:" + id}}
-			if got := objectBucketOwnerExpression(destination); got != "${{ vars"+index+" }}" {
+			if got := objectBucketOwnerExpression(destination); got != "${{ secrets"+index+" }}" {
 				t.Errorf("bucket owner: %s", got)
 			}
 			if got := githubParametersExpression(id); got != "${{ fromJSON(steps."+githubContextStepID+".outputs.data)"+index+" }}" {
@@ -84,7 +84,7 @@ func TestGitHubObjectRoleQuoting(t *testing.T) {
 	node := nodes["publish-object/customer"]
 	stage := githubStage{ID: jobs[node.ID], Nodes: []Node{node}}
 	job := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle)).Jobs[stage.ID]
-	if got := job.Env["NVKR_S3_ROLE_ARN"]; got != "${{ vars['Publish_Role'] }}" {
+	if got := job.Env["NVKR_S3_ROLE_ARN"]; got != "${{ secrets['Publish_Role'] }}" {
 		t.Fatalf("rendered role: %s", got)
 	}
 
@@ -97,15 +97,15 @@ func TestGitHubObjectRoleQuoting(t *testing.T) {
 	if rejected != nil {
 		t.Fatal("invalid role emitted a workflow")
 	}
-	encoded := githubVariableExpression(roleRef)
-	if encoded != "${{ vars['Publish''Role'] }}" {
+	encoded := githubSecretExpression(roleRef)
+	if encoded != "${{ secrets['Publish''Role'] }}" {
 		t.Fatalf("encoded role: %s", encoded)
 	}
 	job.Env["NVKR_S3_ROLE_ARN"] = encoded
 	if err := validateObjectPublicationJob(plan, node, stage, job); err != nil {
 		t.Fatal(err)
 	}
-	job.Env["NVKR_S3_ROLE_ARN"] = "${{ vars['Publish'Role'] }}"
+	job.Env["NVKR_S3_ROLE_ARN"] = "${{ secrets['Publish'Role'] }}"
 	assertFactoryErrorCode(t, validateObjectPublicationJob(plan, node, stage, job), e.CodeEngineCapability)
 }
 
