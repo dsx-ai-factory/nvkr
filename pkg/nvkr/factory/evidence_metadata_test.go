@@ -46,8 +46,15 @@ func TestMetadataEvidenceGraphSeparatesPayloadAndSigningInputs(t *testing.T) {
 
 func TestMetadataEvidenceGraphRequiresEachOutputEdge(t *testing.T) {
 	plan := referenceTestPlan(t)
-	first, sibling := plan.LifecycleOutputs[0], plan.LifecycleOutputs[1]
-	if first.Name == sibling.Name || first.BuildDigest != sibling.BuildDigest {
+	var first, sibling LifecycleOutputPlan
+	for i, output := range plan.LifecycleOutputs {
+		for _, other := range plan.LifecycleOutputs[i+1:] {
+			if first.Name == "" && output.Name != other.Name && output.BuildDigest == other.BuildDigest {
+				first, sibling = output, other
+			}
+		}
+	}
+	if first.Name == "" {
 		t.Fatal("expected two named outputs of the same build")
 	}
 	nodes, artifacts := planIndex(plan)

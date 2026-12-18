@@ -66,6 +66,15 @@ func TestBundleInventoryPublicationReproduction(t *testing.T) {
 	if err := executeSBOM(ctx, plan, nodes["inventory/sbom"], artifacts, io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	// The image bytes stay on disk. Package reproduction observes the acquired
+	// image index from the visible inputs before it observes bundle materials.
+	visible := maps.Clone(artifacts)
+	delete(visible, nodes["package/worker"].ImageIndex.Children[1].ArtifactID)
+	if err := executePackage(ctx, plan, nodes["package/inventory"], visible, io.Discard); err == nil {
+		t.Fatal("package reproduction accepted an omitted native image")
+	} else {
+		assertFactoryErrorCode(t, err, e.CodeReleaseIncomplete)
+	}
 	if err := executePackage(ctx, plan, nodes["package/inventory"], artifacts, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +93,13 @@ func TestBundleInventoryPublicationReproduction(t *testing.T) {
 	}
 	if len(outputs) != 1 || outputs[0].Name != "inventory" {
 		t.Fatalf("wrong publication membership: %+v", outputs)
+	}
+	reproduced, err := delivery.PayloadDescriptor(ctx, artifacts["package/inventory"].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outputs[0].Digest != reproduced.Digest {
+		t.Fatalf("publication output digest %s, want reproduced bundle %s", outputs[0].Digest, reproduced.Digest)
 	}
 	reject := func(t *testing.T, visible map[string]Artifact, code e.Code) {
 		t.Helper()
