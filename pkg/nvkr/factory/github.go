@@ -360,7 +360,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			if err != nil {
 				return nil, err
 			}
-			env["NVKR_S3_ROLE_ARN"] = githubVariableExpression(destination.S3.RoleRef)
+			env["NVKR_S3_ROLE_ARN"] = objectRoleExpression(destination)
 			if owner := objectBucketOwnerExpression(destination); owner != "" {
 				env[ObjectBucketOwnerEnv] = owner
 			}

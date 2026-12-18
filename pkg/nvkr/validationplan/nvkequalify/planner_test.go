@@ -1203,6 +1203,101 @@ func TestNodeImagesBuiltAtDifferentCommitsAreRefusedBeforeAnyFetch(t *testing.T)
 	}
 }
 
+// nodeImagesAtAnotherCommit makes a release whose controller is built at the commit of a repository the planner
+// imports as the source tree, and whose node images were built at a later commit of the same repository.
+func nodeImagesAtAnotherCommit(t *testing.T, parent, nodeImages nvkefixture.Repository) validationplan.Release {
+	t.Helper()
+	rel := release(t)
+	rel.Sources = []validationplan.BuiltSource{
+		{Repo: parent.Dir, Commit: parent.Commit, TreeHash: parent.Tree, Tag: "v0.23.0",
+			Components: []string{"nvke-controller", "nvkectl-module-tags"}},
+		{Repo: parent.Dir, Commit: nodeImages.Commit, TreeHash: nodeImages.Tree, Tag: "v0.23.0",
+			Components: []string{"nvke-node-image-amd64", "nvke-node-image"}},
+		rel.Sources[1], rel.Sources[2],
+	}
+	for i := range rel.Outputs {
+		rel.Outputs[i].Sources = rel.Sources
+	}
+	return rel
+}
+
+func TestPlanReadsTheLockFilesAtTheNodeImagesCommitWhenTheSourceTreeIsAnother(t *testing.T) {
+	// The controller's commit locks kube 1.36.3 and OVN 2.4.2. The node images were built at a later commit of the
+	// same repository, which locks 1.36.5 and 2.4.3, and that is what they carry.
+	parent := nvkefixture.RepoWith(t, nvkefixture.ToolVersions)
+	later := parent.Child(t, map[string][]string{
+		"os-image/packages/kubeadm-distro/lock": {"v1.35.3", "v1.36.5"},
+		"os-image/packages/cni-ovn/lock":        {"2.4.3"},
+	})
+	if parent.Commit == later.Commit {
+		t.Fatal("the fixture's two commits are the same commit")
+	}
+	scratch := t.TempDir()
+	t.Setenv("TMPDIR", scratch)
+	result, err := Planner{}.Plan(context.Background(), input(t, nodeImagesAtAnotherCommit(t, parent, later), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := decodePlan(t, result.Plans[0])
+	if got := find(t, plan, "cni-ovn"); got.Version != "2.4.3" {
+		t.Errorf("cni-ovn = %+v, want 2.4.3 from the node images' commit, not 2.4.2 from the source tree's", got)
+	}
+	streams := plan.Combinations[0].Streams
+	if len(streams) != 2 {
+		t.Fatalf("streams = %d, want 2", len(streams))
+	}
+	for _, stream := range streams {
+		var kube string
+		for _, dependency := range stream.Dependencies {
+			if dependency.Name == "kube" {
+				kube = dependency.Version
+			}
+		}
+		if kube != "1.36.5" {
+			t.Errorf("%s kube = %q, want 1.36.5 from the node images' commit, not 1.36.3 from the source tree's", stream.Name, kube)
+		}
+	}
+	// The tool versions are still those of the source tree's own commit, and nothing is left behind.
+	if got := find(t, plan, "kind"); got.Version != "v0.31.0" {
+		t.Errorf("kind = %+v, want v0.31.0 from the source tree", got)
+	}
+	if left, _ := os.ReadDir(scratch); len(left) != 0 {
+		t.Fatalf("planning left %v behind", left)
+	}
+}
+
+func TestANodeImageCommitTheTreeCannotGainFailsClosed(t *testing.T) {
+	parent := nvkefixture.RepoWith(t, nvkefixture.ToolVersions)
+	later := parent.Child(t, map[string][]string{"os-image/packages/kubeadm-distro/lock": {"v1.36.5"}})
+	for _, test := range []struct {
+		name   string
+		commit string
+		tree   string
+		code   e.Code
+	}{
+		{"a commit the repository does not hold", strings.Repeat("9", 40), later.Tree, e.CodeFetchFailed},
+		{"a tree hash that is not the commit's", later.Commit, parent.Tree, e.CodeFetchFailed},
+		{"no tree hash recorded", later.Commit, "", e.CodeProvenanceMissing},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rel := nodeImagesAtAnotherCommit(t, parent, later)
+			rel.Sources[1].Commit, rel.Sources[1].TreeHash = test.commit, test.tree
+			scratch := t.TempDir()
+			t.Setenv("TMPDIR", scratch)
+			result, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
+			if err == nil || codeOf(t, err) != test.code {
+				t.Fatalf("err = %v, want code %s", err, test.code)
+			}
+			if len(result.Targets) != 0 {
+				t.Fatalf("a failure returned targets: %+v", result)
+			}
+			if left, _ := os.ReadDir(scratch); len(left) != 0 {
+				t.Fatalf("a failed fetch left %v behind", left)
+			}
+		})
+	}
+}
+
 func TestAWhitespaceSuiteIsRefused(t *testing.T) {
 	in := input(t, release(t), nil)
 	in.Config = plannersWith(t, map[string]any{"suite": "  "})
@@ -1605,10 +1700,10 @@ func TestEquivalentRepositorySpellingsAreOneSource(t *testing.T) {
 	reg := &qualification.Registry{}
 	reg.Spec.Components = []qualification.Component{{Name: "svc", Resolve: qualification.Resolve{Version: &qualification.Rule{Strategy: StrategySourceRef, With: map[string]string{withOutput: "index", withComponent: "svc"}}}}}
 	rel := validationplan.Release{Outputs: []validationplan.Output{output}}
-	if err := checkLockCommits(reg, rel, source(suffixed)); err != nil {
-		t.Fatalf("tree and output in two spellings: %v, want agreement", err)
+	if extra, err := checkLockCommits(reg, rel, source(suffixed)); err != nil || len(extra) != 0 {
+		t.Fatalf("tree and output in two spellings: extra = %v, err = %v, want agreement and nothing to fetch", extra, err)
 	}
-	if err := checkLockCommits(reg, rel, source("https://github.com/someone-else/nvke")); err == nil || codeOf(t, err) != e.CodeAmbiguous {
+	if _, err := checkLockCommits(reg, rel, source("https://github.com/someone-else/nvke")); err == nil || codeOf(t, err) != e.CodeAmbiguous {
 		t.Fatalf("tree from another repository: err = %v, want an ambiguity error", err)
 	}
 }

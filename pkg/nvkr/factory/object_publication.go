@@ -43,17 +43,26 @@ func bootReaderTokenExpression(destination definition.ObjectStoreDestination) st
 // job that publishes to that destination. A literal owner travels in the Plan.
 const ObjectBucketOwnerEnv = "NVKR_S3_BUCKET_OWNER"
 
-func githubVariableExpression(ref string) string {
-	return "${{ vars" + githubIndex(strings.TrimPrefix(ref, "github:")) + " }}"
+// githubSecretExpression is the quoted run-time reference of a github: secret
+// name. The name is emitted as an indexed, quoted operand, so it cannot alter
+// the surrounding expression.
+func githubSecretExpression(ref string) string {
+	return "${{ secrets" + githubIndex(strings.TrimPrefix(ref, "github:")) + " }}"
 }
 
 // objectBucketOwnerExpression is the run-time reference of a destination whose
-// expected bucket owner is a GitHub variable; a literal owner receives none.
+// expected bucket owner is a GitHub secret; a literal owner receives none.
 func objectBucketOwnerExpression(destination definition.ObjectStoreDestination) string {
 	if destination.S3 == nil || destination.S3.ExpectedBucketOwnerRef == "" {
 		return ""
 	}
-	return githubVariableExpression(destination.S3.ExpectedBucketOwnerRef)
+	return githubSecretExpression(destination.S3.ExpectedBucketOwnerRef)
+}
+
+// objectRoleExpression is the run-time reference of a destination's workload
+// role, a GitHub secret like every other github: reference.
+func objectRoleExpression(destination definition.ObjectStoreDestination) string {
+	return githubSecretExpression(destination.S3.RoleRef)
 }
 
 func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job githubJob) error {
@@ -63,7 +72,7 @@ func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job 
 		if err != nil {
 			return err
 		}
-		wantRole = githubVariableExpression(destination.S3.RoleRef)
+		wantRole = objectRoleExpression(destination)
 		wantOwner = objectBucketOwnerExpression(destination)
 		wantReader = bootReaderTokenExpression(destination)
 		permissions, err := githubStagePermissions(plan, stage)
