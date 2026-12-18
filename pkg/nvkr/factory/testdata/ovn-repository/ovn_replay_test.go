@@ -60,6 +60,9 @@ func TestOVNImport(t *testing.T) {
 
 	// Repack only the charts member, changing just Section. An unrelated
 	// dpkg, signing, export or runtime failure must not satisfy this check.
+	if !strings.HasPrefix(debs[0].Package, "nvke-cni-ovn-charts-") {
+		t.Fatalf("expected charts first, got %q", debs[0].Package)
+	}
 	stage, negative := t.TempDir(), t.TempDir()
 	dpkg("--raw-extract", debs[0].Path, stage)
 	controlPath := filepath.Join(stage, "DEBIAN/control")
@@ -67,7 +70,11 @@ func TestOVNImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(controlPath, []byte(strings.Replace(string(control), "Section: admin\n", "", 1)), 0o644); err != nil {
+	stripped := strings.Replace(string(control), "Section: admin\n", "", 1)
+	if stripped == string(control) || strings.Contains(stripped, "Section:") {
+		t.Fatal("expected to remove the single Section: admin field from the charts package")
+	}
+	if err := os.WriteFile(controlPath, []byte(stripped), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	dpkg("--root-owner-group", "--build", stage, filepath.Join(negative, "no-section.deb"))

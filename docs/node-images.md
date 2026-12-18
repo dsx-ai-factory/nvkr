@@ -108,9 +108,15 @@ either field. These packaging checks do not establish a successful native image 
 ## Replay the OVN repository import
 
 Run `make verify-ovn-repository` from the repository root as a non-root user on native
-Linux AMD64 or ARM64 with the pinned Go version, Git and local Docker. Allow network
+Linux AMD64 or ARM64 with the pinned Go version, Git and local rootful Docker.
+Rootless Docker and `userns-remap` cannot use the required UID mapping. Allow network
 access for source, toolchain and APT downloads, and space for the image builds under
 Docker and `TMPDIR`. The check uses fresh temporary directories and needs no KVM.
+
+The replay runs the chart and Debian builds as the caller so the test can clean up
+the output directories. Production Runs use each image's default user. The check
+compares package metadata and the bytes indexed in this replay. It does not establish
+byte identity with a hosted Run.
 
 The check selects the host architecture's plain disk in `inputs/definitions/nvke/disks.yaml`,
 builds its OVN chart, image and Debian archive, and builds the selected Packer runtime.
@@ -118,7 +124,8 @@ Inside that runtime, a Go test overlay calls the pinned NVKE publisher's reposit
 builder offline. It skips full stream selection, which also requires Calico and kubeadm.
 It requires reprepro to reject a copy of the charts package without `Section`, then
 compares both original packages' control fields and SHA-256 values with the `kubernetes`
-index and the reviewed fixture in `pkg/nvkr/factory/ovn_packages_test.go`.
+index and the reviewed fixture in `pkg/nvkr/factory/ovn_packages_test.go`. Review and
+update the fixture when the OVN pin changes.
 
 The log records the selected pins, archive and member hashes, importer results and
 normalized index entries. Run once per native architecture. This checks the maintained

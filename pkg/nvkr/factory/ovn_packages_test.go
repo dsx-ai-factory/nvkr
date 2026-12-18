@@ -123,26 +123,36 @@ func compareOVNIndex(raw []byte, want []ovnPackage) error {
 
 func TestOVNRepositoryMembers(t *testing.T) {
 	pair := ovnFixture("amd64")
-	charts, images := pair[0].filename(), pair[1].filename()
+	regular := func(name string) tar.Header {
+		return tar.Header{Name: name, Typeflag: tar.TypeReg, Size: int64(len(name))}
+	}
+	charts, images := regular(pair[0].filename()), regular(pair[1].filename())
+	nonregular, empty := charts, charts
+	nonregular.Typeflag = tar.TypeCont // Non-regular entry with data, independent of the size check.
+	empty.Size = 0
 	for _, tc := range []struct {
 		name    string
-		members []string
+		members []tar.Header
 		valid   bool
 	}{
-		{"pair", []string{charts, images}, true},
-		{"missing", []string{charts}, false},
-		{"duplicate", []string{charts, images, charts}, false},
-		{"extra", []string{charts, images, "extra.deb"}, false},
-		{"nested", []string{"../" + charts, images}, false},
+		{"pair", []tar.Header{charts, images}, true},
+		{"missing", []tar.Header{charts}, false},
+		{"duplicate", []tar.Header{charts, images, charts}, false},
+		{"extra", []tar.Header{charts, images, regular("extra.deb")}, false},
+		{"nested", []tar.Header{regular("../" + charts.Name), images}, false},
+		{"non-regular", []tar.Header{nonregular, images}, false},
+		{"empty", []tar.Header{empty, images}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			w := tar.NewWriter(&buf)
-			for _, name := range tc.members {
-				if err := w.WriteHeader(&tar.Header{Name: "./" + name, Size: int64(len(name))}); err != nil {
+			for _, h := range tc.members {
+				body := h.Name[:h.Size]
+				h.Name = "./" + h.Name
+				if err := w.WriteHeader(&h); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := w.Write([]byte(name)); err != nil {
+				if _, err := io.WriteString(w, body); err != nil {
 					t.Fatal(err)
 				}
 			}
