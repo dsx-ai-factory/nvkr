@@ -128,14 +128,15 @@ func TestNightlyPreflightOutsideMergeGate(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			// A command-line value overrides an exported DEMO_TEST_BIN, so the expected recipe is fixed.
-			args := []string{"-C", "../..", "DEMO_TEST_BIN=bin/nvke-demo.test"}
+			args := []string{"-C", "../.."}
 			if tc.os == "Linux" {
 				// Only print the Linux recipe, which would build and start Docker.
 				args = append(args, "-n")
 			}
 			cmd := exec.CommandContext(ctx, "make", append(args, "nightly-preflight")...)
 			cmd.Env = append(cmd.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=")
+			// Drop a developer override so the dry run prints the Makefile default binary path.
+			cmd.Env = slices.DeleteFunc(cmd.Env, func(v string) bool { return strings.HasPrefix(v, "DEMO_TEST_BIN=") })
 			raw, err := cmd.CombinedOutput()
 			status := 0
 			if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
