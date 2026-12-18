@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/containerruntime"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -21,6 +22,16 @@ import (
 // build execution and output collection after the nested admission probe.
 // Cleanup retains its independent bounded context.
 const nestedBuildDeadline = 90 * time.Minute
+
+func admitBuildAsCaller(n ir.Node, opts RunOptions, uid int) error {
+	if !opts.Launch || n.Kind != ir.KindBuild || n.BuilderType != ir.BuilderOCIHermetic || !n.SourceReadOnly || n.WriteDir == "" {
+		return e.New(e.CodeEngineCapability, "caller identity requires a launched, isolated OCI build")
+	}
+	if filepath.Base(containerruntime.Default(opts.Runtime)) != "docker" {
+		return e.New(e.CodeEngineCapability, "caller identity requires rootful Docker without user namespace remapping, got %q", opts.Runtime)
+	}
+	return admitIsolatedUser(uid)
+}
 
 // ExecNode executes one validated producer instruction. Launch selects the same
 // pinned-container mechanics used by the factory executor; otherwise the instruction runs in
@@ -34,10 +45,7 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 		return nil, err
 	}
 	if opts.BuildAsCaller {
-		if !opts.Launch || n.Kind != ir.KindBuild || n.BuilderType != ir.BuilderOCIHermetic || !n.SourceReadOnly || n.WriteDir == "" {
-			return nil, e.New(e.CodeEngineCapability, "caller identity requires a launched, isolated OCI build")
-		}
-		if err := AdmitIsolatedCommandUser(); err != nil {
+		if err := admitBuildAsCaller(n, opts, os.Getuid()); err != nil {
 			return nil, err
 		}
 	}

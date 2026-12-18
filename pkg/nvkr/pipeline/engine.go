@@ -49,8 +49,9 @@ type RunOptions struct {
 	Package    bool   // assemble each artifact into its outputType (oci-image/.deb) and record that digest
 	PackageDir string // where packaged artifacts are written (default .nvkr/work/packages)
 	Runtime    string // container runtime binary (default "docker"; e.g. docker | podman)
-	// BuildAsCaller runs a launched, isolated OCI build as the non-root caller
-	// so its bind-mounted output tree remains removable by that caller.
+	// BuildAsCaller runs a launched, isolated OCI build as the non-root caller.
+	// Bind mounts require rootful Docker without user namespace remapping.
+	// Admission checks the CLI dialect, not the daemon's UID mapping.
 	BuildAsCaller bool
 	// ImageAccess is the factory-admitted route description, when supplied. It
 	// never proves availability: launched consumers authenticate bytes before
