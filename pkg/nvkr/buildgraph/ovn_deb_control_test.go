@@ -49,12 +49,12 @@ func TestOVNDebRepositoryFields(t *testing.T) {
 			}
 			base = stack.Catalog
 			for _, arch := range []string{"amd64", "arm64"} {
-				for _, mutation := range []struct{ field, value, kind string }{
+				for _, mutation := range []struct{ field, kind string }{
 					{},
-					{"Section", "admin", "charts"},
-					{"Section", "admin", "images"},
-					{"Priority", "optional", "charts"},
-					{"Priority", "optional", "images"},
+					{"Section", "charts"},
+					{"Section", "images"},
+					{"Priority", "charts"},
+					{"Priority", "images"},
 				} {
 					// Copies use the same producer logic; exercise mutations once per authored
 					// template while retaining both architectures for every valid copy.
@@ -71,14 +71,17 @@ func TestOVNDebRepositoryFields(t *testing.T) {
 						component := candidate.Components["nvke-cni-ovn"]
 						component.BuildCommand = slices.Clone(component.BuildCommand)
 						if mutation.field != "" {
-							line := mutation.field + ": " + mutation.value + "\n"
-							// Remove the field from just one package's control heredoc.
-							replacement := "$(if [ \"$kind\" != " + mutation.kind + " ]; then printf '" + strings.TrimSuffix(line, "\n") + "'; fi)\n"
-							mutated := strings.Replace(component.BuildCommand[2], line, replacement, 1)
-							if mutated == component.BuildCommand[2] {
-								t.Fatalf("missing control field to mutate: %s", mutation.field)
+							// Delete the whole field line; a blank line ends the control stanza.
+							// The last loop builds packages; the earlier loop writes control files.
+							command := component.BuildCommand[2]
+							index := strings.LastIndex(command, "for kind in charts images; do")
+							if index < 0 {
+								t.Fatal("missing package build loop")
 							}
-							component.BuildCommand[2] = mutated
+							path := "$out/" + mutation.kind + "/DEBIAN/control"
+							deletion := "sed '/^" + mutation.field + ": /d' \"" + path + "\" >\"" + path + ".tmp\"\n" +
+								"mv \"" + path + ".tmp\" \"" + path + "\"\n"
+							component.BuildCommand[2] = command[:index] + deletion + command[index:]
 						}
 						candidate.Components["nvke-cni-ovn"] = component
 						root, err := runOVNPackageFixture(t, &candidate, arch, tc.stream)
