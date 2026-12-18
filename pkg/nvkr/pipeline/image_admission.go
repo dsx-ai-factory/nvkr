@@ -185,6 +185,12 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 			return nil, e.Wrap(e.CodeEngineCapability, err, "materializing anonymous image")
 		}
 		raw, err = inspect()
+		if errors.Is(err, errImageVariantMissing) {
+			// The pull succeeded, yet Docker still reports another platform: its
+			// store keeps several, and naming one needs image inspect --platform.
+			return nil, e.Wrap(e.CodeEngineCapability, err,
+				"Docker keeps several platforms of the image; admitting %s needs Docker 28.1 (API 1.49) or later", platform)
+		}
 		if err != nil {
 			return nil, e.Wrap(e.CodeEngineCapability, err, "materialized image is unavailable for %s", platform)
 		}

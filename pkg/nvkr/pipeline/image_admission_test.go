@@ -258,7 +258,9 @@ func TestEmulatedImageAdmission(t *testing.T) {
 		{"older Docker with the platform present", "amd64", "amd64", false, ImageScopedReader, "", 0},
 		{"older Docker with another platform", "arm64", "amd64", false, ImageAnonymous, "", 1},
 		{"newer Docker with another platform", "arm64", "arm64", true, ImageAnonymous, "", 1},
-		{"pull cannot supply the platform", "arm64", "arm64", false, ImageAnonymous, e.CodeEngineCapability, 1},
+		// Docker 28.0's containerd store keeps both platforms and a plain inspect
+		// prefers the daemon's: the error names the Docker version needed.
+		{"older Docker keeping both platforms", "arm64", "arm64", false, ImageAnonymous, e.CodeEngineCapability, 1},
 		{"another platform on a scoped route", "arm64", "arm64", true, ImageScopedReader, e.CodeEngineCapability, 0},
 		{"absent", "", "amd64", true, ImageAnonymous, "", 1},
 	} {
@@ -295,6 +297,9 @@ func TestEmulatedImageAdmission(t *testing.T) {
 			}, true)
 			if code(err) != tc.want || len(pulls) != tc.pulls {
 				t.Fatalf("err=%v pulls=%q", err, pulls)
+			}
+			if tc.name == "older Docker keeping both platforms" && !strings.Contains(err.Error(), "needs Docker 28.1 (API 1.49)") {
+				t.Fatalf("error does not name the Docker version needed: %v", err)
 			}
 			if tc.pulls == 1 && pulls[0] != "pull --platform linux/amd64 "+subject {
 				t.Fatalf("pull=%q", pulls[0])

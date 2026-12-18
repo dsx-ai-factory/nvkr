@@ -377,7 +377,9 @@ The command calls the Go Plan loader directly; no helper subprocess or local
 NVKE clone is required.
 
 Linux AMD64 and ARM64 are supported; foreign-architecture execution needs
-emulation and may affect timing and signal tests. The selected toolchain image
+emulation and may affect timing and signal tests. If Docker keeps several platforms of the
+toolchain image, as its containerd image store can, admitting a platform other than the one Docker
+prefers needs Docker 28.1 (API 1.49) or later. The selected toolchain image
 must provide Go and Make; Plan validation does not prove those tools are present.
 Before staging any input, the executor admits that image for the suite's platform: it
 must already be in Docker with its pinned bytes for that platform, or Docker pulls that
