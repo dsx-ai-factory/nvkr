@@ -554,8 +554,6 @@ func TestRunRecordsMetadata(t *testing.T) {
 	})
 }
 
-// A record NVKR produces is one DecodeResult reads, with every field NVKR binds
-// on the wire.
 // Suite parameters are data, so a record whose parameter names differ only by case
 // is one that NVKR produces and DecodeResult reads.
 func TestRunResultWithCaseDistinctParametersDecodes(t *testing.T) {
@@ -581,10 +579,13 @@ func TestRunResultWithCaseDistinctParametersDecodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	decoded, err := DecodeResult(encoded)
-	if err != nil || decoded.Result.Suites[0].Parameters["dryrun"] != "b" {
-		t.Fatalf("a record NVKR produced did not decode: %v", err)
+	if err != nil || !reflect.DeepEqual(decoded.Result.Suites[0].Parameters, result.Suites[0].Parameters) {
+		t.Fatalf("a record NVKR produced did not decode with both parameters: %v", err)
 	}
 }
+
+// A record NVKR produces is one DecodeResult reads, with every field NVKR binds
+// on the wire.
 
 func TestRunResultDecodes(t *testing.T) {
 	f := newRunFixture(t)

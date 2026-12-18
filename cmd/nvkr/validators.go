@@ -75,7 +75,7 @@ func cmdValidatorsRun() *cli.Command {
 			&cli.StringFlag{Name: "attempt", Usage: "build first: new immutable attempt name"},
 			&cli.StringFlag{Name: "attempts-root", Usage: "build first: attempts root (default: .nvkr/runs)"},
 			&cli.GenericFlag{Name: "parameters", Value: &verbatimList{}, Usage: "run-scoped value as name=value for the selected suites that declare it (repeatable); values are recorded and printed in full, so never pass secrets"},
-			&cli.GenericFlag{Name: "metadata", Value: &verbatimList{}, Usage: "a fact about this run as key=value, repeatable: at most 16 entries, keys of lowercase letters, digits, '.', '_', '-' and '/' up to 64 characters, values of 1 to 256 bytes of UTF-8 text without control or format characters. Values are recorded and printed in full, so never pass secrets"},
+			&cli.GenericFlag{Name: "metadata", Value: &verbatimList{}, Usage: "a fact about this run as key=value, repeatable: at most 16 entries, keys of lowercase letters, digits, '.', '_', '-' and '/' up to 64 characters, values of 1 to 256 bytes of UTF-8 text without control or format characters or non-ASCII separators. Values are recorded and printed in full, so never pass secrets"},
 			&cli.StringFlag{Name: "out", Usage: "a directory that must not exist: receives result.json and, in reports/, a copy of each report a suite's interpreter read"},
 			&cli.StringFlag{Name: "workspace-root", Usage: "parent directory for private suite workspaces (default: .nvkr/validations)"},
 		},
