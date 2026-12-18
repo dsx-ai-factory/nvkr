@@ -1,6 +1,7 @@
 # ADR-20 — Artifact publication & target-registry configuration
 
-- **Decision status:** Accepted (2026-11-14); selective boot-asset extension below proposed for review in issue #514; GitLab extension below proposed for maintainer review.
+- **Decision status:** Accepted (2026-11-14). njhensley accepted the selective boot-asset extension on
+  2026-12-15. The GitLab extension and the Release provenance member in §6 remain proposed.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
 - **Revision proposed (2026-12-10):** Private/internal platform-token package seeding and acceptance of
@@ -217,7 +218,7 @@ serialized plan or transported source tree. Local and GitLab execution reject th
 adapters support equivalent credential isolation.
 
 OCI is the current v1 publication transport. Executable, APT-repository and Helm outputs can share a recursive
-OCI closure; an APT tree inside it is not an enabled direct APT-server publisher. Direct package repository publishers remain deferred and fail capability admission. Object-store copying retains the complete signed-publication contract below; the separate selective boot-asset extension has core lifecycle APIs with generated execution, producer integration and rendering deferred. Credential values never enter serialized inputs.
+OCI closure; an APT tree inside it is not an enabled direct APT-server publisher. Direct package repository publishers remain deferred and fail capability admission. Object-store copying retains the complete signed-publication contract below; the separate selective boot-asset extension has core lifecycle APIs and generated GitHub phase orchestration. Authenticated catalog-renderer producer integration and production rendering remain deferred. Credential values never enter serialized inputs.
 Transport settings stay replaceable by environment owners.
 
 The pipeline-attested disk transport uses a distinct OCI manifest over the unchanged QCOW2 payload. Its one
@@ -441,7 +442,8 @@ Organizational ratification is separate from implementation.
 
 #### Selective boot-asset publication and MachineImage binding
 
-Pipeline-attested contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514), with core API implementation in [#515](https://github.com/dsx-ai-factory/nvkr/issues/515).
+The pipeline-attested selective boot-asset publication contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514) is accepted;
+the catalog-owned downstream renderer design in §1 remains proposed. The core lifecycle APIs are implemented ([#515](https://github.com/dsx-ai-factory/nvkr/issues/515)).
 Existing full-mirror schemas, bytes and verification stay unchanged.
 Generated GitHub phase orchestration is admitted only on the route below ([#384](https://github.com/dsx-ai-factory/nvkr/issues/384)); producer integration and rendering remain separate acceptance work.
 
@@ -483,8 +485,9 @@ producer on one Linux platform. Factory packaging routes that original declarati
 `BuildImagerBundle`, preserving the captured EFI bytes under the declared regular member name.
 The declaration participates in Definition/Plan identity and the original bundle's metadata;
 an Environment's boot selection cannot supply or replace it. This packaging integration is
-contract-tested with synthetic UKIs, independently of package-closure admission and native
-mkosi build/boot acceptance, which remain outstanding for the experimental catalog.
+contract-tested with synthetic UKIs. The experimental catalog also passed this inspection in one
+native local Run each on amd64 and arm64. The amd64 Run predates the current amd64 producer's
+shared-script changes for arm64. Boot acceptance and a hosted Run remain outstanding.
 The remaining render ordering and binding requirements below describe future admitted catalog producers,
 not an NVKE-specific renderer or general templating engine in NVKR Go.
 
@@ -822,12 +825,13 @@ binding: the aggregate Build Digest, every native Build Digest, raw-file subject
 and complete semantic file records. Media types and annotations cannot select this verifier.
 
 On the signed lane, publication signs and attests the index and every child manifest. The ordinary unsigned
-GitLab profile does not sign the index or its children. Each native SBOM's OCI attachment subject is its child
-manifest; its statement still names the exact raw executable. Consumers verify the complete
+GitLab profile does not sign the index or its children. Each native SBOM's OCI attachment subject
+is its child manifest; its statement still names the exact raw executable. Consumers verify the complete
 membership and retain every platform before exposing file access. Delivery's retained-file API requires an
-explicit platform, while diagnostic `release pull` exports all platforms. Qualification and smoke
-remain deferred to ADR-28 E7. Local diagnostic and validation consumers that select a native executable are
-separately deferred and reject an index with `engine-capability`; E7 does not cover those CLI routes.
+explicit platform, while diagnostic `release pull` exports all platforms. Hosted qualification and native
+smoke checks implement ADR-28 E7 and cover every selected executable on every required platform. Local
+diagnostic and validation consumers that select a native executable remain deferred and reject an index
+with `engine-capability`; E7 does not cover those CLI routes.
 Missing children or evidence fail closed. These paths have local contract tests; external hosted publication
 and qualification remain unexercised.
 
@@ -1426,6 +1430,45 @@ Push, sign and pull-back verification are separate effects: later failure may le
 the registry. No atomic remote rollback or cross-run resume is claimed. A complete local Run does not establish
 the deferred qualification/manifest acceptance in ADR-16. Retention and recovery require deployment ownership.
 
+#### Proposed Release provenance member
+
+This layout is proposed for signed pipeline-attested Releases and is not implemented. New plain and
+composite roots both use `nvkr.dev/publication-root/v6` (ADR-01 §5). Only composite roots carry the
+composition record. The logical root type remains `application/vnd.nvkr.publication-root.v4` and the
+config media type remains `application/vnd.nvkr.publication-root.config.v4+json`, subject to §4's
+representation rules. Readers dispatch on the config's `schemaVersion`.
+
+The root index still names only the metadata manifest. Its one layer is `provenance.json` with media
+type `application/vnd.nvkr.provenance-description.v1+json`. Only `helm-standard-v1` uses
+`application/octet-stream` for both config and layer. Readers require the exact types for the selected
+profile, the same layer title and the same canonical [ADR-36](0036-run-and-release-provenance-description.md)
+schema. The signed index binds the manifest by digest and thus the config and the layer descriptor
+(title, media type, byte size and SHA-256). Count the layer against the 512 MiB metadata acquisition
+bound and enforce ADR-36 §2's per-document limit before decoding. It is neither a deliverable nor a
+separate referrer.
+
+Before signing and on reading, require the description to match the config's Plan digest, content subject,
+exact named outputs, native children, producer subjects and SBOM memberships. Preserve composition
+bindings. For per-output publication, each output-local root is also a v6 root. Its `provenance.json`
+layer describes only its own output and records its preparation invocation ID. It omits its own root
+reference, which depends on the finished document, and its signing invocation ID, because signing may run
+in a later attempt. In the aggregate description, each output's entry carries that output-local root's
+digest-pinned reference and its preparation and signing invocation IDs. Assembly derives them from the
+verified output receipt. They must equal the output's `publication` binding in the aggregate metadata, and
+the preparation ID must equal the one in the output-local `provenance.json`. Before signing and on
+reading, an output-local root's `provenance.json` preparation ID must equal the preparation invocation in
+its own signed metadata. Assembly takes an output's other facts only from the `provenance.json` of
+the root it authenticated for that output name, joins them in output order and checks them against the
+final evidence selection. Reject an entry whose root or attempt belongs to another output, even when the
+two outputs' payload digests match. Reference production attestations by their deliverable subjects.
+Never include the enclosing root digest or its later signatures in the document. The release-content
+projection is unchanged.
+
+Reject missing, duplicate, extra, mistyped or substituted layers and conflicting claims. A failed v6
+check cannot fall back to a legacy reader. Existing v4 and composite v5 roots retain their original
+layer-free metadata manifests and signing rules. Root authentication alone never replaces the ADR-16
+artifact check.
+
 ### Disposable signed development publications
 
 The explicit GitHub development Environment can exercise the complete pipeline-attested publication graph,
@@ -1600,6 +1643,15 @@ it cannot derive availability or qualification from a plan or caller-provided su
 - **ADR-16:** the completeness/promotion gate the release publish is bound to.
 
 ## Acceptance evidence
+
+The selective boot-asset contract tests in `pkg/nvkr/factory/boot_publication_github_test.go` generate
+and validate a GitHub workflow without a render step. They check that aggregate assembly waits for
+preparation and that final publication follows aggregate signing and verification. In the
+single-destination fixture, they also check that only the preparation and final selective-publication
+jobs receive the S3 writer role and serving credentials. Separate completed-run carrier tests check that
+inventory locators match their destinations. A Linux-only test checks that finalization requires
+successful preparation and publication jobs for the tested destination. These tests do not establish a maintained hosted Run, live
+S3 or HTTPS delivery, MachineImage rendering, or an EFI build or boot on `linux/amd64` or `linux/arm64`.
 
 The container-image delivery adapter has contract tests for exact OCI-export archive import, native image
 manifest/config/layer closure, decompressed layer identities, platform selection, safe archive members and

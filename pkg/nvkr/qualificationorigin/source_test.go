@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -153,7 +154,7 @@ func TestSourceAdmissionPrecedesProviderIO(t *testing.T) {
 			assertCode(t, err, e.CodeTrustPolicyMissing)
 		})
 	}
-	_, err := g.AuthenticateSource(nil, request) //nolint:staticcheck // Contract explicitly rejects nil contexts before I/O.
+	_, err := g.AuthenticateSource(testutil.NilContext(), request)
 	assertCode(t, err, e.CodeUsage)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

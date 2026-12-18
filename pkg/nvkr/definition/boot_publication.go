@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
@@ -41,6 +42,20 @@ func (selection BootSelection) Clone() BootSelection {
 	selection.Disks = slices.Clone(selection.Disks)
 	selection.Imagers = slices.Clone(selection.Imagers)
 	return selection
+}
+
+// OutputNames returns a non-nil, sorted list of disk and imager output names.
+// It preserves duplicates; Validate checks uniqueness.
+func (selection BootSelection) OutputNames() []string {
+	names := make([]string, 0, prealloc.Hint(len(selection.Disks), len(selection.Imagers)))
+	for _, disk := range selection.Disks {
+		names = append(names, disk.Output)
+	}
+	for _, imager := range selection.Imagers {
+		names = append(names, imager.Output)
+	}
+	slices.Sort(names)
+	return names
 }
 
 func (imager BootImager) Validate() error {

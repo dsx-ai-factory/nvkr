@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/httptrust"
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/internal/readbudget"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -562,7 +563,8 @@ func newHTTPSRegistryTransport(base http.RoundTripper, authority *RegistryAuthor
 	if copy.TokenEndpoint != "" {
 		scoped.tokenEndpoint = endpoint
 	}
-	scoped.allowedScopes = make(map[string]bool, 2*len(copy.Repositories))
+	repos := len(copy.Repositories)
+	scoped.allowedScopes = make(map[string]bool, prealloc.Hint(repos, repos))
 	for _, selected := range copy.Repositories {
 		repo, err := name.NewRepository(selected, name.StrictValidation)
 		if err != nil || repo.RegistryStr() != copy.RegistryHost {

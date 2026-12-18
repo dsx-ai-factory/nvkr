@@ -31,7 +31,6 @@ func release(t *testing.T) validationplan.Release {
 		{"nvke-controller", "oci", "a"},
 		{"cluster-api-provider-provisioned", "oci", "b"},
 		{"nvkectl", "executable", "c"},
-		{"nvkectl-linux-arm64", "executable", "d"},
 		{"nvke-node-image-amd64", "disk-image", "e"},
 		{"nvke-node-image-arm64", "disk-image", "f"},
 	}
@@ -48,6 +47,8 @@ func release(t *testing.T) validationplan.Release {
 	}}
 	for i := range r.Outputs {
 		switch r.Outputs[i].Name {
+		case "nvkectl":
+			r.Outputs[i].Platforms = []string{"linux/amd64", "linux/arm64"}
 		case "nvke-controller":
 			r.Outputs[i].Components = []string{"nvke-controller"}
 		case "nvke-node-image-amd64":
@@ -260,10 +261,9 @@ func (r receipt) build() lifecycle.ReleaseBuild {
 	return lifecycle.ReleaseBuild{Release: r.Plan.Release, PlanDigest: r.Plan.PlanDigest, Outputs: outputs}
 }
 
-// TestTheShippedPlannerPlansAPublishedReleasesReceipt runs the maintained
-// planner inputs over a receipt read from a published release, which is shaped
-// the way production shapes it and not the way a test would write it.
-func TestTheShippedPlannerPlansAPublishedReleasesReceipt(t *testing.T) {
+// The historical release used one CLI output per architecture. Its original
+// mapping still resolves those exact subjects; the index mapping must refuse it.
+func TestPlannerPreservesHistoricalNativeCLIReceipt(t *testing.T) {
 	published := loadPublishedReceipt(t)
 	repo := nvkefixture.Repo(t)
 	pointNVKEAtTheFixture(&published, repo)
@@ -274,7 +274,28 @@ func TestTheShippedPlannerPlansAPublishedReleasesReceipt(t *testing.T) {
 	if len(release.Outputs) != 84 {
 		t.Fatalf("the receipt has %d outputs, want the release's 84", len(release.Outputs))
 	}
-	plan, err := buildFrom(context.Background(), release, shippedPlanners, nil)
+	if _, err := buildFrom(context.Background(), release, shippedPlanners, nil); err == nil || !strings.Contains(err.Error(), "requested platform") {
+		t.Fatalf("index mapping accepted an old native CLI: %v", err)
+	}
+	plannersDir := t.TempDir()
+	if err := os.CopyFS(plannersDir, os.DirFS(shippedPlanners)); err != nil {
+		t.Fatal(err)
+	}
+	registryPath := filepath.Join(plannersDir, "nvke-qualify", "registry.yaml")
+	registry, err := os.ReadFile(registryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := string(registry)
+	armEntry := "    - name: cli-arm64\n      resolve:\n        version:  {strategy: nvkrReleaseVersion,  with: {output: nvkectl}}\n        location: {strategy: nvkrReleaseLocation, with: {output: nvkectl, platform: linux/arm64}}"
+	if !strings.Contains(legacy, armEntry) {
+		t.Fatal("missing CLI registry entry")
+	}
+	legacy = strings.Replace(legacy, armEntry, strings.ReplaceAll(armEntry, "output: nvkectl", "output: nvkectl-linux-arm64"), 1)
+	if err := os.WriteFile(registryPath, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := buildFrom(context.Background(), release, plannersDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +357,7 @@ func TestTheShippedPlannerPlansAPublishedReleasesReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := buildFrom(context.Background(), release, shippedPlanners, nil)
+	again, err := buildFrom(context.Background(), release, plannersDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,6 +381,10 @@ func TestTheShippedPlannerRefusesAnOutputBuiltAtDifferentCommitsPerPlatform(t *t
 		if build.Outputs[i].Name != "nvkectl" || len(build.Outputs[i].Sources) == 0 {
 			continue
 		}
+		// Model an index with divergent native source commits; keep the
+		// historical fixture on disk unchanged.
+		build.Outputs[i].Platform = ""
+		build.Outputs[i].Platforms = []string{"linux/amd64", "linux/arm64"}
 		moved := append([]lifecycle.PublishedSource(nil), build.Outputs[i].Sources...)
 		other := moved[0]
 		other.Platform, other.Commit = "linux/arm64", strings.Repeat("9", 40)

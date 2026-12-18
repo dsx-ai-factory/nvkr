@@ -15,11 +15,17 @@ From the repository root, with Bash 4 or later and the repository's Go toolchain
 
 ```sh
 make nvkr-exec-helper
-make nvkr-exec-helper ARGS=--image
+RUNTIME_BASE="quay.io/podman/stable@sha256:${index_hex:?set the approved index digest}" make nvkr-exec-helper ARGS=--image
 ```
 
-The script replaces its `out/` directory and lock. Image assembly additionally needs a container runtime and a
-real digest-pinned `RUNTIME_BASE`. It never pushes or signs. The committed lock has a placeholder runtime base
+Image assembly needs Podman or Docker and a digest-pinned `RUNTIME_BASE` from the operator's
+Environment. Replace the example repository if using a mirror, and set `index_hex` to the 64 hex digits of
+a rootless Podman index covering Linux AMD64 and ARM64. Before replacing `out/` or the lock,
+`--image` checks for a runtime and rejects tag-only references and the all-zero placeholder.
+It checks the reference format only. The operator must verify the index and its platforms.
+The default binary-only build also replaces `out/` and rewrites the lock with null image digests.
+
+The script never pushes or signs. The committed lock has a placeholder runtime base
 and null image digests; its source reference and binary hashes describe that captured build, not the current
 working tree. The image recipe's unpinned package installation still prevents a reproducible image claim.
 

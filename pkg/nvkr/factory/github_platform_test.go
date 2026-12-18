@@ -371,18 +371,18 @@ func TestNVKECLINativeRoutesPreserveDiskGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition, err := authored.LoadDefinition(t.Context(), "../../../inputs/definitions/nvke/definition.yaml")
+	definition, err := authored.LoadDefinition(t.Context(), "../../../inputs/definitions/nvke/core.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	armCLI := false
 	for _, output := range definition.Outputs {
-		if output.Name == "nvkectl-linux-arm64" {
-			armCLI = output.Platform == "linux/arm64" && output.Format == authored.OutputExecutable && len(output.Components) == 1 && output.Components[0] == "nvkectl-module-tags"
+		if output.Name == "nvkectl" {
+			armCLI = strings.Join(output.Platforms, ",") == "linux/amd64,linux/arm64" && output.Format == authored.OutputExecutable && len(output.Components) == 1 && output.Components[0] == "nvkectl-module-tags"
 		}
 	}
 	if !armCLI {
-		t.Fatal("authored Definition lost the explicit ARM64 CLI output")
+		t.Fatal("authored Definition lost the CLI native platform set")
 	}
 	if !PerOutputPublication(plan) {
 		t.Fatal("NVKE lost per-output publication")
@@ -398,7 +398,7 @@ func TestNVKECLINativeRoutesPreserveDiskGroups(t *testing.T) {
 				t.Fatalf("disk left native ARC group: %+v", execution)
 			}
 		}
-		if (node.BuildTarget != "nvkectl" && node.BuildTarget != "nvkectl-linux-arm64") || node.Kind != NodeBuild {
+		if !strings.HasPrefix(node.BuildTarget, "nvkectl/") || node.Kind != NodeBuild {
 			continue
 		}
 		if execution.RunsOn != plan.Environment.GitHubRunners[execution.Platform] {

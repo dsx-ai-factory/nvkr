@@ -2,8 +2,8 @@
 
 This catalog declares the `site-capnico` Helm config and pins AICR v1.5.0 for
 native Linux AMD64 and ARM64. The released executable is an input; its execution
-toolchain must be built inside the Run. Seed content remains pending the
-PostgreSQL choice below.
+toolchain must be built inside the Run. Seed PostgreSQL has separate producers;
+the seed recipe and bundle are not selected here yet.
 
 `management-aicr-runtime` declares that internal OCI producer for both Linux
 architectures. It builds the static `/nvkr-runtime` launcher from a pinned NVKR
@@ -50,7 +50,12 @@ make management-catalog-check MANAGEMENT_AICR=/absolute/path/aicr \
 ```
 
 The chart directory contains `COMPONENT.tgz` for each component in
-`recipes/registry.yaml`. Use AICR v1.5.0 and Helm v4.2.4; both versions are checked.
+`recipes/registry.yaml` plus `seed-postgres.tgz` for a separate seed chart check.
+Before checking any catalog config, the script renders `seed-postgres.tgz` with
+a synthetic image reference and Secret name, without site values. It checks the
+Service and its target port, Secret keys, image, writable `PGDATA` mount and
+default `emptyDir`.
+Use AICR v1.5.0 and Helm v4.2.4; both versions are checked.
 Archive and executable
 hashes are verified only by the prepared Linux path. The check resolves,
 bundles and verifies the exact OCI layer, then checks chart versions, binding
@@ -77,10 +82,34 @@ The scripts print their temporary diagnostic directories and retain them for
 failure analysis.
 CI discards runner scratch after the job; local callers manage retained diagnostics.
 
+## Seed PostgreSQL
+
+NVKE chose its [local chart](https://github.com/dsx-ai-factory/nvke/tree/b3a5d1721227e55843417fd172f32b8da1b1dfb5/controller/deploy/charts/postgresql)
+for the seed in [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
+Only the Service address is shared: `postgres-postgresql.postgres.svc.cluster.local:5432`.
+
+| | Planned seed bindings (`seed-postgres`) | Site (`postgres`) |
+|---|---|---|
+| Chart inventory name | `seed-postgresql` (NVKE 0.1.2) | `postgresql` (Bitnami 18.5.15) |
+| Image inventory name | `seed-postgresql-image` (`library/postgres` 18.6) | `postgresql-image` (`bitnami/postgresql`) |
+| Workload | Deployment | StatefulSet |
+| Secret keys | `username`, `password` | `postgres-password` |
+| Storage | `emptyDir` by default | 40Gi PVC |
+
+The [packaging diagnostic](../../../testdata/seed-postgresql-chart/README.md)
+uses the same in-Run Helm runtime as the provisioned provider. The catalog check
+compares the chart's default digest with the acquired parent index before any
+image binding. [NVKE later labeled this digest `19.0`](https://github.com/dsx-ai-factory/nvke/blob/f3c5fd6235bb10112db8aa5ad9148d580f742f3e/controller/deploy/charts/postgresql/values.yaml),
+but it still selects PostgreSQL 18.6 on both architectures.
+Seed operators can opt into a PVC at install time through `persistence.enabled`,
+`persistence.size` and `persistence.storageClass`. Without a PVC, deleting the Pod
+loses the databases. NVKR's scope ends at bundle generation. Bootstrap acceptance
+is pending. It requires NVKE to run `bootstrap-with-manifest` against the Release
+seed bundle on AMD64 and ARM64 and link both results on
+[issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
+
 ## Deferred inputs
 
-- Seed PostgreSQL awaits the NVKE team's chart choice in
-  [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
 - The pinned Temporal 0.74.0 chart has a temporary image-tag exception described
   below; digest support is tracked in [issue 644](https://github.com/dsx-ai-factory/nvkr/issues/644).
 - Provisioned-provider and site-configuration charts are deferred to NVKE.
@@ -118,16 +147,24 @@ on each resource using the exception. Every other image still needs an inventory
 digest reference. This exception permits mutable tags; it does not authenticate
 the deployed Temporal image bytes. Remove it when issue 644 supplies digest support.
 
-NKTP image values are generated from the NVKR producer catalog and image-index
-pins. Run `bash scripts/generate-management-image-values.sh --write` after
-changing those pins; `--check` detects stale generated values. The chart's
-helpers receive `tag@sha256:digest` or their native digest field. Both native
-child pins and the parent image-index digest are required. The generated
-`pinned-images.yaml` supplies the matching inventory only for NKTP render checks.
-NKTP pulls these pinned indexes directly from docker.io, ghcr.io, quay.io and
-registry.k8s.io. Its generated values bypass the copies published by the NVKR
-Release; inventory bindings do not relocate NKTP repositories. Operators must
-provide pull access to those upstream registries.
+NKTP uses the same Release inventory as the other components. AICR writes one
+published image-index reference per image for both Linux architectures. The
+collector and target allocator bindings also set the operator's image arguments.
+The operator's three Helm test Pods share SPIRE's BusyBox image. The bundle
+does not use the OpAMP bridge or auto-instrumentation, so the operator keeps
+its compiled-in image defaults for those features.
+
+The catalog patch lets NKTP, `metrics-server`, `prometheus-node-exporter` and
+the operator in `opentelemetry-kube-stack` accept `repository@sha256:digest`
+in their `repository` fields without adding a registry or tag. The patch does
+not cover `prometheus-blackbox-exporter`, which is disabled by default.
+For full digest references the patched helpers ignore `global.imageRegistry`;
+change the Release publication prefix to relocate the images.
+
+The OpenTelemetry cleanup job uses its native repository and digest fields.
+NKTP's certificate cleanup and optional namespace labeling jobs use the same
+kubectl index through `namespace.labeling.image`. The catalog check renders
+the bundle and rejects an upstream repository even when its digest matches.
 
 Controller chart 0.25.0-rc.5 has a catalog source patch exposing `tests.enabled`.
 Management values set it to `false` to omit the hardcoded BusyBox test hook.
@@ -201,11 +238,12 @@ configure registry pull Secret references through `manager.imagePullSecrets`.
 The chart must be installed only once per management cluster because it owns
 fixed cluster-scoped RBAC names.
 
-NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
-review recipe values, bindings and role/provider content. NKTP values route to
-the repository write team until the upstream NKTP team has repository access.
-The path rules in [CODEOWNERS](../../../.github/CODEOWNERS) use the
-existing NVKR maintainer roster and NVKE's chart ownership policy.
+Ask NVKR maintainers about tool pins, producer layout and checks. Ask NVKE chart
+owners (listed in [`dsx-ai-factory/nvke` `CODEOWNERS`](https://github.com/dsx-ai-factory/nvke/blob/main/.github/CODEOWNERS) for `/controller/deploy/` and
+`/deploy/`) about recipe values, bindings and role/provider content. The repository
+write team reviews NKTP values until the upstream NKTP team has repository access.
+[CODEOWNERS](../../../.github/CODEOWNERS) requests review from
+`@dsx-ai-factory/nvke-write` for every path in this catalog.
 
 Never put credentials in recipes, fixture inventories or configs. Values may
 name an existing Kubernetes Secret. Operators supply Secret contents and

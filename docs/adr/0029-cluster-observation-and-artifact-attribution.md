@@ -2,7 +2,7 @@
 
 - **Decision status:** Accepted (2026-11-14)
 - **Comparison and operator command extension:** Accepted by njhensley (2026-12-09). Comparison library and operator command implemented and contract-tested; real-cluster acceptance pending.
-- **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Live read contract tests use fake TLS API servers only. There is no public wire schema or real-cluster acceptance. Further AICR inventory and agent integration remains proposed.
+- **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, per-placement identity-level requirement, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Text diagnostics explicitly show each observed digest or its unavailability; its kind remains unknown. A missing derived digest is recorded as a measurement gap without changing list coverage. Live read contract tests use fake TLS API servers only. There is no public wire schema or real-cluster acceptance. Further AICR inventory and agent integration remains proposed.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-29 in the consolidated NVKR ADR set.
@@ -193,11 +193,17 @@ an established different native child or manifest is mismatched. A platform cons
 observed node platform; a conflicting constraint is mismatched, while a missing node platform or authenticated
 child is unverified. Unsupported or ambiguous runtime IDs stay unverified.
 
+Each placement may require `native-manifest` identity before collection. An index-level observation then
+remains unverified, while an established wrong child remains mismatched. An empty requirement or `index`
+accepts either a supported index or native-manifest match. The requirement is retained in the diagnostic;
+it does not change the strict conformance gate or establish a public wire schema.
+
 Live image rows and imported AICR snapshot rows have the same meaning: the requested reference, the raw runtime imageID,
 the digest derived from that imageID alone, and the row's gaps. When a container has no observed runtime image ID,
 because it has not started, is pulling, or has an ambiguous status, a live or imported snapshot records one
-`runtime-identity-unavailable` gap if any row has a status other than `observed`. Each row keeps its status. The gap
-does not fail the capture or import, and it does not change coverage, so a live capture whose reads all succeeded
+`runtime-identity-unavailable` gap if any row has a status other than `observed`. A row with an observed imageID
+but no derived digest adds a `runtime-digest-unavailable` gap. Each row keeps its status. These gaps
+do not fail the capture or import, and they do not change coverage, so a live capture whose reads all succeeded
 stays complete. Both set `Digest` only from a `name@digest` imageID after stripping a recognized scheme, if
 present: no scheme, `docker-pullable://`, `containerd://`, `cri-o://`, or `docker://`. A bare digest, with or without a scheme, is recorded
 as the runtime's local config ID and leaves `Digest` empty. The digest kind is recorded as unknown when it

@@ -100,6 +100,8 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 		{"producer-output-differs", func(b *fakeBuild) { b.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
 		// Selection admits CLI recipe variants; the declared component must still match.
 		{"producer-component-variant", func(b *fakeBuild) { b.components = map[string]string{"nvkectl": "nvkectl-local-site"} }, e.CodeEngineCapability},
+		// The planned version is the bound one, so a launch it cannot fit is refused before building.
+		{"version-too-long", func(b *fakeBuild) { b.producers["nvkectl"].ExpectedVersion = strings.Repeat("v", maxLaunchStringBytes) }, e.CodeEngineCapability},
 		// Capture cannot bind a composite Definition's Run, so it is refused before building.
 		{"capture-refused", func(b *fakeBuild) { b.captureErr = e.New(e.CodeEngineCapability, "composite") }, e.CodeEngineCapability},
 	} {
@@ -187,7 +189,7 @@ func TestBuildRealPlanCheckRefusesBeforeBuilding(t *testing.T) {
 	root := registrationFixture(t)
 	raw := bytes.Replace(shippedContract(t), []byte("    output: nvkectl\n"), []byte("    output: missing-cli\n"), 1)
 	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
-	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

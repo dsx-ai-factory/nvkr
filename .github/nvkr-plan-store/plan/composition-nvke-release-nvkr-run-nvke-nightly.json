@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:def11f6b5e2c3eebe614a179937df5dec40152638936ca5b995bd19446d5697a",
+  "effectiveDefinitionDigest": "sha256:58e663c4f4858ff966b0bc1ef757ba538545cbde545c298c1f1fbdafca64e924",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -333,15 +333,10 @@
           ],
           "format": "executable",
           "name": "nvkectl",
-          "platform": "linux/amd64"
-        },
-        {
-          "components": [
-            "nvkectl-module-tags"
-          ],
-          "format": "executable",
-          "name": "nvkectl-linux-arm64",
-          "platform": "linux/arm64"
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
         },
         {
           "catalog": {
@@ -353,19 +348,10 @@
           ],
           "format": "executable",
           "name": "operator-tools",
-          "platform": "linux/amd64"
-        },
-        {
-          "catalog": {
-            "base": "../../catalogs/tools"
-          },
-          "components": [
-            "helm-operator",
-            "kubectl-operator"
-          ],
-          "format": "executable",
-          "name": "operator-tools-linux-arm64",
-          "platform": "linux/arm64"
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
         },
         {
           "catalog": {
@@ -1031,7 +1017,7 @@
       "name": "aicr-nvke-gb200"
     },
     {
-      "digest": "sha256:c2685e3466269c5756ea0df496ad59aa94f3ece82c57ef29dfdb0d5e63b61700",
+      "digest": "sha256:1f281678152400c97c26a3daad051c2d56d6a741868b10eb24297cc781c17677",
       "name": "nvke-core"
     },
     {
@@ -1268,15 +1254,7 @@
     },
     {
       "member": "nvke-core",
-      "output": "nvkectl-linux-arm64"
-    },
-    {
-      "member": "nvke-core",
       "output": "operator-tools"
-    },
-    {
-      "member": "nvke-core",
-      "output": "operator-tools-linux-arm64"
     },
     {
       "member": "nvke-services",

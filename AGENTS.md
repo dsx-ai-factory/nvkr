@@ -44,7 +44,8 @@ paths; macOS builds and runs tests and diagnostics.
 1. Current ADR-01–31 contain the engineering contracts directly, accepted by njhensley on 2026-11-14.
    Each section states its lane and any deferred capability; this is one maintainer's acceptance, not an
    organizational one. Sections explicitly marked proposed, including ADR-20's GitLab publication extension,
-   remain outside that acceptance. njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09.
+   remain outside that acceptance. njhensley accepted the ADR-18 and ADR-21 GitLab extension on 2026-12-09
+   and ADR-20's selective boot-asset extension on 2026-12-15.
 2. Code and tests establish implementation; unit tests do not prove external services or production workflows.
 
 `docs/sadd.md` explains architecture, `CONTEXT.md` defines vocabulary, `docs/milestones.md` is the outcome
@@ -236,9 +237,11 @@ grep -nF '](' .agents/skills/nvkr-operator/SKILL.md \
   .agents/skills/nvkr-operator/references/*.md README.md docs/README.md docs/use-with-agents.md
 ```
 
-Review each local target against the current tree and each section against its target document. This is a
-manual audit, not a Markdown parser or automated broken-link gate. `make docs-check` covers only the Fern
-pages listed in `docs/index.yml`, which do not include this skill or the documentation map.
+Review each local target against the current tree and each section against its target document. The manual
+audit complements the [pull request link check](.github/workflows/docs-links.yml) for local links and anchors;
+see [CONTRIBUTING.md](CONTRIBUTING.md#local-development-equals-ci) for the local command.
+`make docs-check` covers only the Fern pages listed in `docs/index.yml`, which do not include
+this skill or the documentation map.
 
 ## Completion gate
 
@@ -259,8 +262,9 @@ git diff --check
 ```
 
 `make check` runs the code gate, including the license header check, shellcheck, CI tooling contracts
-and the Go vulnerability scan. `make ci-check` adds the build, actionlint, notices, workflow drift and Fern
-checks; workflow drift needs network access to the public NVKE source. New source files need the two-line SPDX
+and the Go vulnerability scan. `make ci-check` adds the build, actionlint, notices, workflow drift, Fern
+and, on Linux, `make nightly-preflight` (Docker Buildx and network required; skipped on macOS).
+Workflow drift needs network access to the public NVKE source. New source files need the two-line SPDX
 header; `make license` adds it. The direct commands above also include uncached tests and `git diff --check`. Tests that need local listeners may require execution
 outside a restricted sandbox. `make vulncheck` needs access to the Go module proxy and vulnerability database;
 run it with network access or report it as unverified. Default tests omit expensive capacity and integration

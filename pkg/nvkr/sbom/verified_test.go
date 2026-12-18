@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -197,7 +198,7 @@ func TestBuildVerifiedRequiresExactArtifactSetAndCanonicalReferences(t *testing.
 		return body, nil
 	})
 
-	if _, err := BuildVerified(nil, resolved, buildDigest, //nolint:staticcheck // verifies the nil-context fail-closed contract
+	if _, err := BuildVerified(testutil.NilContext(), resolved, buildDigest,
 		map[string]string{"prebuilt": artifactDigest}, reader, nil); sbomCode(err) != nvkrerr.CodeUsage {
 		t.Fatalf("nil context must fail as usage, got %v", err)
 	}

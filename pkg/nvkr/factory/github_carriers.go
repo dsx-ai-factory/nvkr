@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -244,13 +245,14 @@ func githubCarrierContext(ctx context.Context) error {
 }
 
 // githubFinalizerJobs is shared with emission so recovery accepts exactly the
-// finalizer's stage and runner-bootstrap dependencies, including grouped stages.
+// finalizer's preflight, stage and runner-bootstrap dependencies, including grouped stages.
 func githubFinalizerJobs(plan *Plan, nodeJobs map[string]string) ([]string, error) {
-	jobs := make([]string, 0, len(nodeJobs)+len(plan.Graph.Nodes))
 	preflight, err := githubImagePreflightJobs(plan)
 	if err != nil {
 		return nil, err
 	}
+	nodes := len(plan.Graph.Nodes)
+	jobs := make([]string, 0, prealloc.Hint(len(preflight), nodes, nodes))
 	jobs = append(jobs, preflight...)
 	for _, node := range plan.Graph.Nodes {
 		job := nodeJobs[node.ID]
@@ -507,7 +509,7 @@ func (parser *githubProviderParser) job() (githubProviderJob, error) {
 				return githubProviderJob{}, err
 			}
 			switch job.result {
-			case "success", "failure", "cancelled", "skipped": //nolint:misspell // GitHub result enum spelling.
+			case "success", "failure", "cancelled", "skipped":
 			default:
 				return githubProviderJob{}, e.New(e.CodeInvalidCatalog, "GitHub job results contain an unsupported result")
 			}
@@ -558,7 +560,7 @@ func githubExecutionOutcome(result string) runir.Outcome {
 		return runir.Succeeded
 	case "failure":
 		return runir.Failed
-	case "cancelled": //nolint:misspell // GitHub result enum spelling.
+	case "cancelled":
 		return runir.Canceled
 	case "skipped":
 		return runir.Skipped

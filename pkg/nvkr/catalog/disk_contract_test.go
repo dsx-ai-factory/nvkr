@@ -183,6 +183,10 @@ func TestDiskImageSchemaValidation(t *testing.T) {
 			c.OutputType = "host-package"
 			c.Disk = nil
 		}, "vm-image builder requires a from-source component"},
+		{"vm builder with version stamp", func(c *Component) {
+			c.BuilderType = BuilderVMImage
+			c.VersionStamp = map[string]string{"VERSION": "{{.Tag}}"}
+		}, "does not consume versionStamp; remove it"},
 		{"excluded disk", func(c *Component) {
 			c.FromSource = false
 			c.ExclusionReason = "not built"
@@ -212,6 +216,12 @@ func TestDiskImageSchemaValidation(t *testing.T) {
 	}
 	if err := validate(valid); err != nil {
 		t.Fatalf("disk-image must not require the vm-image builder: %v", err)
+	}
+	// Control: the OCI-hermetic builder passes stamps through its build environment.
+	stamped := valid
+	stamped.VersionStamp = map[string]string{"VERSION": "{{.Tag}}"}
+	if err := validate(stamped); err != nil {
+		t.Fatalf("an OCI-hermetic producer may declare versionStamp: %v", err)
 	}
 }
 

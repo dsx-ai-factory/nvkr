@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
@@ -866,7 +867,7 @@ func validateVerifyNode(n Node) error {
 }
 
 func validateBuildEnv(nodeID, arch, platform, builder string, env []EnvVar) error {
-	allowed := make(map[string]bool, len(allowedBuildEnv)+len(env))
+	allowed := make(map[string]bool, prealloc.Hint(len(allowedBuildEnv), len(env)))
 	for name, admitted := range allowedBuildEnv {
 		allowed[name] = admitted
 	}

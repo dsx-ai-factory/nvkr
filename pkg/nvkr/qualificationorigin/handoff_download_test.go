@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
 )
@@ -455,7 +456,7 @@ func TestDownloadQualificationHandoffCancellation(t *testing.T) {
 		})
 	}
 	fixture := newHandoffDownloadFixture(t)
-	_, err := fixture.github(t).DownloadQualificationHandoff(nil, fixture.source) //nolint:staticcheck // Nil-context refusal is a public contract.
+	_, err := fixture.github(t).DownloadQualificationHandoff(testutil.NilContext(), fixture.source)
 	assertCode(t, err, e.CodeUsage)
 	if len(fixture.requests) != 0 {
 		t.Fatal("nil context reached transport")

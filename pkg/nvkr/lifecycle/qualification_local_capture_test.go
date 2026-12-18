@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -54,18 +55,14 @@ func writeLocalCaptureFixture(t *testing.T, workspace string, prepared *Prepared
 	if err != nil {
 		t.Fatal(err)
 	}
-	bom, err := sbom.NewSubject(slot.BuildDigest, "kubectl", record.SHA256)
+	build := prepared.plan.Builds[0]
+	docs, index, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: build.ResolvedComponents},
+		slot.BuildDigest, map[string]string{"kubectl": record.SHA256})
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest, err := bom.Digest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	index := sbom.Index{SchemaVersion: sbom.IndexSchemaVersion, BuildDigest: slot.BuildDigest,
-		Entries: []sbom.IndexEntry{{Artifact: "kubectl", ArtifactSHA: record.SHA256, SBOMDigest: digest}}}
 	writeCanonicalTestFile(t, filepath.Join(artifacts["sbom/cli"].Path, "index.json"), index)
-	writeCanonicalTestFile(t, filepath.Join(artifacts["sbom/cli"].Path, "kubectl.cdx.json"), bom)
+	writeCanonicalTestFile(t, filepath.Join(artifacts["sbom/cli"].Path, "kubectl.cdx.json"), docs["kubectl"])
 	if slot.ArtifactID != slot.MemberArtifactID {
 		descriptor, err := delivery.PayloadDescriptor(t.Context(), bundle.Path)
 		if err != nil {

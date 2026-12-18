@@ -38,6 +38,21 @@ type ExportFilePlan struct {
 	Data       []byte `json:"data"`
 }
 
+// decodedSpec derives export file metadata only from the pinned capture.
+func (export ExportPlan) decodedSpec() (*releaseexport.Spec, error) {
+	if err := checkExportHash(export.Spec, e.CodePipelineDrift); err != nil {
+		return nil, err
+	}
+	spec, err := releaseexport.DecodeSpec(export.Spec.Data)
+	if err != nil {
+		return nil, err
+	}
+	if spec.Name != export.Name {
+		return nil, e.New(e.CodeInvalidCatalog, "export %q spec names %q", export.Name, spec.Name)
+	}
+	return spec, nil
+}
+
 // CompileOptions defaults to reuse of captured export bytes. Writing run
 // generation explicitly selects FetchExports. Metadata always comes from the
 // selected catalog lock.

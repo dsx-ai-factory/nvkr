@@ -525,6 +525,7 @@ func (result *LocalRunResult) Close() error {
 	runtimes := result.internalRuntimes
 	result.internalRuntimes = nil
 	result.internalToolEvidence = nil
+	result.imagerReports = nil
 	result.diskMu.Unlock()
 	var closeErr error
 	for _, name := range sortedKeys(images) {

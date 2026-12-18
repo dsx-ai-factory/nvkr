@@ -170,12 +170,12 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 		case http.StatusNotFound:
 			return e.New(e.CodeObservationNotFound, "observation: API resource not found")
 		}
+		if ctx.Err() != nil {
+			return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: live read interrupted")
+		}
 		var coded *e.Error
 		if errors.As(err, &coded) {
 			return coded
-		}
-		if ctx.Err() != nil {
-			return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: live read interrupted")
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return e.New(e.CodeTimeout, "observation: live read timed out")

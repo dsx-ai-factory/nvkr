@@ -158,8 +158,8 @@ func TestNVKEUpstreamOVNDiskSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Outputs) != 32 || len(baseline.Outputs) != 32 {
-		t.Fatal("alternative changed required output count")
+	if len(d.Outputs) != len(baseline.Outputs) {
+		t.Fatalf("alternative has %d outputs, baseline has %d", len(d.Outputs), len(baseline.Outputs))
 	}
 	old := map[string]definition.DefinitionOutput{}
 	for _, output := range baseline.Outputs {
@@ -261,8 +261,8 @@ func TestNVKEUpstreamOVNFullPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Builds) != 32 {
-		t.Fatal("full alternative Plan lost frozen membership")
+	if want := nvkeBuildCount(d); len(plan.Builds) != want {
+		t.Fatalf("alternative Plan has %d builds, want %d", len(plan.Builds), want)
 	}
 }
 

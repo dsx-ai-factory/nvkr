@@ -85,9 +85,15 @@ fetch_source() {
   git -C "$source_dir" sparse-checkout set --cone "$@"
   timeout --kill-after=10s 180s git -C "$source_dir" -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
   [[ $(git -C "$source_dir" rev-parse 'HEAD^{tree}') == "$tree" ]] || fail 'source tree differs from lock'
-  source_version=${tag#"$prefix"}
-  source_version=${source_version#v}
-  [[ $source_version =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.-]+)?$ ]] || fail 'diagnostic chart preparation requires a reviewed release tag'
+  if [[ $source == nvke-provisioned-provider ]]; then
+    [[ $tag == "$commit" && -z $prefix ]] || fail 'expected the reviewed NVKE commit pin'
+    # Each chart at this commit owns its own packaging version.
+    unset source_version
+  else
+    source_version=${tag#"$prefix"}
+    source_version=${source_version#v}
+    [[ $source_version =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.-]+)?$ ]] || fail 'diagnostic chart preparation requires an exact version'
+  fi
   source_tag=$tag
   printf 'verified chart source: %s %s %s\n' "$source" "$commit" "$tree"
 }
@@ -101,14 +107,31 @@ package_chart() {
 fetch_source capnico capnico shared/capnico.yaml chart
 [[ $(yq '.dependencies // [] | length' "$source_dir/chart/Chart.yaml") == 0 ]] || fail 'new CAPNICo chart dependencies require review'
 package_chart capnico "$source_dir/chart"
+apply_chart_patches() {
+  local name digest
+  yq -o=json -I=0 '.' "$catalog_root/nvke/registry.yaml" |
+    jq -er --arg producer "$1" '.components[$producer].patches[] | [.name, .sha256] | @tsv' > "$out/patches.tsv"
+  while IFS=$'\t' read -r name digest; do
+    [[ $name != /* && $name != *..* ]] || fail 'unsafe catalog patch path'
+    check_hash "$digest" "$catalog_root/nvke/$name"
+    patch --batch --fuzz=0 -p1 -d "$source_dir" < "$catalog_root/nvke/$name"
+  done < "$out/patches.tsv"
+}
 fetch_source nvke nvke-helm nvke/registry.yaml controller/deploy/charts/controller
-while IFS=$'\t' read -r name digest; do
-  [[ $name != /* && $name != *..* ]] || fail 'unsafe catalog patch path'
-  check_hash "$digest" "$catalog_root/nvke/$name"
-  patch --batch --fuzz=0 -p1 -d "$source_dir" < "$catalog_root/nvke/$name"
-done < <(yq -o=json -I=0 '.' "$catalog_root/nvke/registry.yaml" | jq -r '.components."nvke-controller-chart".patches[] | [.name, .sha256] | @tsv')
+apply_chart_patches nvke-controller-chart
 [[ $(yq '.dependencies // [] | length' "$source_dir/controller/deploy/charts/controller/Chart.yaml") == 0 ]] || fail 'new controller chart dependencies require review'
 package_chart controller "$source_dir/controller/deploy/charts/controller"
+fetch_source nvke nvke-provisioned-provider nvke/registry.yaml controller/deploy/charts/postgresql
+seed_chart="$source_dir/controller/deploy/charts/postgresql"
+seed_version=$(yq -er '.components."seed-postgresql-chart".sourceRecipe.commitVersion' "$catalog_root/nvke/registry.yaml")
+[[ $seed_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'expected an exact seed PostgreSQL commitVersion'
+[[ $(yq -r '.name' "$seed_chart/Chart.yaml") == postgresql &&
+   $(yq -r '.version' "$seed_chart/Chart.yaml") == "$seed_version" ]] || fail 'seed PostgreSQL chart differs from commitVersion'
+[[ $(yq '.dependencies // [] | length' "$seed_chart/Chart.yaml") == 0 &&
+   ! -e $seed_chart/Chart.lock && ! -e $seed_chart/charts ]] || fail 'new seed PostgreSQL chart dependencies require review'
+# Preserve the upstream version and appVersion, including on commit-only pins.
+timeout --kill-after=10s 120s helm package "$seed_chart" --destination "$out/downloads"
+cp "$out/downloads/postgresql-$seed_version.tgz" "$out/charts/seed-postgres.tgz"
 fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
 (
   cd "$source_dir"
@@ -130,7 +153,14 @@ fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
   printf '%s\n' nktp/charts/*.tgz | LC_ALL=C sort > "$out/nktp-vendored-archives.txt"
   cmp "$out/nktp-locked-archives.txt" "$out/nktp-vendored-archives.txt" || fail 'vendored archives differ from the lock'
   sha256sum -c "$out/nktp-dependency-checksums.txt"
+  for chart in metrics-server opentelemetry-kube-stack prometheus-node-exporter; do
+    archives=(nktp/charts/"$chart"-*.tgz)
+    [[ ${#archives[@]} == 1 ]] || fail "ambiguous chart archive: $chart"
+    tar --no-same-owner -xzf "${archives[0]}" -C nktp/charts "$chart"
+    mv "${archives[0]}" "$out/downloads/"
+  done
 )
+apply_chart_patches management-nktp-chart
 package_chart nktp "$source_dir/nktp"
 sha256sum "$out/charts/"*.tgz > "$out/chart-checksums.txt"
 printf 'prepared management check inputs: %s (linux/%s)\n' "$out" "$arch"

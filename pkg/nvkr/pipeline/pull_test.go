@@ -25,6 +25,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -623,7 +624,7 @@ func TestDownloadVerifyNeverFollowsDestinationSymlinksOrPublishesPartialBytes(t 
 
 func TestDownloadVerifyCancellationNeverPublishes(t *testing.T) {
 	missingRoot := filepath.Join(t.TempDir(), "missing-root")
-	if _, _, err := downloadVerify(nil, "https://example.invalid/artifact", missingRoot, "artifact", sha256Of(nil)); code(err) != nvkrerr.CodeUsage { //nolint:staticcheck // Nil admission is the behavior under test.
+	if _, _, err := downloadVerify(testutil.NilContext(), "https://example.invalid/artifact", missingRoot, "artifact", sha256Of(nil)); code(err) != nvkrerr.CodeUsage {
 		t.Fatalf("nil download context error = %v, want usage", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

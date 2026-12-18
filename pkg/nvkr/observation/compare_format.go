@@ -128,7 +128,11 @@ func renderComparisonText(r *ComparisonReport) ([]byte, error) {
 			fmt.Fprintf(&b, "  Installation detail: %s\n", textField(o.Installation.Detail))
 		}
 		for _, p := range o.Placements {
-			fmt.Fprintf(&b, "  Placement %s: %s; required %d, observed %d; coverage %s\n", textField(p.PlacementID), textField(p.Outcome), p.ExpectedCount, p.ObservedCount, textField(p.Coverage.Status))
+			level := string(p.RequiredIdentityLevel)
+			if level == "" {
+				level = "index-or-native"
+			}
+			fmt.Fprintf(&b, "  Placement %s: %s; required %d, observed %d; coverage %s; required identity %s\n", textField(p.PlacementID), textField(p.Outcome), p.ExpectedCount, p.ObservedCount, textField(p.Coverage.Status), textField(level))
 			for _, instances := range [][]ObservedInstanceComparison{p.Instances, p.AmbiguousInstances} {
 				for _, i := range instances {
 					m := i.Measurement

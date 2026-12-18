@@ -29,7 +29,7 @@ var (
 // reviewed, integrity-locked version: the npm lock, the Fern project config and
 // every workflow consume the same pin through `make fern-install`.
 func TestFernCLIIsLockedAndSharedByEveryInstallSite(t *testing.T) {
-	version := lockedFernVersion(t)
+	version := lockedNPMVersion(t, "tools/fern", "fern-api")
 
 	var config struct {
 		Version string `json:"version"`
@@ -168,15 +168,15 @@ func assertFernMakeRecipes(t *testing.T) {
 	}
 }
 
-func lockedFernVersion(t *testing.T) string {
+func lockedNPMVersion(t *testing.T, dir, pkg string, binaries ...string) string {
 	t.Helper()
 	var manifest struct {
 		Dependencies map[string]string `json:"dependencies"`
 	}
-	readJSON(t, "../../tools/fern/package.json", &manifest)
-	version := manifest.Dependencies["fern-api"]
+	readJSON(t, filepath.Join("../..", dir, "package.json"), &manifest)
+	version := manifest.Dependencies[pkg]
 	if len(manifest.Dependencies) != 1 || !exactSemver.MatchString(version) {
-		t.Fatalf("tools/fern/package.json must depend only on an exact fern-api version, got %v", manifest.Dependencies)
+		t.Fatalf("%s/package.json must depend only on an exact %s version, got %v", dir, pkg, manifest.Dependencies)
 	}
 
 	var lock struct {
@@ -186,21 +186,28 @@ func lockedFernVersion(t *testing.T) string {
 			Resolved     string            `json:"resolved"`
 			Integrity    string            `json:"integrity"`
 			Dependencies map[string]string `json:"dependencies"`
+			Optional     map[string]string `json:"optionalDependencies"`
 		} `json:"packages"`
 	}
-	readJSON(t, "../../tools/fern/package-lock.json", &lock)
-	if lock.LockfileVersion != 3 || lock.Packages[""].Dependencies["fern-api"] != version {
-		t.Fatalf("tools/fern/package-lock.json is stale for fern-api %s", version)
+	readJSON(t, filepath.Join("../..", dir, "package-lock.json"), &lock)
+	if lock.LockfileVersion != 3 || lock.Packages[""].Dependencies[pkg] != version {
+		t.Fatalf("%s/package-lock.json is stale for %s %s", dir, pkg, version)
 	}
-	if got := lock.Packages["node_modules/fern-api"].Version; got != version {
-		t.Fatalf("locked fern-api %q, want %q", got, version)
+	tool := lock.Packages["node_modules/"+pkg]
+	if tool.Version != version {
+		t.Fatalf("locked %s %q, want %q", pkg, tool.Version, version)
+	}
+	for _, binary := range binaries {
+		if tool.Optional[binary] != version || lock.Packages["node_modules/"+binary].Version != version {
+			t.Fatalf("%s must lock %s at %s", dir, binary, version)
+		}
 	}
 	for name, entry := range lock.Packages {
 		if name == "" {
 			continue
 		}
 		if !strings.HasPrefix(entry.Resolved, "https://registry.npmjs.org/") || !strings.HasPrefix(entry.Integrity, "sha512-") {
-			t.Fatalf("%s lacks a registry source and sha512 integrity in the Fern lock", name)
+			t.Fatalf("%s lacks a registry source and sha512 integrity in the %s lock", name, dir)
 		}
 	}
 	return version

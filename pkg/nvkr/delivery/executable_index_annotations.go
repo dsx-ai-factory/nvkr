@@ -29,7 +29,9 @@ const (
 )
 
 // ExecutableSourceIdentity contains pinned source descriptions. It is not proof
-// of acquisition or provenance. A caller must supply every selected producer.
+// of acquisition or provenance. A caller must supply the pinned source of every
+// selected producer that has one, and set ExecutableIndexIdentity.UnpinnedProducers
+// for any that does not.
 type ExecutableSourceIdentity struct {
 	Repository      string `json:"repository"`
 	Tag             string `json:"tag,omitempty"`
@@ -44,6 +46,10 @@ type ExecutableIndexIdentity struct {
 	Purpose      string                           `json:"purpose"`
 	Sources      []ExecutableSourceIdentity       `json:"sources"`
 	SourcePolicy ExecutableSourceAnnotationPolicy `json:"sourcePolicy"`
+	// UnpinnedProducers records a selected producer without a pinned source, such
+	// as a pinned-tool file companion. Its sources are then never shared, and at
+	// least one selected producer must still have a pinned source.
+	UnpinnedProducers bool `json:"unpinnedProducers,omitempty"`
 }
 
 func (identity ExecutableIndexIdentity) annotations() (map[string]string, error) {
@@ -53,7 +59,7 @@ func (identity ExecutableIndexIdentity) annotations() (map[string]string, error)
 		return nil, e.New(e.CodeInvalidCatalog, "executable index requires a purpose, pinned sources and explicit source-annotation policy")
 	}
 	common := identity.Sources[0]
-	shared := true
+	shared := !identity.UnpinnedProducers
 	for _, source := range identity.Sources {
 		u, err := url.Parse(source.Repository)
 		_, commitErr := hex.DecodeString(source.Commit)

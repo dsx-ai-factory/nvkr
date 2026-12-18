@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	yamlv3 "go.yaml.in/yaml/v3"
@@ -254,7 +255,8 @@ func lowerGitHubNeeds(ctx context.Context, plan *Plan, raw []byte) ([]byte, erro
 		}
 	}
 	if len(projection.Collectors) != 0 {
-		content := make([]*yamlv3.Node, 0, len(jobs.Content)+2*len(projection.Collectors))
+		collectors := len(projection.Collectors)
+		content := make([]*yamlv3.Node, 0, prealloc.Hint(len(jobs.Content), collectors, collectors))
 		for index := 0; index < len(jobs.Content); index += 2 {
 			if jobs.Content[index].Value == githubFinalizerJobID {
 				for _, id := range sortedKeys(projection.Collectors) {

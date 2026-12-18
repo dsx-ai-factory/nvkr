@@ -114,7 +114,7 @@ func runValidationPlan(c *cli.Context, plan validationPlanner) error {
 	if c.IsSet("planner-out") && strings.TrimSpace(c.String("planner-out")) == "" {
 		return e.New(e.CodeUsage, "release validation-plan --planner-out requires a path")
 	}
-	vars, err := parsePlannerVars(plannerVarValues(c))
+	vars, err := parsePlannerVars(verbatimValues(c, "planner-var"))
 	if err != nil {
 		return err
 	}
@@ -249,33 +249,6 @@ func canonicalOutputPath(path string) (string, error) {
 			return "", err
 		}
 	}
-}
-
-// verbatimList collects each occurrence of a repeatable flag exactly as given.
-// The standard string-slice flag splits a value at every comma, which would cut a
-// planner value that holds a list, such as two image overrides, into pieces that
-// are not assignments.
-type verbatimList []string
-
-func (v *verbatimList) Set(value string) error {
-	*v = append(*v, value)
-	return nil
-}
-
-func (v *verbatimList) String() string {
-	if v == nil {
-		return ""
-	}
-	return strings.Join(*v, " ")
-}
-
-// plannerVarValues returns each --planner-var occurrence in the order given.
-func plannerVarValues(c *cli.Context) []string {
-	list, ok := c.Generic("planner-var").(*verbatimList)
-	if !ok || list == nil {
-		return nil
-	}
-	return append([]string(nil), *list...)
 }
 
 // parsePlannerVars reads planner.key=value pairs into one map for each planner. A

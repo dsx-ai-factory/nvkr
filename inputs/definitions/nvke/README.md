@@ -2,9 +2,9 @@
 
 The [release composite](nvke-release.composite.yaml) is the maintained production/nightly entry point.
 It pins four NVKE family files, the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml)
-and the [management member](management.yaml), selecting 75 required outputs including
+and the [management member](management.yaml), selecting 73 required outputs including
 `aicr-inventory` and the architecture-neutral site-capnico bundle.
-Development keeps the [payload-only composite](nvke.composite.yaml) and its 64 outputs.
+Development keeps the [payload-only composite](nvke.composite.yaml) and its 62 outputs.
 Family files remain authored selection owners; there are no maintained standalone family workflows.
 
 The `aicr-inventory` catalog component runs after packaging `controller-chart`, `nvke-controller`, `postgresql`,
@@ -54,7 +54,7 @@ by this wiring change; qualification-named policies do not enable the retired la
 
 | Member | Outputs | Scope |
 |---|---:|---|
-| [Core](core.yaml) | 28 | Controller, CLI/operator tools, profiles, NICo charts/images and provisioned infrastructure provider |
+| [Core](core.yaml) | 26 | Controller, CLI/operator tools, profiles, NICo charts/images and provisioned infrastructure provider |
 | [Services](services.yaml) | 25 | SPIRE, PostgreSQL, Temporal and local-path charts/images |
 | [Disks](disks.yaml) | 4 | Ubuntu 26.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
 | [Disks Ubuntu24](disks-ubuntu24.yaml) | 4 | Ubuntu 24.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
@@ -131,6 +131,60 @@ make workflows-check
 See [development setup](../../../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch).
 Source resolution may need network access even during generation. No generated file is hand-edited.
 
+## Reuse a maintained member in a downstream project
+
+Copy each needed member Definition and its complete set of upstream input files, including transitive
+references, unchanged into the downstream input root as ordinary tracked files. Keep the relative
+directory layout. Member Definitions resolve their catalog and overlay paths from their own directory.
+Record the upstream commit. During maintenance, compare the copied bytes against that commit. To
+upgrade, re-copy those files from the selected new commit and pin the downstream composite again. The
+example copies all of `inputs` for simplicity. A smaller copy must include every selected member and
+its complete set of required input files.
+
+Run from an empty downstream input root; the current working directory is the input root for these
+commands. Set `NVKR_SOURCE` to an NVKR Git checkout and `NVKR_BIN` to an absolute path to the built CLI.
+Use Bash with `set -euo pipefail` enabled so a failed archive or extraction stops the example:
+
+```sh
+mkdir -p vendor/nvkr
+git -C "$NVKR_SOURCE" rev-parse HEAD > vendor/nvkr/UPSTREAM_COMMIT
+git -C "$NVKR_SOURCE" archive "$(cat vendor/nvkr/UPSTREAM_COMMIT)" inputs | tar -x -C vendor/nvkr
+cat > recipe.composite.json <<'EOF'
+{
+  "apiVersion": "nvkr.dev/composite-definition/v1",
+  "kind": "CompositeDefinition",
+  "metadata": {"name": "input-root-trial"},
+  "members": [{
+    "name": "nvke-services",
+    "definition": "vendor/nvkr/inputs/definitions/nvke/services.yaml",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  }]
+}
+EOF
+"$NVKR_BIN" definition pin --definition recipe.composite.json
+"$NVKR_BIN" definition validate --definition recipe.composite.json
+```
+
+The resulting layout includes:
+
+```text
+recipe.composite.json
+vendor/nvkr/UPSTREAM_COMMIT
+vendor/nvkr/inputs/definitions/nvke/services.yaml
+vendor/nvkr/inputs/catalogs/...
+```
+
+Commit the composite, commit record, and copied inputs in the downstream project before hosted use.
+Checkout authentication requires selected inputs to be tracked and match their committed bytes;
+local pinning and validation do not check that requirement. Pinning updates the member digest in the
+composite. It does not modify the copied member. Git submodules cannot supply these inputs. Checkout
+authentication refuses selected submodule paths, and generated GitLab jobs do not fetch submodules.
+Local member and catalog paths must be relative and resolve beneath the input root.
+Selected input files must be regular files, with no symlinks in their paths. Remote Definition members
+are deferred by [ADR-26](../../../docs/adr/0026-definition-composition.md). For GitLab root selection and
+public exports, see [native GitLab execution](../../../docs/generate-pipeline.md#native-gitlab-execution).
+Validation and generation do not prove a successful hosted Run.
+
 ## Historical core selection failures
 
 The core family again selects the five NICo outputs; the ARM64 AICR CLI remains unselected. A
@@ -166,11 +220,11 @@ selects their outputs.
 
 | Output group | Owning inputs | Selection |
 |---|---|---|
-| CLI | `../../catalogs/nvke` | AMD64 `nvkectl` and ARM64 `nvkectl-linux-arm64`, from their shared NVKE v0.25.0-rc.5 source pin |
-| Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The pin set also locks the NGC NKTP 0.2.0 chart that NVKE `v0.25.0-rc.5` installs; no output selects that chart. The management member selects its independently pinned NKTP chart separately |
+| CLI | `../../catalogs/nvke` | `nvkectl` executable index with Linux AMD64 and ARM64 children, from the shared NVKE v0.25.0-rc.5 source pin |
+| Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages. The NVKE pin set also locks the NGC NKTP 0.2.0 chart that NVKE `v0.25.0-rc.5` installs; the management member selects its independently pinned NKTP chart separately |
 | Management NKTP | `management.yaml` and `../../catalogs/nvke` | `management-nktp` chart and eight `management-nktp-*-image` indexes, each with AMD64 and ARM64 payloads |
 | Inventories and management bundles | `nvke-release.composite.yaml`, `../../catalogs/nvke` and `../../catalogs/management-clusters` | `aicr-inventory` and `management-site-capnico`; the native AICR runtime belongs to the management member |
-| Operator tools | `../../catalogs/tools` | AMD64 `operator-tools` and, in the core family only, ARM64 `operator-tools-linux-arm64` Helm and kubectl executables, at the same pinned versions |
+| Operator tools | `../../catalogs/tools` | `operator-tools` executable index with Linux AMD64 and ARM64 children, each containing Helm and kubectl at the same pinned versions. kubectl 1.37 supports API servers within one minor version (1.36 to 1.38); use a compatible client for a 1.35 cluster. |
 | Node images | `../../catalogs/node-images` | Separate native AMD64 and ARM64 plain and public-bootstrap FDE QCOW2s, with explicit material producers; the Disks Ubuntu 24 family adds `../../catalogs/node-images/variants/ubuntu24.json` |
 | Deployment images | `../../catalogs/runtime-dependencies` | Fifteen image indexes, each requiring AMD64 and ARM64: PostgreSQL, eleven SPIRE images including OIDC test hooks, and three Temporal images |
 | CAPNICo | `../../catalogs/nvke` and `../../catalogs/capnico` | Existing `capnico-controller` image index and `capnico-chart`, packaged from the same v0.3.0 source commit |
@@ -181,6 +235,10 @@ selects their outputs.
 | Provisioned infrastructure provider | `../../catalogs/nvke` | Image-bound `provisioned-provider-chart` and the source-built AMD64/ARM64 `cluster-api-provider-provisioned` index. The packaging runtime stays internal to the Run |
 | Reference-profile fixture (combined Definition only) | `../../catalogs/nvke` | `nico-reference-profiles-fixture`, one AMD64/ARM64 content image containing the two NICO test config profiles and their runbooks, not production fleet configuration |
 | Bootstrap runtime images | `../../catalogs/nvke` | CAPI core and kubeadm bootstrap/control-plane retain separate native outputs. Five cert-manager image indexes cover controller, cainjector, webhook, startup API check and ACME solver; the cert-manager chart is pinned to v1.21.1 |
+
+The core executable indexes replace the former architecture-suffixed outputs without changing native
+producer selections or Build Digests. Pulling either output writes both `linux-amd64/` and `linux-arm64/`
+directories. The legacy combined Definition retains its native outputs as comparison fixtures.
 
 ### Runtime image output migration
 
@@ -211,8 +269,9 @@ SPIRE's OIDC test hooks add `spire-test-busybox-image`, `spire-test-step-image` 
 `spire-test-toolkit-image`, bringing that selected set to 20 images. Management NKTP 0.4.0 is now
 carried separately by `management.yaml`; those eight image indexes are outside this earlier rendering scope.
 
-The site-configuration bundle awaits a configuration chart from NVKE. Seed PostgreSQL remains a separate
-NVKE chart choice. No replacement chart source or configuration profile is authored here.
+The maintained Definitions do not yet select NVKE's seed PostgreSQL chart 0.1.2 or its image.
+The site keeps the Bitnami chart and image. The site-configuration bundle awaits a configuration chart
+from NVKE. No replacement chart source or configuration profile is authored here.
 
 ### Additional release members and their source contracts
 
