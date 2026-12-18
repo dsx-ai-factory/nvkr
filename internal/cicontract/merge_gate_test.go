@@ -134,7 +134,7 @@ func TestNightlyPreflightOutsideMergeGate(t *testing.T) {
 				args = append(args, "-n")
 			}
 			cmd := exec.CommandContext(ctx, "make", append(args, "nightly-preflight")...)
-			cmd.Env = append(cmd.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=")
+			cmd.Env = append(cmd.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=", "GNUMAKEFLAGS=", "MAKEFILES=")
 			// Drop a developer override so the dry run prints the Makefile default binary path.
 			cmd.Env = slices.DeleteFunc(cmd.Env, func(v string) bool { return strings.HasPrefix(v, "DEMO_TEST_BIN=") })
 			raw, err := cmd.CombinedOutput()
