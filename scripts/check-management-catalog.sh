@@ -19,7 +19,6 @@ expected_version=$(yq -r '.pins."management-aicr".tag' "$root/pins.lock.yaml")
 [[ $("$aicr" --version) == "aicr version ${expected_version#v} "* ]] || fail 'AICR release differs from the catalog pin'
 expected_helm=$(yq -r '.pins.helm.tag' "$catalog_root/tools/pins.lock.yaml")
 [[ $(helm version --template '{{.Version}}') == "$expected_helm" ]] || fail 'Helm release differs from the catalog pin'
-bash "$script_dir/generate-management-image-values.sh" --check "$catalog_root"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-management-check.XXXXXXXX")
 printf 'management check diagnostics: %s\n' "$scratch"
 export KUBECONFIG=/dev/null
@@ -109,12 +108,12 @@ check_component_set() {
   cmp "$work/expected-components" "$1" || fail "$2 component set differs: $name"
 }
 check_component_images() {
-  local component=$1 output=$2 inventory options
-  inventory="$work/data/artifacts/inventory.yaml"
-  [[ $component != nktp ]] || inventory="$work/data/components/nktp/pinned-images.yaml"
+  local component=$1 output=$2 options
+  # Every component uses the same publication set. Only Temporal's three
+  # chart-bound tags are exempt until https://github.com/dsx-ai-factory/nvkr/issues/644.
   options=()
   [[ $component != temporal ]] || options=(--allow-temporal-0.74.0-tags)
-  bash "$script_dir/check-management-rendered-images.sh" ${options[@]+"${options[@]}"} "$inventory" "$output"
+  bash "$script_dir/check-management-rendered-images.sh" ${options[@]+"${options[@]}"} "$work/data/artifacts/inventory.yaml" "$output"
 }
 check_crd_directory() {
   # Source comments can cover several YAML documents. Require every CRD to be
@@ -144,7 +143,8 @@ normalize_render() {
   done < "$work/payloads.tsv"
 }
 check_render_contract() {
-  jq -S -f "$script_dir/management-render-contracts.jq" "$1" > "$work/actual-contract.json" || fail 'cannot project rendered contract'
+  jq -S --slurpfile inventory "$work/inventory.json" -f "$script_dir/management-render-contracts.jq" \
+    "$1" > "$work/actual-contract.json" || fail 'cannot project rendered contract'
   cmp "$work/expected-contract.json" "$work/actual-contract.json" || fail 'rendered fixture contract differs'
 }
 for config in "${configs[@]}"; do
@@ -156,6 +156,16 @@ for config in "${configs[@]}"; do
   # Source-built chart archives can have fresh packaging timestamps. Keep the
   # fixture's synthetic OCI subjects, but bind each render to its actual archive.
   yq -o=json -I=0 '.' "$work/data/artifacts/inventory.yaml" > "$work/inventory.json"
+  # Derive the allowed fixture repositories from the published output names,
+  # not the inventory aliases. Neither native route may admit an upstream copy.
+  yq -o=json -I=0 '.components' "$root/registry.yaml" |
+    jq -e --slurpfile inventory "$work/inventory.json" '
+      .["management-inventory-amd64"].materials as $outputs |
+      ($outputs == .["management-inventory-arm64"].materials) and
+      (($outputs | keys) == ($inventory[0].artifacts | map(.name) | sort)) and
+      all($inventory[0].artifacts[] | select(.type == "image");
+        .reference == ("oci://registry.invalid/images/" + $outputs[.name]))' >/dev/null ||
+    fail 'fixture images must match the Release publication set'
   yq -o=json -I=0 '.' "$work/data/artifacts/bindings.yaml" | jq -r '.charts | to_entries[] | [.key, .value.component] | @tsv' > "$work/chart-map.tsv"
   while IFS=$'\t' read -r artifact component; do
     chart="$charts/$component.tgz"
@@ -279,12 +289,11 @@ for config in "${configs[@]}"; do
       expect_failure 'CRD source-directory coverage differs' 'partial CRD source match' check_crd_directory "$work/partial-crd-match.yaml" "$expected_crds"
     fi
   done
-  # An inventory alongside another chart must not grant NKTP's exception.
-  cp "$work/data/components/nktp/pinned-images.yaml" "$work/data/components/controller/pinned-images.yaml"
-  image=$(yq -r '[.artifacts[] | select(.type == "image")][0] | .reference + "@" + .manifestDigest' "$work/data/components/controller/pinned-images.yaml")
-  image=${image#oci://}
-  printf 'apiVersion: v1\nkind: Pod\nspec:\n  containers:\n  - name: negative\n    image: %s\n' "$image" > "$work/sidecar-only-image.yaml"
-  expect_failure 'rendered image fields are not inventory-bound' 'non-NKTP sidecar inventory' check_component_images controller "$work/sidecar-only-image.yaml"
+  # Keep the exact index digest but point the bundled collector back upstream.
+  jq -e 'first(.[] | select(.kind == "OpenTelemetryCollector")) |
+    .spec.image |= sub("^[^@]+"; "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s")' \
+    "$work/nktp.json" > "$work/upstream-collector.yaml"
+  expect_failure 'rendered image fields are not inventory-bound' 'upstream NKTP repository' check_component_images nktp "$work/upstream-collector.yaml"
   sed '$d' "$work/resolved-components" > "$work/missing-component"
   expect_failure 'resolved component set differs' 'missing resolved component' check_component_set "$work/missing-component" resolved
   expect_failure 'CRD ownership conflict' 'duplicate CRD owner' bash "$script_dir/check-management-crds.sh" "${rendered[@]}" "$work/rendered/cert-manager.yaml"

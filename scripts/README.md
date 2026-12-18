@@ -29,11 +29,6 @@ catalog pins. `check-management-catalog.sh AICR CHARTS_DIRECTORY` runs the same
 fixture checks with supplied tools and charts. The [catalog guide](../inputs/catalogs/management-clusters/README.md#config-checks)
 describes standalone use and the limits of fixture evidence.
 
-`bash scripts/generate-management-image-values.sh --write` generates chart image
-values and their coverage inventory from catalog image-index pins. Use `--check`
-to reject drift. The mapping selects each chart's tag/digest fields; missing
-platform pins and artifact pins from another source release are rejected.
-
 `bash scripts/check-management-rendered-images.sh INVENTORY RENDERED_YAML...`
 compares Helm-rendered image fields with an AICR-validated inventory. It requires
 Mike Farah yq v4 and jq. Every rendered image must use an exact inventory image-index
@@ -43,7 +38,7 @@ The explicit `--allow-temporal-0.74.0-tags` option permits three exact Temporal
 tags only for the pinned chart archive and resources with its Helm chart label;
 [the catalog guide](../inputs/catalogs/management-clusters/README.md#rendered-image-checks)
 lists this temporary exception and its removal issue.
-The check covers nested pod templates and operator resources. Chart-specific checks
+The check covers nested pod templates, operator resources and `--…-image=` arguments. Chart-specific checks
 must also cover images assembled inside ConfigMap strings or scripts. It does not
 authenticate the inventory, fetch charts or establish installation acceptance.
 

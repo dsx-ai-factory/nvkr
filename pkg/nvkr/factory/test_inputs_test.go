@@ -11,9 +11,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
@@ -118,6 +123,140 @@ func TestTestInputsRetainCommonFacts(t *testing.T) {
 	}
 }
 
+func TestPlanProducersMatchNativeSBOMs(t *testing.T) {
+	plan := testInputPlan(t)
+	outputs, legacy, err := PlanProducers(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	children := outputs[1].Children
+	if len(children) != 2 || children[0].Platform != "linux/amd64" || children[1].Platform != "linux/arm64" {
+		t.Fatalf("native children: %+v", children)
+	}
+	for i, child := range children {
+		build := plan.Builds[i+1]
+		docs, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: build.ResolvedComponents},
+			build.BuildDigest, map[string]string{"sample": "sha256:" + strings.Repeat("1", 64)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		props := map[string]string{}
+		for _, prop := range docs["sample"].Metadata.Component.Properties {
+			props[prop.Name] = prop.Value
+		}
+		p := child.Producers[0]
+		if p.Component != "sample" || child.BuildDigest != build.BuildDigest || p.Source == nil ||
+			p.Source.Repository != props["nvkr:repo"] || p.Source.Commit != props["nvkr:commit"] ||
+			p.Source.Tree != props["nvkr:treeHash"] || p.SourceTag == "" || p.SourceTag != props["nvkr:tag"] ||
+			p.VersionStamps["NKECTL_VERSION"] != "v1" {
+			t.Fatalf("producer %+v differs from native SBOM %+v", p, props)
+		}
+		p.VersionStamps["NKECTL_VERSION"] = "edited"
+		if legacy.Outputs[1].Producers[0].VersionStamps["NKECTL_VERSION"] != "v1" ||
+			build.ResolvedComponents[0].VersionStamp["NKECTL_VERSION"] != "v1" {
+			t.Fatal("native producer aliases the Plan or historical projection")
+		}
+	}
+}
+
+func TestPlanProducersToolAndMaterial(t *testing.T) {
+	def, env, stack := pinnedToolFactoryInputs(t, nil)
+	plan, err := Compile(t.Context(), def, env, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outputs, legacy, err := PlanProducers(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := provenance.Description{SchemaVersion: provenance.DescriptionSchemaVersion, Attempt: "fixture",
+		PlanDigest: legacy.Source.PlanDigest, Outputs: outputs}
+	if _, err := d.Marshal(); err != nil {
+		t.Fatal(err)
+	}
+	consumer, tool := outputs[0].Producers[0], outputs[0].Producers[1]
+	if consumer.Materials["recipe"] != tool.Component || tool.ToolDigest != pinnedToolFixturePin.ExecutableDigest ||
+		tool.Source != nil || tool.SourceTag != "" || tool.AcquisitionDigest != "" {
+		t.Fatalf("incorrect producer identities: %+v", outputs)
+	}
+	consumer.Materials["recipe"] = "absent"
+	_, err = d.Marshal()
+	assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+}
+
+// Graph admission allows one build or pull node per component, so the
+// projection reads that node alone and treats a second one as internal.
+func TestNativeProducerSingleNode(t *testing.T) {
+	tool := ir.Node{Component: "tool", Kind: ir.KindBuild, BuilderType: ir.BuilderPinnedTool,
+		Digest: "sha256:" + strings.Repeat("a", 64), Materials: []ir.MaterialBinding{{Binding: "a", Component: "one"}}}
+	hermetic := ir.Node{Component: "tool", Kind: ir.KindBuild, Toolchain: "runner@sha256:" + strings.Repeat("b", 64)}
+	pull := ir.Node{Component: "tool", Kind: ir.KindPull, Digest: "sha256:" + strings.Repeat("c", 64)}
+	other := ir.Node{Component: "other", Kind: ir.KindPull, Digest: "sha256:" + strings.Repeat("d", 64)}
+	for _, tc := range []struct {
+		name   string
+		node   ir.Node
+		want   provenance.Producer
+		legacy bool
+	}{
+		{"pinned tool", tool, provenance.Producer{Component: "tool", ToolDigest: tool.Digest, Materials: map[string]string{"a": "one"}}, true},
+		{"hermetic", hermetic, provenance.Producer{Component: "tool", ToolchainImage: hermetic.Toolchain}, true},
+		{"pull", pull, provenance.Producer{Component: "tool", AcquisitionDigest: pull.Digest}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			build := &BuildPlan{Components: []string{"tool"}, ResolvedComponents: []catalog.NamedComponent{{Name: "tool"}},
+				Graph: &ir.Graph{Nodes: []ir.Node{other, tc.node}}}
+			got, legacy, err := nativeProducer(build, "tool")
+			if err != nil || (legacy != nil) != tc.legacy || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("producer %+v, legacy node %v, error %v", got, legacy, err)
+			}
+		})
+	}
+	build := &BuildPlan{Components: []string{"tool"}, ResolvedComponents: []catalog.NamedComponent{{Name: "tool"}},
+		Graph: &ir.Graph{Nodes: []ir.Node{pull, tool}}}
+	_, _, err := nativeProducer(build, "tool")
+	assertFactoryErrorCode(t, err, e.CodeInternal)
+}
+
+// Today's compiler applies the same catalog stack to both children. Feed the
+// projection divergent native builds: each child keeps its own revision and
+// stamps, and the v1 row keeps only the shared VERSION stamp. Lifecycle replays
+// the same saved bytes in TestLocalProvenanceSavedIndex.
+func TestTestInputsSavedIndex(t *testing.T) {
+	native := func(arch, commit string) *BuildPlan {
+		return &BuildPlan{Name: "nvke-controller/linux/" + arch, Platform: "linux/" + arch, Components: []string{"controller"},
+			Graph: &ir.Graph{}, ResolvedComponents: []catalog.NamedComponent{{Name: "controller", Component: catalog.Component{
+				FromSource: true, Repo: "https://example.test/controller", Commit: strings.Repeat(commit, 40),
+				TreeHash: strings.Repeat(commit, 40), VersionStamp: map[string]string{"VERSION": "1", "BUILD": arch}}}}}
+	}
+	facts := provenance.Output{Children: []provenance.Child{{Platform: "linux/amd64"}, {Platform: "linux/arm64"}}}
+	p, err := (&Plan{}).projectProducer(&facts, []*BuildPlan{native("amd64", "a"), native("arm64", "b")}, "controller", definition.ToolchainImageClassifier{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct{ commit, build string }{{"a", "amd64"}, {"b", "arm64"}} {
+		got := facts.Children[i].Producers
+		if len(got) != 1 || got[0].Source == nil || got[0].Source.Commit != strings.Repeat(want.commit, 40) ||
+			got[0].VersionStamps["BUILD"] != want.build {
+			t.Fatalf("child %d lost its own facts: %+v", i, got)
+		}
+	}
+	record := testinput.Record{SchemaVersion: testinput.SchemaVersion,
+		Source: testinput.Source{Kind: testinput.SourceRun, Attempt: "saved",
+			PlanDigest: "sha256:" + strings.Repeat("c", 64), ContentSubject: "sha256:" + strings.Repeat("b", 64)},
+		Outputs: []testinput.Output{{Name: "nvke-controller", Format: "oci", MultiPlatform: true,
+			BuildDigest: "sha256:" + strings.Repeat("a", 64), Digest: "sha256:" + strings.Repeat("9", 64), Producers: []testinput.Producer{p}}}}
+	raw, err := canonical.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"testdata/shared-index.json", "../lifecycle/testdata/shared-index.json"} {
+		saved, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(raw, bytes.TrimSuffix(saved, []byte("\n"))) {
+			t.Fatalf("saved index projection differs from %s: %s, %v", path, raw, err)
+		}
+	}
+}
+
 func TestTestInputsMemberModes(t *testing.T) {
 	for _, tc := range []struct {
 		kind string
@@ -170,12 +309,15 @@ func TestTestInputsDescribeWithoutSuiteAdmission(t *testing.T) {
 	for _, mode := range []string{"acquired", "missing-version", "image", "nix", "no-cli"} {
 		t.Run(mode, func(t *testing.T) {
 			plan := cliTestPlan(t, "amd64", mode, 2)
-			record, err := TestInputs(plan)
+			outputs, record, err := PlanProducers(plan)
 			if err != nil || len(record.Outputs) != 2 {
 				t.Fatalf("projection: %+v, %v", record, err)
 			}
 			for i, out := range record.Outputs {
 				p := out.Producers[0]
+				if native := outputs[i].Producers[0]; canonical.IsDigest(native.AcquisitionDigest) != (mode == "acquired") {
+					t.Fatalf("incorrect acquisition: %+v", native)
+				}
 				if out.Name != plan.Builds[i].Name || out.Platform != plan.Builds[i].Platform ||
 					out.BuildDigest != plan.Builds[i].BuildDigest || out.Digest != "" || p.SubjectDigest != "" ||
 					p.Component != plan.Builds[i].Components[0] || (p.Source == nil) != (mode == "acquired") ||

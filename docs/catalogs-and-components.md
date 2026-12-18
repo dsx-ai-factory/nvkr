@@ -563,6 +563,8 @@ versionStamp:
 
 These are build inputs, not labels added after the build. For a pinned tag such as `v0.24.1`,
 `.ModuleTag` is `v0.24.1`; `.Version` is `0.24.1`.
+A `vm-image` producer gets no build environment, so the catalog rejects `versionStamp` on it. Packer
+variables take literal values, not stamp templates.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding
 component-specific names to NVKR's environment allowlist:

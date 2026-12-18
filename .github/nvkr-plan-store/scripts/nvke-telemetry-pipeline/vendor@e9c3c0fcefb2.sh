@@ -32,6 +32,13 @@ awk '/^- name: / { name=$3 } /^  version: / { print "nktp/charts/" name "-" $2 "
 printf '%s\n' nktp/charts/*.tgz | LC_ALL=C sort > /tmp/nktp-vendored-archives.txt
 cmp /tmp/nktp-locked-archives.txt /tmp/nktp-vendored-archives.txt
 sha256sum -c /tmp/nktp-dependency-checksums.txt
+# Expose only verified subcharts to the post-vendor image patch.
+for chart in metrics-server opentelemetry-kube-stack prometheus-node-exporter; do
+  set -- nktp/charts/"$chart"-*.tgz
+  test "$#" = 1
+  tar --no-same-owner -xzf "$1" -C nktp/charts "$chart"
+  mv "$1" "/tmp/nktp-$chart.tgz"
+done
 # Dependency resolution uses the utility host; packaging uses the target.
 if [ "$target_arch" != "$arch" ]; then
   case "$target_arch" in
