@@ -10,8 +10,10 @@ trap 'fail "management catalog check failed at line $LINENO"' ERR
 [[ $# -ge 1 && $# -le 3 ]] || fail 'usage: prepare-management-check-inputs.sh EMPTY_OUTPUT_DIRECTORY [CATALOG_ROOT] [AICR_PIN]'
 [[ $(uname -s) == Linux ]] || fail 'native management CI checks require Linux'
 case $(uname -m) in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'unsupported native architecture' ;; esac
-for tool in jq yq curl git sha256sum tar timeout patch; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
+for tool in jq yq curl git sha256sum tar timeout patch mktemp; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# shellcheck source=scripts/management-fetch.sh
+source "$script_dir/management-fetch.sh"
 catalog_root=${2:-"$script_dir/../inputs/catalogs"}
 catalog_root=$(cd -- "$catalog_root" && pwd -P)
 [[ ! -e $1 || ( -d $1 && -z $(ls -A "$1") ) ]] || fail 'output directory must be empty'
@@ -76,14 +78,7 @@ fetch_source() {
   tag=$(SOURCE="$source" yq -r '.pins[strenv(SOURCE)].tag' "$catalog_root/$catalog/pins.lock.yaml")
   prefix=$(SOURCE="$source" yq -r '.sources[strenv(SOURCE)].tagPrefix // ""' "$catalog_root/$source_registry")
   [[ $repo == https://github.com/* && $commit =~ ^[a-f0-9]{40}$ && $tree =~ ^[a-f0-9]{40}$ ]] || fail 'invalid chart source identity'
-  source_dir="$out/sources/$source"
-  git init -q "$source_dir"
-  git -C "$source_dir" remote add origin "$repo"
-  git -C "$source_dir" config remote.origin.promisor true
-  git -C "$source_dir" config remote.origin.partialclonefilter blob:none
-  timeout --kill-after=10s 180s git -C "$source_dir" fetch --filter=blob:none --depth 1 origin "$commit"
-  git -C "$source_dir" sparse-checkout set --cone "$@"
-  timeout --kill-after=10s 180s git -C "$source_dir" -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
+  source_dir=$(fetch_git_tree "$source" "$out/sources/$source" "$repo" "$commit" "$@") || exit $?
   [[ $(git -C "$source_dir" rev-parse 'HEAD^{tree}') == "$tree" ]] || fail 'source tree differs from lock'
   if [[ $source == nvke-provisioned-provider ]]; then
     [[ $tag == "$commit" && -z $prefix ]] || fail 'expected the reviewed NVKE commit pin'
@@ -152,7 +147,10 @@ fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
     timeout --kill-after=10s 120s helm repo add "management-$index" "$repository"
     index=$((index + 1))
   done < <(yq -o=json -I=0 '.' nktp/Chart.lock | jq -r '[.dependencies[].repository | select(startswith("file://") | not)] | unique[]')
-  timeout --kill-after=10s 180s helm dependency build nktp --skip-refresh
+)
+source_dir=$(fetch_nktp_dependencies "$source_dir") || exit $?
+(
+  cd "$source_dir"
   sha256sum -c "$out/nktp-input-checksums.txt"
   # Reuse the remote archive checks owned by the production vendor command.
   yq -r '.sources."management-nktp".vendorCommand[2]' "$catalog_root/nvke/registry.yaml" | grep -Eo '[0-9a-f]{64}  nktp/charts/[A-Za-z0-9._-]+\.tgz' > "$out/nktp-dependency-checksums.txt"

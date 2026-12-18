@@ -30,6 +30,12 @@ fixture checks with supplied tools and charts. The [catalog guide](../inputs/cat
 describes standalone use and the limits of fixture evidence. Both helpers default to
 `inputs/catalogs` for the catalog root and `management-aicr` for the AICR pin.
 
+`management-fetch.sh` gives each Git fetch and sparse checkout a shared 180-second
+deadline. The NKTP Helm dependency download has its own 180-second deadline.
+On timeout, a GitHub connection failure or a Helm response header timeout, the
+check retries in fresh directories after one and two seconds. It reports the
+source and attempt number. Tree, lock and digest checks run outside the retry loop.
+
 `check-management-arm64-diagnostic.sh` is the manual ARM64 workflow entry point. It requires the
 reviewed commit in `EXPECTED_SHA` and a fresh `EVIDENCE_ROOT`. It acquires AICR through
 the ARM64 entry of `management-aicr`, checks its digest and version against that pin, and retains the

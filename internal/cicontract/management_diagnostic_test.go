@@ -19,6 +19,72 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 )
 
+func TestManagementFetch(t *testing.T) {
+	const gitFetch = `fetch_git_tree nvke-helm "$PWD/source" https://github.com/example/fixture abc chart`
+	const helmFetch = `fetch_nktp_dependencies "$PWD"`
+	const connection = "fatal: unable to access 'https://github.com/example/fixture': Failed to connect to github.com port 443 after 23 ms: Couldn't connect to server"
+	const promisor = "fatal: could not fetch abc from promisor remote"
+	for _, tc := range []struct {
+		name, command, diagnostic string
+		status, wantExit          int
+		wantMessage, delays       string
+	}{
+		{"silent checkout timeout", gitFetch, "", 124, 31, "NVKR-E-TIMEOUT: timed out fetching nvke-helm (attempt 3/3)", "12"},
+		{"missing object", gitFetch, promisor, 128, 20, "NVKR-E-FETCH-FAILED", ""},
+		{"mixed errors", gitFetch, connection + "\nfatal: authentication failed", 128, 20, "NVKR-E-FETCH-FAILED", ""},
+		{"connection recovers", gitFetch, connection + "\n" + promisor, 128, 0, "NVKR-E-UNAVAILABLE", "1"},
+		{"header timeout", helmFetch, `Error: could not download https://example.invalid/chart.tgz: Get "https://example.invalid/chart.tgz": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`, 1, 0, "timed out fetching management-nktp dependencies (attempt 1/3)", "1"},
+		{"bad lock", helmFetch, "Error: the lock file is out of sync with Chart.yaml", 1, 20, "NVKR-E-FETCH-FAILED", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			putFixture(t, filepath.Join(root, "management-fetch.sh"), string(readFile(t, "../../scripts/management-fetch.sh")), 0o600)
+			putFixture(t, filepath.Join(root, "timeout"), `#!/bin/sh
+[ "$1 $2" = "--kill-after=10s 180s" ] || exit 99
+shift 2
+exec "$@"
+`, 0o700)
+			putFixture(t, filepath.Join(root, "sleep"), "#!/bin/sh\nprintf %s \"$1\" >> \"$RUNNER_TEMP/delays\"\n", 0o700)
+			putFixture(t, filepath.Join(root, "delays"), "", 0o600)
+			writeFile(t, filepath.Join(root, "nktp/Chart.lock"))
+			writeFile(t, filepath.Join(root, "nvcb/chart/Chart.yaml"))
+			const fake = `#!/bin/sh
+set -eu
+case "$*" in
+  "fetch -q --filter=blob:none --depth 1 origin abc") touch fetched; exit 0 ;;
+  "-c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD") test -f fetched ;;
+  "dependency build nktp --skip-refresh") test -f nktp/Chart.lock; test -f nvcb/chart/Chart.yaml; echo "Saving charts" ;;
+  *) exit 0 ;;
+esac
+test ! -e partial
+echo attempt >> "$RUNNER_TEMP/calls"
+if [ "$RECOVER" = true ] && [ -s "$RUNNER_TEMP/delays" ]; then touch complete; exit 0; fi
+touch partial
+printf '%s' "$DIAGNOSTIC" >&2
+exit "$STATUS"
+`
+			for _, tool := range []string{"git", "helm"} {
+				putFixture(t, filepath.Join(root, tool), fake, 0o700)
+			}
+			step := mergeGateStep{Run: `set -Eeu
+trap 'echo "management catalog check failed"; exit 16' ERR
+source ./management-fetch.sh
+dir=$(` + tc.command + `) || exit $?
+test -f "$dir/complete"
+`}
+			out, code := runMergeGateStep(t, step, root, []string{
+				"DIAGNOSTIC=" + tc.diagnostic, fmt.Sprintf("STATUS=%d", tc.status), fmt.Sprintf("RECOVER=%t", tc.wantExit == 0),
+			})
+			calls := string(readFile(t, filepath.Join(root, "calls")))
+			delays := string(readFile(t, filepath.Join(root, "delays")))
+			if code != tc.wantExit || !strings.Contains(out, tc.wantMessage) || strings.Contains(out, "management catalog check failed") ||
+				delays != tc.delays || calls != strings.Repeat("attempt\n", 1+len(tc.delays)) {
+				t.Fatalf("exit %d, attempts %q, delays %q: %s", code, calls, delays, out)
+			}
+		})
+	}
+}
+
 // Exercise the real diagnostic's helper arguments with distinguishable pins.
 // Shell shims replace host admission, downloads and YAML lookup; this is command
 // routing and fixture checksum coverage, not native execution or artifact authentication evidence.
@@ -28,7 +94,7 @@ func TestManagementDiagnosticNativePinSelection(t *testing.T) {
 			root := t.TempDir()
 			bin := filepath.Join(root, "bin")
 			scripts := filepath.Join(root, "scripts")
-			for _, name := range []string{"check-management-arm64-diagnostic.sh", "prepare-management-check-inputs.sh", "check-management-catalog.sh"} {
+			for _, name := range []string{"check-management-arm64-diagnostic.sh", "prepare-management-check-inputs.sh", "management-fetch.sh", "check-management-catalog.sh"} {
 				putFixture(t, filepath.Join(scripts, name), string(readFile(t, "../../scripts/"+name)), 0o700)
 			}
 			const executable = "#!/bin/sh\necho called > \"$VERSION_CALL\"\necho \"aicr version 1.0.0 fixture\"\n"
