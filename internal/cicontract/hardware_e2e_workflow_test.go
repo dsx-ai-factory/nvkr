@@ -676,6 +676,11 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 	if admit.Env["REF"] != "${{ github.ref }}" || admit.Env["RUN_ATTEMPT"] != "${{ github.run_attempt }}" {
 		t.Fatalf("the admission step must read the ref and attempt from the run, got %v", admit.Env)
 	}
+	// Main is the only ref a real run starts from. A branch of the pull request mirror, or any second ref
+	// compared against $REF, is a standing exception to that rule and has to be a reviewed change.
+	if strings.Contains(admit.Run, "refs/heads/pull-request") || strings.Count(admit.Run, `"$REF" =`) != 1 {
+		t.Fatal("the admission step must compare the ref against refs/heads/main alone")
+	}
 	// The harness refuses a real run from any other ref; the workflow refuses before the harness does.
 	_, commits := hardwareE2EWorkflowStepNamed(t, plan, "Resolve the subject and harness commits")
 	if !strings.Contains(commits.Run, `[[ "$harness" =~ ^[0-9a-f]{40}$ ]]`) {

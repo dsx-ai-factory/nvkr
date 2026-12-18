@@ -154,11 +154,10 @@ jobs:
           [[ "$SUBJECT_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
             die "subject-version must be an NVKE version tag such as v0.24.0-beta.12"
           if [ "$DRY_RUN" != true ]; then
-            # The Teleport join token admits refs/heads/main only, and a re-run of failed legs would
-            # mix evidence from two attempts into one summary.
-            # TEMPORARY: remove the feature-branch allowance before merge.
-            [ "$REF" = refs/heads/main ] || [ "$REF" = refs/heads/pull-request/560 ] ||
-              die "a real run starts from refs/heads/main, not $REF"
+            # NVKE's harness admits the Teleport join from refs/heads/main, pull request merge refs and
+            # beta tags only, and a manual dispatch of this workflow is a branch, so main is the one ref
+            # that can join. A re-run of failed legs would mix evidence from two attempts into one summary.
+            [ "$REF" = refs/heads/main ] || die "a real run starts from refs/heads/main, not $REF"
             [ "$RUN_ATTEMPT" = 1 ] || die "re-running jobs would mix two attempts; dispatch a new run"
           fi
           # The Release must be in NVKR's own namespace, so a plan cannot be generated from a root published elsewhere.
