@@ -1116,6 +1116,18 @@ func TestLiveRoundTripperAllowlist(t *testing.T) {
 		{"bookmarks", "GET", "/api/v1/nodes?limit=1&allowWatchBookmarks=true"},
 		{"post", "POST", "/api/v1/nodes?limit=1"},
 		{"secrets", "GET", "/api/v1/secrets"},
+		{"secrets-cluster-get", "GET", "/api/v1/secrets/release"},
+		{"secrets-namespaced-list", "GET", "/api/v1/namespaces/ns-a/secrets?limit=1"},
+		{"secrets-namespaced-get", "GET", "/api/v1/namespaces/ns-a/secrets/release"},
+		{"configmaps-cluster-list", "GET", "/api/v1/configmaps?limit=1"},
+		{"configmaps-cluster-get", "GET", "/api/v1/configmaps/release"},
+		{"configmaps-namespaced-list", "GET", "/api/v1/namespaces/ns-a/configmaps?limit=1"},
+		{"configmaps-namespaced-get", "GET", "/api/v1/namespaces/ns-a/configmaps/release"},
+		{"applications-cluster-list", "GET", "/apis/argoproj.io/v1alpha1/applications?limit=1"},
+		{"applications-cluster-get", "GET", "/apis/argoproj.io/v1alpha1/applications/app"},
+		{"applications-namespaced-list", "GET", "/apis/argoproj.io/v1alpha1/namespaces/ns-a/applications?limit=1"},
+		{"applications-namespaced-get", "GET", "/apis/argoproj.io/v1alpha1/namespaces/ns-a/applications/app"},
+		{"argo-named-destination-secret", "GET", "/api/v1/namespaces/argocd/secrets/cluster-destination"},
 		{"all-pods", "GET", "/api/v1/pods?limit=1"},
 		{"other-namespace", "GET", "/api/v1/namespaces/other/pods?limit=1&labelSelector=app%3Dtest"},
 		{"exec", "GET", "/api/v1/namespaces/ns-a/pods/pod/exec"},
@@ -1153,10 +1165,10 @@ func TestLiveRoundTripperAllowlist(t *testing.T) {
 			if resp != nil && resp.Body != nil {
 				_ = resp.Body.Close()
 			}
-			assertLiveCode(t, err, e.CodeFetchFailed)
 			if hits != 0 || guard.requests != 0 {
-				t.Fatal("disallowed attempt counted or sent")
+				t.Errorf("disallowed attempt counted or sent: requests=%d transport calls=%d", guard.requests, hits)
 			}
+			assertLiveCode(t, err, e.CodeFetchFailed)
 		})
 	}
 }

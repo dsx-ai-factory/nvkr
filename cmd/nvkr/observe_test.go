@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -436,16 +437,49 @@ func TestObserveLiveFailuresAndRedaction(t *testing.T) {
 				if !strings.Contains(out, "cluster-uid") || !strings.Contains(out, "live-observed") {
 					t.Fatalf("lost partial facts: %s", out)
 				}
-				for _, secret := range []string{"synthetic-observe-token", "private-warning-sentinel", "pod-private-sentinel", "env-private-sentinel", "api-body-private-sentinel", "certificate-authority-data"} {
-					if strings.Contains(out, secret) || err != nil && strings.Contains(err.Error(), secret) {
-						t.Fatalf("leaked %s", secret)
-					}
-				}
+				assertObservePrivateOutput(t, out, err)
 				if tc.code != "" && !strings.Contains(out, "Gap") {
 					t.Fatal("lost collection gaps")
 				}
 			}
 		})
+	}
+}
+
+func assertObservePrivateOutput(t *testing.T, out string, err error) {
+	t.Helper()
+	for _, secret := range []string{"synthetic-observe-token", "private-warning-sentinel", "pod-private-sentinel", "env-private-sentinel", "api-body-private-sentinel", "certificate-authority-data"} {
+		if strings.Contains(out, secret) || err != nil && strings.Contains(err.Error(), secret) {
+			t.Fatalf("leaked %s", secret)
+		}
+	}
+}
+
+func TestObserveLiveDoesNotRequestPrivateResources(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	flags, hits := observeTLSAPI(t, func(_ http.ResponseWriter, r *http.Request) bool {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		return false
+	})
+	out, err := runObserveTest(t, nil, flags...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertObservePrivateOutput(t, out, err)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) == 0 || int64(len(paths)) != hits.Load() {
+		t.Fatalf("request recording incomplete: recorded=%d hits=%d", len(paths), hits.Load())
+	}
+	for _, path := range paths {
+		for _, segment := range strings.Split(path, "/") {
+			if segment == "secrets" || segment == "configmaps" || segment == "argoproj.io" {
+				t.Errorf("forbidden request path: %s", path)
+			}
+		}
 	}
 }
 
