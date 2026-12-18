@@ -213,9 +213,10 @@ platform. The binding records the Run's content subject and each output's digest
 subject. That Run is either an existing local attempt with captured compiler inputs, which
 binding replays (the default `nvkr run local` captures them; a Run built with an explicit
 `--environment` needs `--capture-inputs-root`), or a new attempt built from a repository-relative Definition and Environment, run from the repository
-root. Before building, the compiled Plan must contain every selected input as an output of the
-declared component, all on one declared platform, and must not come from a composite Definition, whose
-Runs cannot be bound yet. A failed build binds nothing. If the build completes but binding
+root. Before building, lifecycle's provenance preview must describe every selected input as a
+single-platform output of the declared component, all on one declared platform, with the stamp the
+version comes from, and the Definition must not be composite, whose Runs cannot be bound yet.
+Binding reads the completed Run's provenance description, never its Plan. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.
 
 The package then executes one bound suite at a time, holding the Run open for the whole suite:
@@ -376,8 +377,18 @@ The command calls the Go Plan loader directly; no helper subprocess or local
 NVKE clone is required.
 
 Linux AMD64 and ARM64 are supported; foreign-architecture execution needs
-emulation and may affect timing and signal tests. The selected toolchain image
-must provide Go and Make; Plan validation does not prove those tools are present.
+emulation and may affect timing and signal tests. If Docker keeps several platforms of the
+toolchain image, as its containerd image store can, admitting a platform other than the one Docker
+prefers needs Docker API 1.49 (Docker 28.1) or later. What counts is Docker's effective API version,
+so a `DOCKER_API_VERSION` below 1.49 has the same effect. When Docker reports another platform and
+cannot be asked for this one, the error names the version in use if it can read it and it is below
+1.49, whether or not the image may be pulled. Otherwise a pulled image's error keeps Docker's own
+inspect failure, and an image that may not be pulled must be prepared again. The selected toolchain
+image must provide Go and Make; Plan validation does not prove those tools are present.
+Before staging any input, the executor admits that image for the suite's platform: it
+must already be in Docker with its pinned bytes for that platform, or Docker pulls that
+platform with your own Docker configuration, and a measured local image must be present.
+Suite containers never pull at launch.
 
 ### Test input record
 
@@ -451,7 +462,7 @@ This is process cleanup, not a guarantee that all external resources disappeared
 
 | Resource or phase | Existing owner and requirements |
 |---|---|
-| Subject and source | NVKR factory selects one output from the complete Plan; sourcegit imports its exact commit/tree; the eventual adapter must reuse private staging and pipeline execution ownership |
+| Subject and source | NVKR selects one output from lifecycle's provenance description; sourcegit imports its exact commit/tree; the eventual adapter must reuse private staging and pipeline execution ownership |
 | Host and capacity | Caller/upstream CI supplies a disposable, native Linux host with root, sufficient capacity, `/dev/vtpmx`, Go, Make, GNU timeout/coreutils, Kind, kubectl, Helm, clusterctl and jq for VIP checks |
 | Runtime daemons | Host owner supplies standalone containerd, nerdctl and BuildKit; upstream `cli/hack/bootstrap-e2e-host.sh` installs them in CI; daemon installation and Docker removal are not suite teardown duties |
 | Controller image | Caller/CI builds it into the same containerd image store and names it with `NVKECTL_CONTROLLER_IMAGE`; this is a supporting dependency, not the CLI subject |

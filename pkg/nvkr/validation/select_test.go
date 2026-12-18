@@ -1,0 +1,163 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package validation
+
+import (
+	"strings"
+	"testing"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
+)
+
+// selectInput keeps the ADR-24 v1 rules for binding and for build-first.
+func TestSelectInputAppliesV1Rules(t *testing.T) {
+	input := RegistrationInput{Output: "nvkectl", Component: "nvkectl", Format: lifecycle.OutputExecutable}
+	platforms := []string{"linux/amd64", "linux/arm64"}
+	producer := func(d *provenance.Description) *provenance.Producer { return &d.Outputs[0].Producers[0] }
+	for _, tc := range []struct {
+		name    string
+		mutate  func(*provenance.Description)
+		input   func(*RegistrationInput)
+		code    e.Code
+		version string
+	}{
+		{name: "current-stamp", version: "v1.2.3"},
+		{name: "legacy-stamp", mutate: func(d *provenance.Description) {
+			producer(d).VersionStamps = map[string]string{"NKECTL_VERSION": "v1.0.0"}
+		}, version: "v1.0.0"},
+		{name: "equal-stamps", mutate: func(d *provenance.Description) {
+			producer(d).VersionStamps["NKECTL_VERSION"] = "v1.2.3"
+		}, version: "v1.2.3"},
+		{name: "conflicting-stamps", mutate: func(d *provenance.Description) {
+			producer(d).VersionStamps["NKECTL_VERSION"] = "v1.0.0"
+		}, code: e.CodeInvalidCatalog},
+		{name: "empty-stamp", mutate: func(d *provenance.Description) {
+			producer(d).VersionStamps["NVKECTL_VERSION"] = " "
+		}, code: e.CodeInvalidCatalog},
+		{name: "no-stamp", mutate: func(d *provenance.Description) {
+			producer(d).VersionStamps = map[string]string{"BUILD_VERSION": "v1.2.3"}
+		}, code: e.CodeInvalidCatalog},
+		{name: "cli-variant", mutate: func(d *provenance.Description) { producer(d).Component = "nvkectl-local-site" },
+			input: func(i *RegistrationInput) { i.Component = "nvkectl-local-site" }, version: "v1.2.3"},
+		{name: "not-a-cli", mutate: func(d *provenance.Description) { producer(d).Component = "containerd" },
+			input: func(i *RegistrationInput) { i.Component = "containerd" }, code: e.CodeEngineCapability},
+		{name: "missing-output", input: func(i *RegistrationInput) { i.Output = "other" }, code: e.CodeProvenanceMissing},
+		{name: "repeated-output", mutate: func(d *provenance.Description) { d.Outputs = append(d.Outputs, d.Outputs[0]) },
+			code: e.CodeAmbiguous},
+		{name: "wrong-format", mutate: func(d *provenance.Description) { d.Outputs[0].Format = lifecycle.OutputOCI },
+			code: e.CodeEngineCapability},
+		{name: "undeclared-platform", mutate: func(d *provenance.Description) { d.Outputs[0].Platform = "darwin/arm64" },
+			code: e.CodeEngineCapability},
+		{name: "index", mutate: func(d *provenance.Description) {
+			out := &d.Outputs[0]
+			out.Children = []provenance.Child{{Platform: out.Platform, BuildDigest: out.BuildDigest, Producers: out.Producers}}
+			out.Platform, out.Producers = "", nil
+		}, code: e.CodeEngineCapability},
+		{name: "missing-component", mutate: func(d *provenance.Description) { producer(d).Component = "kubectl" },
+			code: e.CodeProvenanceMissing},
+		{name: "repeated-component", mutate: func(d *provenance.Description) {
+			d.Outputs[0].Producers = append(d.Outputs[0].Producers, d.Outputs[0].Producers[0])
+		}, code: e.CodeAmbiguous},
+		{name: "not-standalone", mutate: func(d *provenance.Description) {
+			d.Outputs[0].Producers = append(d.Outputs[0].Producers, provenance.Producer{Component: "kubectl"})
+		}, code: e.CodeEngineCapability},
+		{name: "acquired", mutate: func(d *provenance.Description) {
+			producer(d).Source, producer(d).AcquisitionDigest = nil, fixtureSubject
+		}, code: e.CodeEngineCapability},
+		// A historical record keeps no acquisition fact, so an acquired producer
+		// read back from a Run is refused as one.
+		{name: "revision-missing", mutate: func(d *provenance.Description) { producer(d).Source = nil },
+			code: e.CodeEngineCapability},
+		{name: "run-built-toolchain", mutate: func(d *provenance.Description) {
+			producer(d).ToolchainImage, producer(d).ToolchainBuild = "", fixtureBuildDigest
+		}, code: e.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := fixtureRun().provenance
+			selected := input
+			if tc.mutate != nil {
+				tc.mutate(&d)
+			}
+			if tc.input != nil {
+				tc.input(&selected)
+			}
+			chosen, err := selectInput(d, platforms, selected)
+			if tc.code != "" {
+				catalogCode(t, err, tc.code)
+				if tc.name == "index" && !strings.Contains(err.Error(), "multi-platform index") {
+					t.Fatalf("index refusal does not name the index: %v", err)
+				}
+				return
+			}
+			if err != nil || chosen.version != tc.version || chosen.output.Name != "nvkectl" || chosen.producer.ToolchainImage != fixtureImage {
+				t.Fatalf("selected %+v, %v", chosen, err)
+			}
+		})
+	}
+}
+
+func TestExecutableMemberIsTheComponentsMember(t *testing.T) {
+	p := fixtureProvenanceOutput().Producers[0]
+	p.Members = append([]provenance.Member{{Name: "LICENSE", Digest: fixtureBuildDigest}}, p.Members...)
+	if digest, err := executableMember(p, "nvkectl"); err != nil || digest != fixtureSubject {
+		t.Fatalf("member %q, %v", digest, err)
+	}
+	p.Members = p.Members[:1]
+	_, err := executableMember(p, "nvkectl")
+	catalogCode(t, err, e.CodeProvenanceMissing)
+	if !strings.Contains(err.Error(), `"nvkectl"`) {
+		t.Fatalf("refusal does not name the member: %v", err)
+	}
+}
+
+// The shipped nvkectl registrations select their inputs from a real planned
+// preview of the tutorial Definition, as build-first does before building.
+func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
+	prepared, err := lifecycle.PrepareCapturedFiles(t.Context(), "../../..", "docs/examples/nvke-tutorial/definition-amd64.yaml",
+		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "select-preview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := prepared.RecordedPreview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	suites := preparedFixture(t).suites
+	if len(suites) != 2 {
+		t.Fatalf("shipped suites: %d", len(suites))
+	}
+	for _, suite := range suites {
+		for role, input := range suite.Inputs {
+			chosen, err := selectInput(recorded, suite.Requires.Platforms, input)
+			if err == nil {
+				_, err = executableMember(chosen.producer, chosen.output.Name)
+			}
+			if err != nil {
+				t.Fatalf("%s %s: %v", suite.ID, role, err)
+			}
+			if chosen.version == "" || chosen.producer.Source == nil || chosen.producer.ToolchainImage == "" || chosen.output.Platform != "linux/amd64" {
+				t.Fatalf("%s %s selected %+v", suite.ID, role, chosen)
+			}
+		}
+	}
+}
+
+// The fakes serve descriptions lifecycle could return: completed, and a
+// recorded preview, which is a valid preview once its unobserved member names
+// are removed.
+func TestFixtureProvenanceIsValid(t *testing.T) {
+	run := fixtureRun()
+	for name, d := range map[string]provenance.Description{"completed": run.provenance, "preview": asPreview(fixtureBuild().preview),
+		"multi-output preview": asPreview(multiRoleRun().provenance)} {
+		raw, err := d.Marshal()
+		if err != nil {
+			t.Fatalf("%s fixture: %v", name, err)
+		}
+		if _, err := provenance.DecodeDescription(raw); err != nil {
+			t.Fatalf("%s fixture does not decode: %v", name, err)
+		}
+	}
+}

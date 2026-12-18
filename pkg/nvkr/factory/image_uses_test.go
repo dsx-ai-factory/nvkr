@@ -55,11 +55,6 @@ func TestDiagnosticImageAccessRefusesUnclassifiedOrPrivate(t *testing.T) {
 			if p := record.Outputs[0].Producers[0]; p.ToolchainLocal || p.ToolchainImage == "" {
 				t.Fatalf("projection lost the toolchain or admitted local use: %+v", p)
 			}
-			inputs, err := SelectCLIArtifactTestInputs(plan, "renamed-cli", ArtifactTestComponent)
-			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-			if inputs != nil {
-				t.Fatal("refused diagnostic emitted executable inputs")
-			}
 		})
 	}
 }

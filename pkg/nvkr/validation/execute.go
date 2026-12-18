@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
@@ -119,9 +120,35 @@ type ExecuteOptions struct {
 	Stdout, Stderr io.Writer
 }
 
+// admitLocalImage admits a toolchain image for the local test environment now
+// (ADR-24 §3): a registry image already in Docker with its pinned bytes for the
+// suite's platform, or pulled for that platform with the caller's Docker
+// configuration; a measured local image only if it is present. Docker may run
+// the suite's platform under emulation.
+func admitLocalImage(ctx context.Context, image, platform string) error {
+	_, err := prepareImage(ctx, image, platform, imageRoute(image))
+	return err
+}
+
+// prepareImage is the container runtime's admission; tests replace it.
+var prepareImage = pipeline.PrepareEmulatedContainerImage
+
+// imageRoute is how a missing toolchain image may be materialized: a registry
+// reference is pinned by digest and may be pulled; a bare digest is a measured
+// local image that cannot be.
+func imageRoute(image string) pipeline.ImageAccess {
+	if canonical.IsDigest(image) {
+		return pipeline.ImageMeasuredLocal
+	}
+	return pipeline.ImageAnonymous
+}
+
 // suiteExecutor is the source and container execution this package delegates to.
 type suiteExecutor struct {
-	admitUser    func() error
+	admitUser func() error
+	// admitImage admits the suite's toolchain image for this environment now,
+	// regardless of how the producing Run was admitted (ADR-24 §3).
+	admitImage   func(ctx context.Context, image, platform string) error
 	importSource func(ctx context.Context, environment []string, directory, repository, commit, tree string, stderr io.Writer) error
 	run          func(ctx context.Context, command pipeline.IsolatedCommand, stdout, stderr io.Writer) error
 	now          func() time.Time
@@ -143,7 +170,7 @@ func (b *BoundValidation) Execute(ctx context.Context, id string, options Execut
 
 // hostExecutor runs suites through the host's container runtime.
 func hostExecutor() suiteExecutor {
-	return suiteExecutor{admitUser: pipeline.AdmitIsolatedCommandUser, importSource: sourcegit.ImportLocal,
+	return suiteExecutor{admitUser: pipeline.AdmitIsolatedCommandUser, admitImage: admitLocalImage, importSource: sourcegit.ImportLocal,
 		run: pipeline.RunIsolatedCommand, now: time.Now, outputLimit: maxSuiteOutputBytes, outputGrace: outputStallGrace}
 }
 
@@ -207,6 +234,15 @@ func (b *BoundValidation) execute(ctx context.Context, id string, options Execut
 // Cleanup runs on every path once the workspace exists.
 func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, options ExecuteOptions, x suiteExecutor, result *SuiteExecution) (returnErr error) {
 	result.Cleanup = CleanupNotRequired
+	// The image is admitted before any input is staged or source imported.
+	if err := x.admitImage(ctx, suite.Image, suite.Platform); err != nil {
+		if coded := (*e.Error)(nil); errors.As(err, &coded) {
+			err = keepCode(err, "admitting toolchain image %s", suite.Image)
+		} else {
+			err = e.Wrap(e.CodePreflightFailed, err, "admitting toolchain image %s", suite.Image)
+		}
+		return setupFailure(ctx, result, err)
+	}
 	if err := os.MkdirAll(options.WorkspaceRoot, 0o700); err != nil {
 		return setupFailure(ctx, result, e.Wrap(e.CodeBuildFailed, err, "creating validation workspace root"))
 	}
