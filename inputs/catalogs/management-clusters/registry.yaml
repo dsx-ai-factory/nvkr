@@ -70,6 +70,7 @@ components:
       cert-manager-controller-image: cert-manager-controller-image
       cert-manager-startupapicheck-image: cert-manager-startupapicheck-image
       cert-manager-webhook-image: cert-manager-webhook-image
+      cluster-api-provider-provisioned: cluster-api-provider-provisioned
       controller-chart: controller-chart
       controller-profiles: controller-profiles
       csi-node-driver-registrar-image: csi-node-driver-registrar-image
@@ -85,6 +86,9 @@ components:
       nvke-controller: nvke-controller
       postgresql: postgresql
       postgresql-image: postgresql-image
+      provisioned-provider-chart: provisioned-provider-chart
+      seed-postgresql: seed-postgresql
+      seed-postgresql-image: seed-postgresql-image
       spiffe-csi-image: spiffe-csi-image
       spire: spire
       spire-agent-image: spire-agent-image
@@ -138,6 +142,48 @@ components:
     - bundle
     - "--config"
     - '{{.File "configs/site-capnico.yaml"}}'
+    - "--data"
+    - '{{.File "recipes"}}'
+    - "--external-only"
+    - "--recipe"
+    - '{{.Material "recipe.yaml"}}'
+    - "--output"
+    - oci-layout:{{.Output}}
+  seed-provisioned-recipe:
+    builderType: pinned-tool
+    tool: management-aicr
+    toolchainTool: management-runtime
+    platforms: *1
+    files: &3
+    - recipes
+    - configs/seed-provisioned.yaml
+    materials:
+      recipes/artifacts/inventory.yaml: management-inventory
+    outputType: file
+    artifactPath: recipe.yaml
+    toolArgs:
+    - recipe
+    - "--config"
+    - '{{.File "configs/seed-provisioned.yaml"}}'
+    - "--data"
+    - '{{.File "recipes"}}'
+    - "--external-only"
+    - "--output"
+    - "{{.Output}}/recipe.yaml"
+  seed-provisioned:
+    builderType: pinned-tool
+    tool: management-aicr
+    toolchainTool: management-runtime
+    platforms: *1
+    files: *3
+    materials:
+      recipes/artifacts/inventory.yaml: management-inventory
+      recipe.yaml: seed-provisioned-recipe
+    outputType: oci-layout
+    toolArgs:
+    - bundle
+    - "--config"
+    - '{{.File "configs/seed-provisioned.yaml"}}'
     - "--data"
     - '{{.File "recipes"}}'
     - "--external-only"

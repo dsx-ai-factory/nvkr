@@ -5,7 +5,7 @@ apiVersion: nvkr.dev/definition/v5
 kind: Definition
 metadata:
   name: nvke-management
-  description: Management NKTP payloads and the native in-Run AICR toolchain.
+  description: Seed PostgreSQL, management NKTP payloads and the native in-Run AICR toolchain.
 catalog:
   base: ../../catalogs/nvke
 cosignTool: cosign-module-tags
@@ -55,3 +55,13 @@ outputs:
   platforms: [linux/amd64, linux/arm64]
   format: oci
   components: [management-nktp-target-allocator-image]
+- name: seed-postgresql
+  platform: linux/amd64
+  format: helm-oci
+  components: [seed-postgresql-chart]
+- name: seed-postgresql-image
+  platforms: [linux/amd64, linux/arm64]
+  format: oci
+  catalog:
+    base: ../../catalogs/runtime-dependencies
+  components: [seed-postgresql-image]
