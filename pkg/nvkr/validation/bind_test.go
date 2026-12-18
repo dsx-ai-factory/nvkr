@@ -190,6 +190,10 @@ func TestBindRefusesIncompatibleRuns(t *testing.T) {
 		{"version-too-long", func(r *fakeRun) {
 			r.provenance.Outputs[0].Producers[0].VersionStamps["NVKECTL_VERSION"] = strings.Repeat("v", maxLaunchStringBytes)
 		}, e.CodeEngineCapability},
+		{"provenance-other-plan", func(r *fakeRun) { r.provenance.PlanDigest = fixtureBuildDigest }, e.CodeVerifyFailed},
+		{"provenance-other-content", func(r *fakeRun) { r.provenance.ContentSubject = fixtureBuildDigest }, e.CodeVerifyFailed},
+		// The historical record keeps no acquisition fact: an acquired CLI reads back without a source.
+		{"provenance-acquired", func(r *fakeRun) { r.provenance.Outputs[0].Producers[0].Source = nil }, e.CodeEngineCapability},
 		{"provenance-platform-differs", func(r *fakeRun) { r.provenance.Outputs[0].Platform = "linux/amd64" }, e.CodeVerifyFailed},
 		// Members come from observation; the staged one must be attributed and match the build subject.
 		{"member-missing", func(r *fakeRun) { r.provenance.Outputs[0].Producers[0].Members = nil }, e.CodeProvenanceMissing},

@@ -120,17 +120,24 @@ type ExecuteOptions struct {
 	Stdout, Stderr io.Writer
 }
 
-// admitLocalImage admits a toolchain image for the local test environment,
-// which has Docker and no credentials: a registry image already present with
-// the pinned bytes, or pulled anonymously; a measured local image only if it
-// is present. A private image that is not already present is refused.
+// admitLocalImage admits a toolchain image for the local test environment now
+// (ADR-24 §3): a registry image already in Docker with its pinned bytes for the
+// suite's platform, or pulled for that platform with the caller's Docker
+// configuration; a measured local image only if it is present. Docker may run
+// the suite's platform under emulation.
 func admitLocalImage(ctx context.Context, image, platform string) error {
-	access := pipeline.ImageAnonymous
-	if canonical.IsDigest(image) {
-		access = pipeline.ImageMeasuredLocal
-	}
-	_, err := pipeline.PrepareContainerImage(ctx, "docker", image, platform, access)
+	_, err := pipeline.PrepareEmulatedContainerImage(ctx, image, platform, imageRoute(image))
 	return err
+}
+
+// imageRoute is how a missing toolchain image may be materialized: a registry
+// reference is pinned by digest and may be pulled; a bare digest is a measured
+// local image that cannot be.
+func imageRoute(image string) pipeline.ImageAccess {
+	if canonical.IsDigest(image) {
+		return pipeline.ImageMeasuredLocal
+	}
+	return pipeline.ImageAnonymous
 }
 
 // suiteExecutor is the source and container execution this package delegates to.

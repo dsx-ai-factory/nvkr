@@ -379,9 +379,10 @@ NVKE clone is required.
 Linux AMD64 and ARM64 are supported; foreign-architecture execution needs
 emulation and may affect timing and signal tests. The selected toolchain image
 must provide Go and Make; Plan validation does not prove those tools are present.
-Before staging any input, the executor admits that image without credentials: it must
-already be in Docker with its pinned bytes or be pullable anonymously, and a measured
-local image must be present. Suite containers never pull at launch.
+Before staging any input, the executor admits that image for the suite's platform: it
+must already be in Docker with its pinned bytes for that platform, or Docker pulls that
+platform with your own Docker configuration, and a measured local image must be present.
+Suite containers never pull at launch.
 
 ### Test input record
 
@@ -455,7 +456,7 @@ This is process cleanup, not a guarantee that all external resources disappeared
 
 | Resource or phase | Existing owner and requirements |
 |---|---|
-| Subject and source | NVKR factory selects one output from the complete Plan; sourcegit imports its exact commit/tree; the eventual adapter must reuse private staging and pipeline execution ownership |
+| Subject and source | NVKR selects one output from lifecycle's provenance description; sourcegit imports its exact commit/tree; the eventual adapter must reuse private staging and pipeline execution ownership |
 | Host and capacity | Caller/upstream CI supplies a disposable, native Linux host with root, sufficient capacity, `/dev/vtpmx`, Go, Make, GNU timeout/coreutils, Kind, kubectl, Helm, clusterctl and jq for VIP checks |
 | Runtime daemons | Host owner supplies standalone containerd, nerdctl and BuildKit; upstream `cli/hack/bootstrap-e2e-host.sh` installs them in CI; daemon installation and Docker removal are not suite teardown duties |
 | Controller image | Caller/CI builds it into the same containerd image store and names it with `NVKECTL_CONTROLLER_IMAGE`; this is a supporting dependency, not the CLI subject |

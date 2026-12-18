@@ -70,10 +70,10 @@ func selectInput(d provenance.Description, platforms []string, input Registratio
 	switch {
 	case !slices.Contains(cliComponents, p.Component):
 		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q is built from %q, not an NVKE CLI component", input.Output, p.Component)
-	case p.Source == nil && p.AcquisitionDigest != "":
-		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q requires a source build", input.Output)
 	case p.Source == nil:
-		return selectedInput{}, e.New(e.CodeProvenanceMissing, "output %q has no source revision for %q", input.Output, p.Component)
+		// An acquired producer has no source revision, and a historical record
+		// does not say whether it was acquired, so neither can bind.
+		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q requires a source build of %q", input.Output, p.Component)
 	case p.ToolchainImage == "":
 		return selectedInput{}, e.New(e.CodeEngineCapability, "output %q requires a pinned toolchain image", input.Output)
 	}
@@ -107,10 +107,9 @@ func cliVersion(p provenance.Producer) (string, error) {
 // executableMember returns the digest of the member a v1 role stages: the one
 // its producer attributes under the component's name.
 func executableMember(p provenance.Producer, output string) (string, error) {
-	for _, member := range p.Members {
-		if member.Name == p.Component {
-			return member.Digest, nil
-		}
+	member, err := p.Member(p.Component)
+	if err != nil {
+		return "", keepCode(err, "output %q", output)
 	}
-	return "", e.New(e.CodeProvenanceMissing, "output %q has no attributed member %q", output, p.Component)
+	return member.Digest, nil
 }

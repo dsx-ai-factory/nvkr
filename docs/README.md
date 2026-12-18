@@ -174,7 +174,8 @@ implemented.
 
 [ADR-36: Run and Release provenance description](adr/0036-run-and-release-provenance-description.md)
 proposes one way to look up the producer of a named output without reading the build Plan. Today local
-Runs write and check a test input record, validator binding still uses the Plan and Release planning reads SBOMs.
+Runs write and check a test input record, validator binding reads it through lifecycle's provenance
+description and Release planning reads SBOMs.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

@@ -67,8 +67,10 @@ func TestSelectInputAppliesV1Rules(t *testing.T) {
 		{name: "acquired", mutate: func(d *provenance.Description) {
 			producer(d).Source, producer(d).AcquisitionDigest = nil, fixtureSubject
 		}, code: e.CodeEngineCapability},
+		// A historical record keeps no acquisition fact, so an acquired producer
+		// read back from a Run is refused as one.
 		{name: "revision-missing", mutate: func(d *provenance.Description) { producer(d).Source = nil },
-			code: e.CodeProvenanceMissing},
+			code: e.CodeEngineCapability},
 		{name: "run-built-toolchain", mutate: func(d *provenance.Description) {
 			producer(d).ToolchainImage, producer(d).ToolchainBuild = "", fixtureBuildDigest
 		}, code: e.CodeEngineCapability},
@@ -123,13 +125,24 @@ func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	record, err := prepared.TestInputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := recordedPreview(preview, record)
+	if err != nil {
+		t.Fatal(err)
+	}
 	suites := preparedFixture(t).suites
 	if len(suites) != 2 {
 		t.Fatalf("shipped suites: %d", len(suites))
 	}
 	for _, suite := range suites {
 		for role, input := range suite.Inputs {
-			chosen, err := selectInput(preview, suite.Requires.Platforms, input)
+			chosen, err := selectInput(recorded, suite.Requires.Platforms, input)
+			if err == nil {
+				_, err = executableMember(chosen.producer, chosen.output.Name)
+			}
 			if err != nil {
 				t.Fatalf("%s %s: %v", suite.ID, role, err)
 			}
@@ -143,7 +156,8 @@ func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
 // The fakes serve descriptions lifecycle could return: completed and preview.
 func TestFixtureProvenanceIsValid(t *testing.T) {
 	run := fixtureRun()
-	for name, d := range map[string]provenance.Description{"completed": run.provenance, "preview": fixtureBuild().preview} {
+	for name, d := range map[string]provenance.Description{"completed": run.provenance, "preview": fixtureBuild().preview,
+		"multi-output preview": asPreview(multiRoleRun().provenance)} {
 		raw, err := d.Marshal()
 		if err != nil {
 			t.Fatalf("%s fixture: %v", name, err)

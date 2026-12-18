@@ -86,6 +86,8 @@ type fakeExecutor struct {
 	// images records each admitted image; imageErr refuses admission.
 	images   []string
 	imageErr error
+	// onAdmit, if set, runs during admission with its context.
+	onAdmit func(context.Context) error
 	// outputLimit overrides the kept test output limit when set.
 	outputLimit int64
 	// outputGrace overrides how long output may stall after the deadline when set.
@@ -98,8 +100,11 @@ type fakeExecutor struct {
 
 func (f *fakeExecutor) admitUser() error { return f.userErr }
 
-func (f *fakeExecutor) admitImage(_ context.Context, image, platform string) error {
+func (f *fakeExecutor) admitImage(ctx context.Context, image, platform string) error {
 	f.images = append(f.images, image+" "+platform)
+	if f.onAdmit != nil {
+		return f.onAdmit(ctx)
+	}
 	return f.imageErr
 }
 
@@ -279,8 +284,9 @@ func TestExecuteRefusedImageStagesNothing(t *testing.T) {
 	fake := &fakeExecutor{t: t, imageErr: e.New(e.CodeFetchFailed, "pull access denied")}
 	result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root}, fake.executor())
 	catalogCode(t, err, e.CodeFetchFailed)
-	if result.Status != StatusExecutionError || !strings.Contains(result.Reason, "admitting toolchain image") {
-		t.Fatalf("refusal not recorded as setup failure: %+v", result)
+	if result.Status != StatusExecutionError || !strings.Contains(result.Reason, "admitting toolchain image") ||
+		result.Cleanup != CleanupNotRequired {
+		t.Fatalf("refusal not recorded as setup failure before any workspace: %+v", result)
 	}
 	if len(run.members) != 0 || len(fake.imports) != 0 || len(fake.commands) != 0 {
 		t.Fatalf("refused image staged %v, imported %v, ran %d", run.members, fake.imports, len(fake.commands))
@@ -292,6 +298,60 @@ func TestExecuteRefusedImageStagesNothing(t *testing.T) {
 	fake = &fakeExecutor{t: t, imageErr: errors.New("daemon unavailable")}
 	_, err = bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root}, fake.executor())
 	catalogCode(t, err, e.CodePreflightFailed)
+}
+
+// A suite canceled while its image is admitted is recorded as canceled, with
+// nothing staged, imported or run.
+func TestExecuteCanceledDuringAdmission(t *testing.T) {
+	bound, run := boundFixture(t, preparedFixture(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fake := &fakeExecutor{t: t, onAdmit: func(ctx context.Context) error {
+		cancel()
+		<-ctx.Done()
+		return e.Wrap(e.CodeTimeout, ctx.Err(), "image admission canceled")
+	}}
+	result, err := bound.execute(ctx, "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor())
+	catalogCode(t, err, e.CodeTimeout)
+	if result.Termination != TerminationCanceled || result.Cleanup != CleanupNotRequired {
+		t.Fatalf("cancellation during admission not recorded: %+v", result)
+	}
+	if len(run.members) != 0 || len(fake.imports) != 0 || len(fake.commands) != 0 {
+		t.Fatalf("canceled admission staged %v, imported %v, ran %d", run.members, fake.imports, len(fake.commands))
+	}
+}
+
+// Admission receives the suite's own platform.
+func TestExecuteAdmitsTheSuitePlatform(t *testing.T) {
+	run, opened := fixtureRun(), []string{}
+	run.payload = fixturePayload
+	run.description.Outputs[0].Arch = "amd64"
+	run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+	run.provenance.Outputs[0].Platform = "linux/amd64"
+	run.provenance.Outputs[0].Producers[0].Members[0].Digest = payloadDigest(fixturePayload)
+	bound, err := preparedFixture(t).bind(t.Context(), ".nvkr/runs/build-001", opener(run, &opened))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bound.Close() })
+	fake := &fakeExecutor{t: t}
+	if _, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.images) != 1 || fake.images[0] != fixtureImage+" linux/amd64" {
+		t.Fatalf("admission did not receive the suite platform: %v", fake.images)
+	}
+}
+
+func TestImageRoute(t *testing.T) {
+	for image, want := range map[string]pipeline.ImageAccess{
+		"golang@sha256:" + strings.Repeat("a", 64): pipeline.ImageAnonymous,
+		"sha256:" + strings.Repeat("b", 64):        pipeline.ImageMeasuredLocal,
+	} {
+		if got := imageRoute(image); got != want {
+			t.Errorf("imageRoute(%q) = %q, want %q", image, got, want)
+		}
+	}
 }
 
 func TestExecuteResolvesRelativeWorkspaceRoot(t *testing.T) {

@@ -222,3 +222,62 @@ func TestFetchImageAdmissionRequiresVendorCommand(t *testing.T) {
 		})
 	}
 }
+
+// An emulated admission accepts a daemon of another platform, and inspects only
+// the requested platform's variant, so a variant present only for another
+// platform is a miss that only the anonymous route pulls.
+func TestEmulatedImageAdmission(t *testing.T) {
+	t.Run("daemon of another platform", func(t *testing.T) {
+		path, subject, dir := imageAdmissionRuntimeFixture(t)
+		if err := os.WriteFile(filepath.Join(dir, "daemon"), []byte(`{"ID":"daemon-a","OSType":"linux","Architecture":"arm64"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := PrepareContainerImage(t.Context(), path, subject, "linux/amd64", ImageScopedReader); code(err) != e.CodeEngineCapability {
+			t.Fatalf("native admission on another platform: %v", err)
+		}
+		if _, err := prepareContainerImage(t.Context(), path, subject, "linux/amd64", ImageScopedReader, true); err != nil {
+			t.Fatal(err)
+		}
+		calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+		if err != nil || !strings.Contains(string(calls), "image inspect --platform linux/amd64 ") {
+			t.Fatalf("inspect did not name the platform: %q %v", calls, err)
+		}
+	})
+	subject := "ghcr.io/example/image@sha256:" + strings.Repeat("a", 64)
+	valid := fmt.Sprintf(`{"Id":%q,"RepoDigests":[%q],"Os":"linux","Architecture":"amd64"}`, "sha256:"+strings.Repeat("b", 64), subject)
+	for _, tc := range []struct {
+		name   string
+		access ImageAccess
+		want   e.Code
+		pulls  int
+	}{
+		{"anonymous pulls the requested platform", ImageAnonymous, "", 1},
+		{"scoped reader refuses", ImageScopedReader, e.CodeEngineCapability, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inspected := 0
+			var pulls []string
+			_, err := admitImage(t.Context(), subject, "linux/amd64", tc.access, "observed-runtime", func(_ context.Context, args ...string) ([]byte, error) {
+				line := strings.Join(args, " ")
+				if args[0] == "pull" {
+					pulls = append(pulls, line)
+					return nil, nil
+				}
+				if !strings.HasPrefix(line, "image inspect --platform linux/amd64 ") {
+					t.Fatalf("inspect did not name the platform: %q", line)
+				}
+				inspected++
+				if inspected == 1 {
+					return nil, errors.New("image is present only for linux/arm64")
+				}
+				return []byte(valid), nil
+			}, true)
+			if code(err) != tc.want || len(pulls) != tc.pulls {
+				t.Fatalf("err=%v pulls=%q", err, pulls)
+			}
+			if tc.pulls == 1 && pulls[0] != "pull --platform linux/amd64 "+subject {
+				t.Fatalf("pull=%q", pulls[0])
+			}
+		})
+	}
+}

@@ -2,7 +2,9 @@
 
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02). Run-scoped suite parameters (§1 to §3, §7 to §9 and
   acceptance stage 2) are implemented as described here but remain proposed and outside that acceptance until the
-  decider accepts them. The ADR-36 changes in §1, §3, §4 and §9 are proposed and not implemented.
+  decider accepts them. Of the ADR-36 changes in §1, §3, §4 and §9, `v1` binding of local Runs through
+  lifecycle's provenance description is implemented; the next registration version's selectors and Release
+  inputs are proposed and not implemented.
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
   `container-command/v1` executor, `validators run` over registrations, the `go-test-json/v1` result
   interpreter, which both shipped `nvke/nvkectl` registrations declare, the `junit-xml/v1` result
@@ -83,8 +85,8 @@ member: none is `provenance-missing` and more than one is `NVKR-E-AMBIGUOUS`. A 
 producer does not attribute is `provenance-missing`. ADR-36 §2 keys members by name and rejects
 duplicates within a producer, so an exact name matches at most one member.
 
-`v1` registrations declare neither selector. The replacement binder keeps today's factory selection and
-version rules for them; toolchain admission follows §3. The role must bind one standalone, single-platform
+`v1` registrations declare neither selector. The binder applies the CLI-component and version rules
+below to lifecycle's provenance description; toolchain admission follows §3. The role must bind one standalone, single-platform
 executable output with one producer, built from source by one of the NVKE CLI components (`nvkectl`,
 `nvkectl-module-tags`, `nvkectl-local-site` or `nvkectl-native-site`), with an attributed executable
 member. The binder stages the attributed member named by the role's component, as today.
@@ -160,9 +162,13 @@ before staging.
 
 `v1` registrations already bind this way against local Runs. Binding and build-first select from
 lifecycle's provenance description under the `v1` rules (§1), and the staged member must match the build
-subject. Before staging, the local executor admits the toolchain image without credentials: a registry
-image already present with its pinned bytes, or pulled anonymously, and a measured local image only when
-present. Suite containers never pull at launch.
+subject. A local Run still stores its producers in the historical test input record, which keeps a
+toolchain image only for a hermetic OCI build and an executable member only where the package holds one.
+Build-first therefore selects from what the completed Run will record, so a role that record cannot supply
+is refused before any build. Before staging, the local executor admits the toolchain image for the suite's
+platform: a registry image already in Docker with its pinned bytes for that platform, or else pulled for
+that platform with the caller's Docker configuration, and a measured local image only when present. Docker
+may run that platform under emulation. Suite containers never pull at launch.
 
 ```sh
 nvkr validators run --validator-catalog ./company-validators --run .nvkr/runs/<attempt> \
@@ -227,9 +233,9 @@ the limits is refused naming the suite, since several parameters can contribute.
 
 ### 4. Derive the test origin from the artifact's build source
 
-Today factory reads the producing revision from the Run's Plan. Under the ADR-36 proposal, validation
-selects the role named by `testOrigin.fromInput` and reads that producer's repository, commit and tree
-from lifecycle. The same rule applies to ADR-32 planning. `sourcegit` imports and verifies that revision.
+Validation selects the role named by `testOrigin.fromInput` and reads that producer's repository, commit
+and tree from lifecycle's provenance description; local `v1` binding does this today. Under the ADR-36
+proposal the same rule applies to ADR-32 planning. `sourcegit` imports and verifies that revision.
 Registrations and invocations cannot substitute a branch,
 `latest` or a local checkout, or override toolchain pins. Other inputs keep their own source identity; sharing a
 repository or version string does not establish a common revision.
@@ -352,14 +358,15 @@ reinterpreted as Run bindings.
 
 Current bindings use existing ADR-03 codes. Invalid configuration is `invalid-catalog` or `usage`, including
 the parameter refusals of §3; unknown selections and environments `unsupported`; unmet capabilities, platforms and
-formats, including a bound output whose format differs from the registration, `engine-capability`; missing or
-ambiguous outputs and subjects and producer disagreements `verify-failed`; an incomplete Run `gate-unmet`; source
+formats, including a bound output whose format differs from the registration, `engine-capability`; an output,
+component or member the provenance does not describe `provenance-missing`; an output or producer described more
+than once `NVKR-E-AMBIGUOUS`; a description of another Run and a mismatch with the checked bytes `verify-failed`;
+an incomplete Run `gate-unmet`; source
 acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation
 `timeout`.
 
-Under ADR-36, an ambiguous lookup selector returns `NVKR-E-AMBIGUOUS`. A mismatch between the selected
-subject and the checked bytes remains `verify-failed`. Missing required provenance, including a named
-stamp the producer did not record, returns `provenance-missing`.
+These are the ADR-36 codes. With the next registration version, an ambiguous member selector also returns
+`NVKR-E-AMBIGUOUS`, and a named stamp the producer did not record returns `provenance-missing`.
 
 ## Boundaries
 

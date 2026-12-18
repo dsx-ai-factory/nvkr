@@ -45,7 +45,21 @@ var errPreparedImageUnavailable = errors.New("prepared image is unavailable")
 // PrepareContainerImage authenticates local bytes first. Only an explicitly
 // anonymous route can materialize a missing image. A present invalid image never
 // triggers a pull, and private misses require a new scoped preparation phase.
-func PrepareContainerImage(ctx context.Context, runtimeBinary, image, platform string, access ImageAccess) (receipt *PreparedImage, returnErr error) {
+func PrepareContainerImage(ctx context.Context, runtimeBinary, image, platform string, access ImageAccess) (*PreparedImage, error) {
+	return prepareContainerImage(ctx, runtimeBinary, image, platform, access, false)
+}
+
+// PrepareEmulatedContainerImage admits an image for a diagnostic Docker
+// container that may run under emulation. Unlike PrepareContainerImage it does
+// not require the daemon's native platform, and it inspects the requested
+// platform of a multi-platform image: a variant present only for another
+// platform is a miss, which the anonymous route pulls and every other route
+// refuses. The pull uses the caller's Docker configuration.
+func PrepareEmulatedContainerImage(ctx context.Context, image, platform string, access ImageAccess) (*PreparedImage, error) {
+	return prepareContainerImage(ctx, "docker", image, platform, access, true)
+}
+
+func prepareContainerImage(ctx context.Context, runtimeBinary, image, platform string, access ImageAccess, emulated bool) (receipt *PreparedImage, returnErr error) {
 	if err := requireRunContext(ctx, "image admission"); err != nil {
 		return nil, err
 	}
@@ -75,11 +89,11 @@ func PrepareContainerImage(ctx context.Context, runtimeBinary, image, platform s
 		}
 		return nil, nil
 	}
-	identity, err := containerImageRuntimeIdentity(ctx, runtimeBinary, platform, output)
+	identity, err := runtimeIdentity(ctx, runtimeBinary, platform, !emulated, output)
 	if err != nil {
 		return nil, err
 	}
-	return admitContainerImage(ctx, image, platform, access, identity, output)
+	return admitImage(ctx, image, platform, access, identity, output, emulated)
 }
 
 // RequireFor reauthenticates without network access. Callers must additionally
@@ -126,7 +140,14 @@ func validateImageAccess(image, platform string, access ImageAccess) error {
 	return nil
 }
 
-func admitContainerImage(ctx context.Context, image, platform string, access ImageAccess, identity string, output imageOutput) (receipt *PreparedImage, returnErr error) {
+func admitContainerImage(ctx context.Context, image, platform string, access ImageAccess, identity string, output imageOutput) (*PreparedImage, error) {
+	return admitImage(ctx, image, platform, access, identity, output, false)
+}
+
+// admitImage inspects image, or with inspectPlatform only its variant for
+// platform (Docker's image inspect --platform), and pulls a miss only on the
+// anonymous route.
+func admitImage(ctx context.Context, image, platform string, access ImageAccess, identity string, output imageOutput, inspectPlatform bool) (receipt *PreparedImage, returnErr error) {
 	if err := requireRunContext(ctx, "image admission"); err != nil {
 		return nil, err
 	}
@@ -148,6 +169,9 @@ func admitContainerImage(ctx context.Context, image, platform string, access Ima
 		return nil, e.New(e.CodeEngineCapability, "image admission requires an observed runtime identity")
 	}
 	args := []string{"image", "inspect", "--format", "{{json .}}", image}
+	if inspectPlatform {
+		args = []string{"image", "inspect", "--platform", platform, "--format", "{{json .}}", image}
+	}
 	raw, err := output(ctx, args...)
 	if err != nil {
 		if access != ImageAnonymous {
@@ -209,6 +233,12 @@ func inspectAdmittedImage(image, platform, identity string, raw []byte) (*Prepar
 // This unqualified adapter binds the measured executable and observed daemon.
 // Qualified/held consumers supply their existing held runtime identity instead.
 func containerImageRuntimeIdentity(ctx context.Context, runtimeBinary, platform string, output imageOutput) (string, error) {
+	return runtimeIdentity(ctx, runtimeBinary, platform, true, output)
+}
+
+// runtimeIdentity measures the runtime and observes its daemon; with native it
+// also requires the daemon's own platform to be platform.
+func runtimeIdentity(ctx context.Context, runtimeBinary, platform string, native bool, output imageOutput) (string, error) {
 	path, err := resolveExecutionRuntime(runtimeBinary)
 	if err != nil {
 		return "", err
@@ -225,8 +255,10 @@ func containerImageRuntimeIdentity(ctx context.Context, runtimeBinary, platform 
 	if err != nil {
 		return "", e.Wrap(e.CodeEngineCapability, err, "observing image runtime")
 	}
-	if err := checkContainerDaemonPlatform(raw, platform); err != nil {
-		return "", err
+	if native {
+		if err := checkContainerDaemonPlatform(raw, platform); err != nil {
+			return "", err
+		}
 	}
 	var serverID string
 	if filepath.Base(runtimeBinary) == "podman" {
