@@ -514,11 +514,13 @@ func TestExecuteRecordsNoReportWhenTheCommandDidNotExit(t *testing.T) {
 		result      func(t *testing.T) error
 		cancel      bool
 		termination Termination
+		code        e.Code
 	}{
-		{"the runtime refused to launch it", func(t *testing.T) error { return exitStatus(t, 125) }, false, TerminationLaunchError},
-		{"its command was not found", func(t *testing.T) error { return exitStatus(t, 127) }, false, TerminationLaunchError},
-		{"its timeout fired", func(*testing.T) error { return timedOut }, false, TerminationTimeout},
-		{"it was canceled", func(*testing.T) error { return e.Wrap(e.CodeTimeout, context.Canceled, "container execution canceled") }, true, TerminationCanceled},
+		{"the runtime refused to launch it", func(t *testing.T) error { return exitStatus(t, 125) }, false, TerminationLaunchError, e.CodeBuildFailed},
+		{"its command was not found", func(t *testing.T) error { return exitStatus(t, 127) }, false, TerminationLaunchError, e.CodeBuildFailed},
+		{"its timeout fired", func(*testing.T) error { return timedOut }, false, TerminationTimeout, e.CodeTimeout},
+		{"it was canceled", func(*testing.T) error { return e.Wrap(e.CodeTimeout, context.Canceled, "container execution canceled") }, true,
+			TerminationCanceled, e.CodeTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bound, retain := junitFixtureBound(t), t.TempDir()
@@ -531,7 +533,8 @@ func TestExecuteRecordsNoReportWhenTheCommandDidNotExit(t *testing.T) {
 					cancel()
 				}
 			}}
-			result, _ := bound.execute(ctx, "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir(), ReportsOut: retain}, fake.executor())
+			result, err := bound.execute(ctx, "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir(), ReportsOut: retain}, fake.executor())
+			catalogCode(t, err, tc.code)
 			if result.Termination != tc.termination || result.Status != StatusExecutionError || result.Report != nil {
 				t.Fatalf("execution %+v", result)
 			}
