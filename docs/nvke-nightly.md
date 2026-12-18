@@ -74,16 +74,19 @@ env -u DOCKER_CONTEXT DOCKER_HOST=unix:///var/run/docker.sock docker image rm lo
 
 `make clean` does not remove either.
 
-Neither the [merge gate](../.github/workflows/merge-gate.yaml) nor `make ci-check`
-runs this standalone check. Scheduled and manually dispatched nightly runs exercise
-the same build preparation as part of `TestEndToEnd` on AMD64, using NVKE `main`
-instead of the catalog pin.
+No hosted workflow runs `make nightly-preflight`. The local `make ci-check`
+target also omits it.
+Scheduled and manually dispatched nightly runs use `TestEndToEnd` on AMD64
+with NVKE `main`. No hosted run checks this build preparation on ARM64 or
+with the NVKE catalog pins. Run `make nightly-preflight` on a native Linux
+host for that coverage.
 
 Preparation usually took about three minutes in the December 2–15 hosted AMD64
 nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
 check the Buildx log for apt retries against `snapshot.ubuntu.com`. When the
-mirror is slow, retry later. In [one preflight run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49750351470)
-a slow mirror held the utility bootstrap for about 41 minutes on AMD64 and 46 on ARM64.
+mirror is slow, retry later. In [one Merge Gate run on December 16](https://github.com/dsx-ai-factory/nvkr/actions/runs/49750351470),
+before preflight left the gate, a slow mirror held the utility bootstrap for
+about 41 minutes on AMD64 and 46 on ARM64.
 The standalone test has 80 minutes, including a minute to stop
 active work before the test binary exits. Preflight compiles both plans within
 that shared budget, even with a warm Buildx cache. The full nightly still limits
