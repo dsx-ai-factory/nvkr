@@ -263,7 +263,7 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 		{"inputs/definitions/demo/arm64-nvidia-tcg.json", "local-arm64-tcg.json", true, factory.TierStaticUnqualified},
 		{"inputs/definitions/demo/arm64-nvidia-local-kvm.json", "local-arm64-kvm.json", true, factory.TierStaticUnqualified},
 		{"inputs/definitions/demo/arm64-upstream-local-kvm.json", "local-arm64-kvm.json", true, factory.TierStaticUnqualified},
-		{"inputs/definitions/management-clusters/site-capnico-local-arm64.json", "local-management-arm64.json", false, factory.TierLocalExecution},
+		{"inputs/definitions/management-clusters/management-local-arm64.json", "local-management-arm64.json", false, factory.TierLocalExecution},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			path := tc.file
@@ -287,7 +287,7 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 			if plan.Qualification != tc.tier {
 				t.Fatalf("qualification = %s, want %s", plan.Qualification, tc.tier)
 			}
-			if tc.file == "inputs/definitions/management-clusters/site-capnico-local-arm64.json" {
+			if tc.file == "inputs/definitions/management-clusters/management-local-arm64.json" {
 				assertManagementIndexPlatforms(t, plan)
 			}
 			if tc.complete {
@@ -338,7 +338,7 @@ func assertPlanOutputNames(t *testing.T, plan *factory.Plan, doc authored.Defini
 
 func TestLaptopManagementDefinitionMembership(t *testing.T) {
 	t.Chdir("../../..")
-	doc, err := authored.LoadDefinition(t.Context(), "inputs/definitions/management-clusters/site-capnico-local-arm64.json")
+	doc, err := authored.LoadDefinition(t.Context(), "inputs/definitions/management-clusters/management-local-arm64.json")
 	if err != nil {
 		t.Fatal(err)
 	}

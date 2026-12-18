@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/definition/v5",
   "kind": "Definition",
   "metadata": {
-    "name": "management-site-capnico-local-arm64",
+    "name": "management-local-arm64",
     "description": "Seed and site bundles with native ARM64 recipe execution and complete two-platform image indexes."
   },
   "catalog": {

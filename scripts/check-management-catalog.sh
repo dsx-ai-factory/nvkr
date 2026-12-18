@@ -104,6 +104,12 @@ reject_seed_mutation 'read-only seed data' '(data_mount.readOnly) = true'
 shopt -s nullglob
 configs=("$root"/configs/*.yaml)
 [[ ${#configs[@]} == 2 ]] || fail 'expected seed-provisioned and site-capnico configs'
+check_config() {
+  yq -o=json '.' "$1" | jq -e --arg role "$role" --arg provider "$provider" '
+    .spec.recipe.externalOnly == true and .spec.bundle.deployment.deployer == "helm" and
+    .spec.recipe.criteria == {service:$role, platform:$provider}
+  ' >/dev/null || fail "unexpected role/provider or deployer: $name"
+}
 check_component_set() {
   cmp "$work/expected-components" "$1" || fail "$2 component set differs: $name"
 }
@@ -118,11 +124,18 @@ check_seed_provider() {
     (.[0].spec.template.spec.containers | map({name,image}) == [{name:"manager",image:$image}])
   ' "$1" >/dev/null || fail 'provisioned provider manager differs from inventory'
 }
+check_seed_resources() {
+  jq -e 'all(.[]; .kind != "PodMonitor" and .kind != "ServiceMonitor" and .kind != "Secret")' "$1" \
+    >/dev/null || fail 'seed requires existing Secrets and must not depend on NKTP'
+}
 check_payload() {
   # The pinned Helm deployer carries the input tree and reference files, never
   # chart archives. Compare all regular entries, including repeated paths.
-  LC_ALL=C sort "$1" > "$work/payload-files"
+  tar -tf "$1" | awk '!/\/$/' | LC_ALL=C sort > "$work/payload-files" || fail 'cannot list bundle payload'
   cmp "$work/expected-files" "$work/payload-files" || fail 'unexpected bundle payload'
+}
+check_bundled_chart() {
+  cmp "$work/chart.env" "$1" || fail "bundled chart differs from inventory: $component"
 }
 check_component_images() {
   local component=$1 output=$2 options
@@ -179,10 +192,14 @@ for config in "${configs[@]}"; do
       extras=(capnico nktp postgres) ;;
     *) fail "unsupported config: $name" ;;
   esac
-  yq -o=json '.' "$config" | jq -e --arg role "$role" --arg provider "$provider" '
-    .spec.recipe.externalOnly == true and .spec.bundle.deployment.deployer == "helm" and
-    .spec.recipe.criteria == {service:$role, platform:$provider}
-  ' >/dev/null || fail "unexpected role/provider or deployer: $name"
+  check_config "$config"
+  for mutation in '.spec.recipe.criteria.service = "wrong-role"' \
+    '.spec.recipe.criteria.platform = strenv(OTHER)' \
+    '.spec.bundle.deployment.deployer = "wrong-deployer"' \
+    '.spec.recipe.externalOnly = false'; do
+    OTHER="$other" yq "$mutation" "$config" > "$work/wrong-config.yaml"
+    expect_failure 'unexpected role/provider or deployer' "$mutation" check_config "$work/wrong-config.yaml"
+  done
   printf '%s\n' cert-manager controller spire spire-crds temporal "${extras[@]}" | LC_ALL=C sort > "$work/expected-components"
   cp -R "$root/recipes" "$work/data"
   cp "$root/testdata/inventory.yaml" "$work/data/artifacts/inventory.yaml"
@@ -235,7 +252,6 @@ for config in "${configs[@]}"; do
   ) > "$work/files"
   # Bound the diagnostic tar before listing or extracting the layer.
   (ulimit -f 65536 && gzip -dc "$layer_file" > "$work/layer.tar") || fail 'invalid or oversized bundle layer'
-  tar -tf "$work/layer.tar" | awk '!/\/$/' > "$work/archive-files"
   mkdir "$work/verified"
   tar -xf "$work/layer.tar" -C "$work/verified"
   "$aicr" verify "$work/verified"
@@ -253,9 +269,12 @@ for config in "${configs[@]}"; do
   LC_ALL=C sort "$work/bundled-components" > "$work/sorted-bundled-components"
   check_component_set "$work/sorted-bundled-components" bundled
   LC_ALL=C sort "$work/files" > "$work/expected-files"
-  check_payload "$work/archive-files"
-  { cat "$work/archive-files"; printf '%s\n' 'charts/unexpected.tgz'; } > "$work/vendored-files"
-  expect_failure 'unexpected bundle payload' 'vendored chart' check_payload "$work/vendored-files"
+  check_payload "$work/layer.tar"
+  mkdir "$work/charts"
+  cp "$seed_chart" "$work/charts/unexpected.tgz"
+  cp "$work/layer.tar" "$work/vendored.tar"
+  tar -rf "$work/vendored.tar" -C "$work" charts/unexpected.tgz
+  expect_failure 'unexpected bundle payload' 'vendored chart' check_payload "$work/vendored.tar"
   rendered=()
   for values in "$work"/verified/[0-9][0-9][0-9]-*/values.yaml; do
     folder=${values%/values.yaml}
@@ -265,7 +284,11 @@ for config in "${configs[@]}"; do
     artifact=$(awk -v component="$component" '$2 == component {print $1}' "$work/chart-map.tsv")
     jq -er --arg name "$artifact" '.artifacts[] | select(.name == $name and .type == "chart") |
       "CHART=\(.reference | @sh)\nREPO=\("" | @sh)\nVERSION=\(.version | @sh)"' "$work/inventory.json" > "$work/chart.env"
-    cmp "$work/chart.env" "$folder/upstream.env" || fail "bundled chart differs from inventory: $component"
+    check_bundled_chart "$folder/upstream.env"
+    if [[ $component == "$provider" ]]; then
+      sed "s|^CHART=.*|CHART='oci://registry.invalid/charts/$other'|" "$folder/upstream.env" > "$work/wrong-chart.env"
+      expect_failure 'bundled chart differs from inventory' 'wrong provider chart' check_bundled_chart "$work/wrong-chart.env"
+    fi
     output="$work/rendered/$component.yaml"
     # cluster-values.yaml restores exported fixture values for this render only.
     helm template "$component" "$charts/$component.tgz" --namespace "$namespace" --include-crds -f "$values" -f "$folder/cluster-values.yaml" > "$output"
@@ -302,9 +325,12 @@ for config in "${configs[@]}"; do
       (.[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image) = $image
     ' "$work/provisioned.json" > "$work/wrong-provider.json"
     expect_failure 'provisioned provider manager differs' 'site image on seed' check_seed_provider "$work/wrong-provider.json"
-    yq -o=json -I=0 '.' "${rendered[@]}" | jq -se '
-      all(.[]; .kind != "PodMonitor" and .kind != "ServiceMonitor" and .kind != "Secret")
-    ' >/dev/null || fail 'seed requires existing Secrets and must not depend on NKTP'
+    yq -o=json -I=0 '.' "${rendered[@]}" | jq -s '.' > "$work/seed-resources.json"
+    check_seed_resources "$work/seed-resources.json"
+    for kind in PodMonitor ServiceMonitor Secret; do
+      jq --arg kind "$kind" '. + [{kind:$kind}]' "$work/seed-resources.json" > "$work/wrong-resources.json"
+      expect_failure 'seed requires existing Secrets' "seed with $kind" check_seed_resources "$work/wrong-resources.json"
+    done
     jq -e '[.[] | select(.kind == "Deployment") | .spec.template.spec.containers[].env[]? |
       select(.name == "DB_CONNECTION_STRING") | .valueFrom.secretKeyRef] ==
       [{name:"nvke-controller-db",key:"database-connection-string"}]' "$work/controller.json" >/dev/null ||

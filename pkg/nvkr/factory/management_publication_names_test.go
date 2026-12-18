@@ -106,7 +106,7 @@ func TestManagementSharedProducersCompileOnARM64(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan, err := CompileAuthoredFiles(t.Context(), root,
-		"inputs/definitions/management-clusters/site-capnico-local-arm64.json",
+		"inputs/definitions/management-clusters/management-local-arm64.json",
 		"inputs/environments/local-management-arm64.json", "test")
 	if err != nil {
 		t.Fatal(err)

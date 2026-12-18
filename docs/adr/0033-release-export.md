@@ -24,9 +24,10 @@ metadata instead.
 
 NVKE's InstallManifest contract is proposed in
 [lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4). It is not in NVKE yet.
-The proposal names an `install-seed` bundle and an optional `install-site` bundle. Neither is an NVKR Release
-output today. A real maintained NVKE Release therefore cannot fill this manifest yet. NVKE must publish the
-contract and bundles, and demonstrate that nvkectl checks each pulled bundle against the manifest digest.
+The proposal requires `install-seed` and optionally uses `install-site`. The maintained NVKE Release Plans
+select `management-seed-provisioned` and `management-site-capnico` instead. These management bundles are
+distinct outputs and cannot fill the proposed manifest. NVKE must publish the contract and install bundles,
+and demonstrate that nvkectl checks each pulled bundle against the manifest digest.
 
 ## Decision
 
@@ -39,8 +40,8 @@ means, so ADR-19 §3 holds. The lifecycle stays Definition → Run → Release, 
 ### 1. A template with two directives
 
 An export spec is a YAML file that the deployer owns and keeps in its own repository. NVKR reads it through a
-pin (see section 3). This example follows NVKE's proposed schema. It assumes a Release with an
-`install-seed` output; maintained NVKE Releases do not have that output.
+pin (see section 3). This example follows NVKE's proposed schema. Its lookups require an output named
+`install-seed`; they do not resolve to `management-seed-provisioned`.
 
 ```yaml
 apiVersion: nvkr.dev/release-export/v1
