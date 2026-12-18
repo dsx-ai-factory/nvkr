@@ -99,7 +99,7 @@ Only the Service address is shared: `postgres-postgresql.postgres.svc.cluster.lo
 | Image inventory name | `seed-postgresql-image` (`library/postgres` 18.6) | `postgresql-image` (`bitnami/postgresql`) |
 | Workload | Deployment | StatefulSet |
 | Secret keys | `username`, `password` | `postgres-password` |
-| Storage | `emptyDir` by default | 40Gi PVC |
+| Storage | `emptyDir` only | 40Gi PVC |
 
 The [packaging diagnostic](../../../testdata/seed-postgresql-chart/README.md)
 uses the same in-Run Helm runtime as the provisioned provider. The catalog check
@@ -111,10 +111,11 @@ Seed operators supply `seed-postgres:auth.existingSecret` in namespace `postgres
 for Temporal and the controller (`postgres` in the fixture). Supply the matching
 password through the Secret, the two Temporal Secrets and the controller's
 connection string. The seed chart initializes `cloud-workflow`, `temporal` and
-`temporal_visibility` on fresh storage. Seed operators can opt into a PVC at
-install time through `seed-postgres:persistence.enabled`, `seed-postgres:persistence.size`
-and `seed-postgres:persistence.storageClass`. Without a PVC, deleting the Pod
-loses the databases. NVKR's scope ends at bundle generation. Bootstrap acceptance
+`temporal_visibility` on fresh storage. The seed exports no PostgreSQL storage
+values, so its data lives in an `emptyDir` and deleting the Pod loses the
+databases. The pinned chart mounts a PVC at its data directory, and PostgreSQL
+refuses a fresh volume root that holds `lost+found`. A PVC option waits for an
+NVKE chart that keeps the data directory below the mount. NVKR's scope ends at bundle generation. Bootstrap acceptance
 is pending. It requires NVKE to run `bootstrap-with-manifest` against the Release
 seed bundle on AMD64 and ARM64 and link both results on
 [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).

@@ -25,9 +25,6 @@ spec:
       - controller:spiffe.capiKubeadmBootstrapManagerSubject
       - controller:spiffe.capdManagerSubject
       - seed-postgres:auth.existingSecret
-      - seed-postgres:persistence.enabled
-      - seed-postgres:persistence.size
-      - seed-postgres:persistence.storageClass
       - spire:global.spire.trustDomain
       - spire:global.spire.jwtIssuer
       - spire:spire-server.adminIDs

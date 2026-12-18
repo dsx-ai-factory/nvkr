@@ -776,7 +776,7 @@
   },
   {
     "artifactId": "package/management-seed-provisioned",
-    "buildDigest": "sha256:2b887488c145784ca148d8bb17ce17a4eadc03997d93fc30f805bd46b65b2620",
+    "buildDigest": "sha256:c9fc79a1c4e90fe758ada21cbe1381b2717354093a711e6eeaa24f693b1e6840",
     "components": [
       "management-inventory",
       "seed-provisioned",
