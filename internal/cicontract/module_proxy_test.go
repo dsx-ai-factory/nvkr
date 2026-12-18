@@ -22,10 +22,25 @@ import (
 
 func commitModuleFixture(t *testing.T, root string) {
 	t.Helper()
+	putFixture(t, filepath.Join(root, "ci-retry-fetch.sh"), string(readFile(t, "../../scripts/ci-retry-fetch.sh")), 0o600)
 	runIn(t, root, "git", "init", "-q")
 	runIn(t, root, "git", "add", "--", "go.mod", "go.sum")
 	runIn(t, root, "git", "-c", "user.name=Module Fixture", "-c", "user.email=fixture@example.invalid",
 		"commit", "-qm", "test: pin fixture module inputs")
+}
+
+func TestDownloadModulesBeforeBuild(t *testing.T) {
+	for _, tc := range []struct{ workflow, job, build string }{
+		{"e2e-quick.yml", "quick", "make e2e-quick"},
+		{"nvke-os-validation.yaml", "fetch-nvke-source", "CGO_ENABLED=0 go build -trimpath -o nvkr-exec ./cmd/nvkr"},
+	} {
+		steps := readPrivateStorageWorkflow(t, tc.workflow).Jobs[tc.job].Steps
+		i := slices.IndexFunc(steps, func(step storageWorkflowStep) bool { return step.Run == tc.build })
+		if i < 1 || steps[i-1].Run != "bash scripts/ci-download-modules.sh" || steps[i-1].Env["GOTOOLCHAIN"] != "local" ||
+			steps[i-1].If != "" || steps[i-1].ContinueOnError != nil {
+			t.Errorf("%s: download and verify modules before %s", tc.workflow, tc.build)
+		}
+	}
 }
 
 func TestMergeGateModuleProxyEnvironment(t *testing.T) {
@@ -157,6 +172,34 @@ func TestMergeGateModuleProxyConsumers(t *testing.T) {
 	want := []string{"analyze", "boot-s3", "check", "file-sbom", "hello", "lint", "notices-regen", "tests", "vulnerabilities", "workflows-regen"}
 	if !slices.Equal(consumers, want) {
 		t.Fatalf("module proxy consumers = %v, want %v", consumers, want)
+	}
+}
+
+func TestFetchDiagnostics(t *testing.T) {
+	const git = "fatal: unable to access 'https://github.com/example/fixture': "
+	for _, tc := range []struct{ tool, diagnostic, want string }{
+		{"git", git + "Could not resolve host: github.com", "connection"},
+		{"git", git + "Recv failure: Connection reset by peer", "connection"},
+		{"git", git + "Failed to connect to objects.githubusercontent.com port 443", "connection"},
+		{"git", git + "The requested URL returned error: 502", "connection"},
+		{"git", "error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503", "connection"},
+		{"git", "error: RPC failed; HTTP 429 curl 22 The requested URL returned error: 401", ""},
+		{"git", "remote: The requested URL returned error: 502", ""},
+		{"git", git + "The requested URL returned error: 404", ""},
+		{"git", git + "SSL certificate problem: unable to get local issuer certificate", ""},
+		{"git", "fatal: remote error: upload-pack: not our ref abc", ""},
+		{"helm", "Error: failed to fetch https://example.invalid/chart : 504 Gateway Timeout", "connection"},
+		{"helm", "Error: Get \"https://example.invalid/chart\": net/http: TLS handshake timeout", "timeout"},
+		{"helm", "Error: parsing Chart.lock: unexpected EOF", ""},
+		{"helm", "Error: checksum mismatch: unexpected EOF", ""},
+	} {
+		t.Run(tc.diagnostic, func(t *testing.T) {
+			step := mergeGateStep{Run: string(readFile(t, "../../scripts/ci-retry-fetch.sh")) + "\n" + `fetch_failure "$TOOL" <<< "$DIAGNOSTIC"`}
+			out, code := runMergeGateStep(t, step, t.TempDir(), []string{"TOOL=" + tc.tool, "DIAGNOSTIC=" + tc.diagnostic})
+			if code != 0 || strings.TrimSpace(out) != tc.want {
+				t.Fatalf("exit %d, got %q, want %q", code, out, tc.want)
+			}
+		})
 	}
 }
 

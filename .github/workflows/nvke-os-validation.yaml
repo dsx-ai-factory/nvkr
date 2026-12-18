@@ -499,6 +499,11 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - name: Download Go modules
+        timeout-minutes: 2
+        env:
+          GOTOOLCHAIN: local
+        run: bash scripts/ci-download-modules.sh
       - name: Build trusted private storage helper
         env:
           GOTOOLCHAIN: local

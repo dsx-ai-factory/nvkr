@@ -20,60 +20,99 @@ import (
 )
 
 func TestManagementFetch(t *testing.T) {
-	const gitFetch = `fetch_git_tree nvke-helm "$PWD/source" https://github.com/example/fixture abc chart`
-	const helmFetch = `fetch_nktp_dependencies "$PWD"`
+	// Run the preparation script with its own ERR trap. Supply only enough
+	// catalog and tool data to reach the network calls without a Linux host.
+	const fixtures = `
+set -- "$PWD/out" "$PWD"
+sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fixture_digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+uname() { if [[ $1 == -s ]]; then echo Linux; else echo aarch64; fi; }
+curl() { :; }
+patch() { :; }
+sha256sum() { if [[ $1 == -c && $2 == - ]]; then cat >/dev/null; fi; }
+tar() { touch "$5/tool"; }
+yq() {
+  case "$*" in
+    *'.tools '*) echo "[{\"url\":\"https://example.invalid/tool\",\"format\":\"tar-gzip\",\"executablePath\":\"tool\",\"archiveDigest\":\"$fixture_digest\",\"executableDigest\":\"$fixture_digest\"}]" ;;
+    *'.artifacts['*) echo "{\"tag\":\"1\",\"digests\":{\"amd64\":\"$fixture_digest\",\"arm64\":\"$fixture_digest\"},\"chart\":{\"repository\":\"oci://example.invalid\",\"name\":\"test\"}}" ;;
+    *'.repo '*) echo https://github.com/example/fixture ;;
+    *'.commitVersion '*|*'.version '*) echo 1.0.0 ;;
+    *'.commit '*|*'.treeHash '*) echo "$sha" ;;
+    *'.tag '*) if [[ $SOURCE == nvke-provisioned-provider ]]; then echo "$sha"; else echo v1.0.0; fi ;;
+    *'.tagPrefix '*) : ;;
+    *'.dependencies '*) echo 0 ;;
+    *'.name '*postgresql*) echo postgresql ;;
+    *'.name '*provider*) echo cluster-api-provider-provisioned ;;
+    *'.name '*) echo test ;;
+    *Chart.lock*) echo '{"dependencies":[{"repository":"https://example.invalid"}]}' ;;
+    *) echo '{"components":{"nvke-controller-chart":{"patches":[{"name":"test","sha256":"'"$fixture_digest"'"}]}}}' ;;
+  esac
+}
+git() {
+  if [[ $1 == -C ]]; then
+    if [[ -f $2/complete ]]; then echo recovered; else echo "$sha"; fi
+  fi
+}
+sleep() { printf %s "$1" >> "$RUNNER_TEMP/delays"; }
+timeout() {
+  [[ $1 == --kill-after=10s && $2 == *s && ${2%s} -gt 0 && ${2%s} -le 180 ]] || return 99
+  shift 2
+  local operation
+  case "$*" in
+    "git fetch -q --filter=blob:none --depth 1 origin $sha") touch fetched; operation=fetch ;;
+    "git sparse-checkout set --cone "*) return 0 ;;
+    "git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD")
+      [[ -f fetched ]] || return 99
+      mkdir -p nktp nvcb/chart
+      operation=checkout ;;
+    "helm dependency build nktp --skip-refresh")
+      [[ -d nktp && -d nvcb/chart ]] || return 99
+      echo "Saving charts"; operation=dependencies ;;
+    "helm pull "*) touch "$out/downloads/test-1.tgz"; operation=pull ;;
+    "helm repo add "*) operation=repo ;;
+    "helm package "*) touch "$out/downloads/test-1.0.0.tgz" "$out/downloads/postgresql-1.0.0.tgz"; return 0 ;;
+    "bash "*/hack/package-chart.sh*) touch "$out/downloads/cluster-api-provider-provisioned-1.0.0.tgz"; return 0 ;;
+    *) return 99 ;;
+  esac
+  [[ $operation == "$FAIL_AT" ]] || return 0
+  [[ ! -f partial ]] || return 99
+  echo attempt >> "$RUNNER_TEMP/calls"
+  if [[ $RECOVER == true && -s $RUNNER_TEMP/delays ]]; then touch complete; return 0; fi
+  touch partial
+  printf '%s' "$DIAGNOSTIC" >&2
+  return "$STATUS"
+}
+`
+	script := string(readFile(t, "../../scripts/prepare-management-check-inputs.sh"))
 	const connection = "fatal: unable to access 'https://github.com/example/fixture': Failed to connect to github.com port 443 after 23 ms: Couldn't connect to server"
 	const promisor = "fatal: could not fetch abc from promisor remote"
+	const header = `could not download https://example.invalid/chart.tgz: Get "https://example.invalid/chart.tgz": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`
 	for _, tc := range []struct {
-		name, command, diagnostic string
-		status, wantExit          int
-		wantMessage, delays       string
+		name, stage, diagnostic string
+		status, wantExit        int
+		wantMessage, delays     string
 	}{
-		{"silent checkout timeout", gitFetch, "", 124, 31, "NVKR-E-TIMEOUT: timed out fetching nvke-helm (attempt 3/3)", "12"},
-		{"missing object", gitFetch, promisor, 128, 20, "NVKR-E-FETCH-FAILED", ""},
-		{"mixed errors", gitFetch, connection + "\nfatal: authentication failed", 128, 20, "NVKR-E-FETCH-FAILED", ""},
-		{"connection recovers", gitFetch, connection + "\n" + promisor, 128, 0, "NVKR-E-UNAVAILABLE", "1"},
-		{"header timeout", helmFetch, `Error: could not download https://example.invalid/chart.tgz: Get "https://example.invalid/chart.tgz": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`, 1, 0, "timed out fetching management-nktp dependencies (attempt 1/3)", "1"},
-		{"bad lock", helmFetch, "Error: the lock file is out of sync with Chart.yaml", 1, 20, "NVKR-E-FETCH-FAILED", ""},
+		{"silent checkout timeout", "checkout", "", 124, 31, "NVKR-E-TIMEOUT: timed out fetching capnico (attempt 3/3)", "12"},
+		{"forced kill", "checkout", "", 137, 31, "timed out fetching capnico (attempt 3/3)", "12"},
+		{"silent failure", "checkout", "", 1, 20, "NVKR-E-FETCH-FAILED", ""},
+		{"missing object", "checkout", promisor, 128, 20, "NVKR-E-FETCH-FAILED", ""},
+		{"mixed errors", "fetch", connection + "\nfatal: authentication failed", 128, 20, "NVKR-E-FETCH-FAILED", ""},
+		{"connection exhaustion", "fetch", connection, 128, 30, "NVKR-E-UNAVAILABLE: connection failed fetching capnico (attempt 3/3)", "12"},
+		// Recovery must reach the real tree comparison, which rejects the deliberately wrong tree once.
+		{"connection recovers", "checkout", connection + "\n\n" + promisor, 128, 16, "source tree differs from lock", "1"},
+		{"header timeout", "dependencies", "Save error occurred:  " + header + "\nError: " + header, 1, 31, "timed out fetching management-nktp dependencies (attempt 3/3)", "12"},
+		{"bad lock", "dependencies", "Error: the lock file is out of sync with Chart.yaml", 1, 20, "NVKR-E-FETCH-FAILED", ""},
+		{"pull timeout", "pull", "", 124, 31, "timed out fetching postgresql-chart (attempt 1/1)", ""},
+		{"repository timeout", "repo", "", 137, 31, "timed out fetching management-0 (attempt 1/1)", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			putFixture(t, filepath.Join(root, "management-fetch.sh"), string(readFile(t, "../../scripts/management-fetch.sh")), 0o600)
-			putFixture(t, filepath.Join(root, "timeout"), `#!/bin/sh
-[ "$1 $2" = "--kill-after=10s 180s" ] || exit 99
-shift 2
-exec "$@"
-`, 0o700)
-			putFixture(t, filepath.Join(root, "sleep"), "#!/bin/sh\nprintf %s \"$1\" >> \"$RUNNER_TEMP/delays\"\n", 0o700)
+			putFixture(t, filepath.Join(root, "ci-retry-fetch.sh"), string(readFile(t, "../../scripts/ci-retry-fetch.sh")), 0o600)
 			putFixture(t, filepath.Join(root, "delays"), "", 0o600)
-			writeFile(t, filepath.Join(root, "nktp/Chart.lock"))
-			writeFile(t, filepath.Join(root, "nvcb/chart/Chart.yaml"))
-			const fake = `#!/bin/sh
-set -eu
-case "$*" in
-  "fetch -q --filter=blob:none --depth 1 origin abc") touch fetched; exit 0 ;;
-  "-c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD") test -f fetched ;;
-  "dependency build nktp --skip-refresh") test -f nktp/Chart.lock; test -f nvcb/chart/Chart.yaml; echo "Saving charts" ;;
-  *) exit 0 ;;
-esac
-test ! -e partial
-echo attempt >> "$RUNNER_TEMP/calls"
-if [ "$RECOVER" = true ] && [ -s "$RUNNER_TEMP/delays" ]; then touch complete; exit 0; fi
-touch partial
-printf '%s' "$DIAGNOSTIC" >&2
-exit "$STATUS"
-`
-			for _, tool := range []string{"git", "helm"} {
-				putFixture(t, filepath.Join(root, tool), fake, 0o700)
-			}
-			step := mergeGateStep{Run: `set -Eeu
-trap 'echo "management catalog check failed"; exit 16' ERR
-source ./management-fetch.sh
-dir=$(` + tc.command + `) || exit $?
-test -f "$dir/complete"
-`}
-			out, code := runMergeGateStep(t, step, root, []string{
-				"DIAGNOSTIC=" + tc.diagnostic, fmt.Sprintf("STATUS=%d", tc.status), fmt.Sprintf("RECOVER=%t", tc.wantExit == 0),
+			putFixture(t, filepath.Join(root, "calls"), "", 0o600)
+			writeFile(t, filepath.Join(root, "nvke/test"))
+			out, code := runMergeGateStep(t, mergeGateStep{Run: fixtures + script}, root, []string{
+				"FAIL_AT=" + tc.stage, "DIAGNOSTIC=" + tc.diagnostic, fmt.Sprintf("STATUS=%d", tc.status), fmt.Sprintf("RECOVER=%t", tc.wantExit == 16),
 			})
 			calls := string(readFile(t, filepath.Join(root, "calls")))
 			delays := string(readFile(t, filepath.Join(root, "delays")))
@@ -94,7 +133,7 @@ func TestManagementDiagnosticNativePinSelection(t *testing.T) {
 			root := t.TempDir()
 			bin := filepath.Join(root, "bin")
 			scripts := filepath.Join(root, "scripts")
-			for _, name := range []string{"check-management-arm64-diagnostic.sh", "prepare-management-check-inputs.sh", "management-fetch.sh", "check-management-catalog.sh"} {
+			for _, name := range []string{"check-management-arm64-diagnostic.sh", "prepare-management-check-inputs.sh", "ci-retry-fetch.sh", "check-management-catalog.sh"} {
 				putFixture(t, filepath.Join(scripts, name), string(readFile(t, "../../scripts/"+name)), 0o700)
 			}
 			const executable = "#!/bin/sh\necho called > \"$VERSION_CALL\"\necho \"aicr version 1.0.0 fixture\"\n"

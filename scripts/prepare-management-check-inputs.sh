@@ -12,8 +12,8 @@ trap 'fail "management catalog check failed at line $LINENO"' ERR
 case $(uname -m) in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'unsupported native architecture' ;; esac
 for tool in jq yq curl git sha256sum tar timeout patch mktemp; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-# shellcheck source=scripts/management-fetch.sh
-source "$script_dir/management-fetch.sh"
+# shellcheck source=scripts/ci-retry-fetch.sh
+source "$script_dir/ci-retry-fetch.sh"
 catalog_root=${2:-"$script_dir/../inputs/catalogs"}
 catalog_root=$(cd -- "$catalog_root" && pwd -P)
 [[ ! -e $1 || ( -d $1 && -z $(ls -A "$1") ) ]] || fail 'output directory must be empty'
@@ -55,7 +55,7 @@ for pair in 'postgres postgresql-chart' 'spire spire-chart' 'spire-crds spire-cr
   repository=$(jq -r '.chart.repository // ""' <<< "$pin")
   if [[ $repository == oci://* ]]; then
     chart_name=$(jq -r '.chart.name' <<< "$pin")
-    timeout --kill-after=10s 180s helm pull "$repository/$chart_name" --version "$tag" --destination "$out/downloads"
+    retry_fetch once "$producer" timeout --kill-after=10s 180s helm pull "$repository/$chart_name" --version "$tag" --destination "$out/downloads" || exit $?
     cp "$out/downloads/$chart_name-$tag.tgz" "$out/charts/$component.tgz"
   else
     url=$(jq -r '.url // ""' <<< "$pin")
@@ -68,6 +68,28 @@ for pair in 'postgres postgresql-chart' 'spire spire-chart' 'spire-crds spire-cr
   fi
   check_hash "$(jq -r '.digests.amd64' <<< "$pin")" "$out/charts/$component.tgz"
 done
+
+# Give fetch and lazy checkout one budget. Monitor Git directly so a shell
+# exiting on TERM cannot prevent timeout from escalating to KILL.
+timed_git() {
+  local remaining=$(( $1 - SECONDS ))
+  shift
+  (( remaining > 0 )) || return 124
+  timeout --kill-after=10s "${remaining}s" git "$@"
+}
+fetch_git_tree() (
+  local dir deadline=$((SECONDS + 180))
+  dir=$(mktemp -d "$1.XXXXXXXX") || return 1
+  cd "$dir" || return 1
+  git init -q &&
+    git remote add origin "$2" &&
+    git config remote.origin.promisor true &&
+    git config remote.origin.partialclonefilter blob:none &&
+    timed_git "$deadline" fetch -q --filter=blob:none --depth 1 origin "$3" &&
+    timed_git "$deadline" sparse-checkout set --cone "${@:4}" &&
+    timed_git "$deadline" -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD &&
+    printf '%s\n' "$dir"
+)
 fetch_source() {
   local catalog=$1 source=$2 source_registry=$3
   shift 3
@@ -78,7 +100,8 @@ fetch_source() {
   tag=$(SOURCE="$source" yq -r '.pins[strenv(SOURCE)].tag' "$catalog_root/$catalog/pins.lock.yaml")
   prefix=$(SOURCE="$source" yq -r '.sources[strenv(SOURCE)].tagPrefix // ""' "$catalog_root/$source_registry")
   [[ $repo == https://github.com/* && $commit =~ ^[a-f0-9]{40}$ && $tree =~ ^[a-f0-9]{40}$ ]] || fail 'invalid chart source identity'
-  source_dir=$(fetch_git_tree "$source" "$out/sources/$source" "$repo" "$commit" "$@") || exit $?
+  # Bash 3.2 inherits ERR inside substitutions even on the left of ||.
+  source_dir=$(trap - ERR; retry_fetch git "$source" fetch_git_tree "$out/sources/$source" "$repo" "$commit" "$@") || exit $?
   [[ $(git -C "$source_dir" rev-parse 'HEAD^{tree}') == "$tree" ]] || fail 'source tree differs from lock'
   if [[ $source == nvke-provisioned-provider ]]; then
     [[ $tag == "$commit" && -z $prefix ]] || fail 'expected the reviewed NVKE commit pin'
@@ -137,18 +160,26 @@ seed_version=$(yq -er '.components."seed-postgresql-chart".sourceRecipe.commitVe
 # Preserve the upstream version and appVersion, including on commit-only pins.
 timeout --kill-after=10s 120s helm package "$seed_chart" --destination "$out/downloads"
 cp "$out/downloads/postgresql-$seed_version.tgz" "$out/charts/seed-postgres.tgz"
+fetch_nktp_dependencies() (
+  local dir
+  dir=$(mktemp -d "$1/dependencies.XXXXXXXX") || return 1
+  cd "$dir" &&
+    cp -R "$1/nktp" "$1/nvcb" . &&
+    timeout --kill-after=10s 180s helm dependency build nktp --skip-refresh >&3 &&
+    printf '%s\n' "$dir"
+)
 fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
+index=0
+while IFS= read -r repository; do
+  [[ $repository == https://* ]] || fail 'unsupported remote chart repository'
+  retry_fetch once "management-$index" timeout --kill-after=10s 120s helm repo add "management-$index" "$repository" || exit $?
+  index=$((index + 1))
+done < <(yq -o=json -I=0 '.' "$source_dir/nktp/Chart.lock" | jq -r '[.dependencies[].repository | select(startswith("file://") | not)] | unique[]')
 (
   cd "$source_dir"
   sha256sum nktp/Chart.yaml nktp/Chart.lock > "$out/nktp-input-checksums.txt"
-  index=0
-  while IFS= read -r repository; do
-    [[ $repository == https://* ]] || fail 'unsupported remote chart repository'
-    timeout --kill-after=10s 120s helm repo add "management-$index" "$repository"
-    index=$((index + 1))
-  done < <(yq -o=json -I=0 '.' nktp/Chart.lock | jq -r '[.dependencies[].repository | select(startswith("file://") | not)] | unique[]')
 )
-source_dir=$(fetch_nktp_dependencies "$source_dir") || exit $?
+source_dir=$(trap - ERR; retry_fetch helm 'management-nktp dependencies' fetch_nktp_dependencies "$source_dir" 3>&2) || exit $?
 (
   cd "$source_dir"
   sha256sum -c "$out/nktp-input-checksums.txt"
