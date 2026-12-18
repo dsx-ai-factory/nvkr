@@ -486,6 +486,11 @@ func TestMaintainedGitHubBundles(t *testing.T) {
 				assertGitHubProducedDiskJobs(t, emittedJobs, selected.privateDiskProducers)
 			}
 			workflow := decodeGitHubWorkflow(t, bundle.Files[bundle.WorkflowPath])
+			if planPath == maintainedNVKEPlanPath {
+				t.Run("management-site-capnico", func(t *testing.T) {
+					replayManagementTerminal(t, plan, bundle, workflow)
+				})
+			}
 			projection, err := githubNeedsForPlan(t.Context(), plan)
 			if err != nil {
 				t.Fatal(err)
