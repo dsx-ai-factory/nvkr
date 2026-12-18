@@ -45,7 +45,11 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 			if tc.old[0] == "source-pin" {
 				replacement = "inspect --catalog <dir> --source <source>"
 			}
-			if stderr.String() != "nvkr: "+tc.old[0]+" is deprecated; use "+replacement+"\n" {
+			wantNotice := "nvkr: " + tc.old[0] + " is deprecated; use " + replacement + "\n"
+			if slices.Contains(tc.old, "--components") {
+				wantNotice += "nvkr: --components is deprecated; use catalog inspect --catalog <dir> --source <source> --components\n"
+			}
+			if stderr.String() != wantNotice {
 				t.Fatalf("notice: %q", stderr.String())
 			}
 			stderr.Reset()
