@@ -19,8 +19,9 @@ import (
 )
 
 // ImageAccess describes materialization permission, not proof of image bytes.
-// Private credentials belong to a separate preparation phase; this owner never
-// accepts them. Empty and unknown routes fail admission.
+// This owner never accepts credentials as input; a pull runs the runtime with
+// the caller's own configuration, and private credentials belong to a separate
+// preparation phase. Empty and unknown routes fail admission.
 type ImageAccess string
 
 const (
@@ -42,8 +43,9 @@ type imageOutput func(context.Context, ...string) ([]byte, error)
 
 var errPreparedImageUnavailable = errors.New("prepared image is unavailable")
 
-// PrepareContainerImage authenticates local bytes first. Only an explicitly
-// anonymous route can materialize a missing image. A present invalid image never
+// PrepareContainerImage authenticates local bytes first. Only the anonymous
+// route, meaning one that needs no credentials NVKR supplies, can materialize a
+// missing image, with the runtime's own configuration. A present invalid image never
 // triggers a pull, and private misses require a new scoped preparation phase.
 func PrepareContainerImage(ctx context.Context, runtimeBinary, image, platform string, access ImageAccess) (*PreparedImage, error) {
 	return prepareContainerImage(ctx, runtimeBinary, image, platform, access, false)
@@ -145,8 +147,7 @@ func admitContainerImage(ctx context.Context, image, platform string, access Ima
 }
 
 // admitImage inspects image, or with inspectPlatform only its variant for
-// platform (Docker's image inspect --platform), and pulls a miss only on the
-// anonymous route.
+// platform, and pulls a miss only on the anonymous route.
 func admitImage(ctx context.Context, image, platform string, access ImageAccess, identity string, output imageOutput, inspectPlatform bool) (receipt *PreparedImage, returnErr error) {
 	if err := requireRunContext(ctx, "image admission"); err != nil {
 		return nil, err
@@ -168,11 +169,11 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 	if identity == "" {
 		return nil, e.New(e.CodeEngineCapability, "image admission requires an observed runtime identity")
 	}
-	args := []string{"image", "inspect", "--format", "{{json .}}", image}
+	inspect := func() ([]byte, error) { return output(ctx, "image", "inspect", "--format", "{{json .}}", image) }
 	if inspectPlatform {
-		args = []string{"image", "inspect", "--platform", platform, "--format", "{{json .}}", image}
+		inspect = func() ([]byte, error) { return inspectVariant(ctx, output, image, platform) }
 	}
-	raw, err := output(ctx, args...)
+	raw, err := inspect()
 	if err != nil {
 		if access != ImageAnonymous {
 			return nil, e.Wrap(e.CodeEngineCapability, errPreparedImageUnavailable, "repeat admitted preparation")
@@ -183,12 +184,35 @@ func admitImage(ctx context.Context, image, platform string, access ImageAccess,
 		if _, err := output(ctx, "pull", "--platform", platform, image); err != nil {
 			return nil, e.Wrap(e.CodeEngineCapability, err, "materializing anonymous image")
 		}
-		raw, err = output(ctx, args...)
+		raw, err = inspect()
 		if err != nil {
-			return nil, e.New(e.CodeEngineCapability, "materialized image is unavailable")
+			return nil, e.Wrap(e.CodeEngineCapability, err, "materialized image is unavailable for %s", platform)
 		}
 	}
 	return inspectAdmittedImage(image, platform, identity, raw)
+}
+
+// errImageVariantMissing is an image present in Docker only for another platform.
+var errImageVariantMissing = errors.New("image is present only for another platform")
+
+// inspectVariant inspects image for platform. A plain inspect works with every
+// Docker; only when it reports another platform is the variant requested with
+// --platform, which needs Docker API 1.49. If that fails, for example on an
+// older Docker, the variant counts as missing, and a pull of the platform
+// replaces what a plain inspect then reports.
+func inspectVariant(ctx context.Context, output imageOutput, image, platform string) ([]byte, error) {
+	raw, err := output(ctx, "image", "inspect", "--format", "{{json .}}", image)
+	if err != nil {
+		return nil, err
+	}
+	var inspection packerImageInspection
+	if json.Unmarshal(raw, &inspection) == nil && inspection.OS+"/"+inspection.Architecture == platform {
+		return raw, nil
+	}
+	if variant, err := output(ctx, "image", "inspect", "--platform", platform, "--format", "{{json .}}", image); err == nil {
+		return variant, nil
+	}
+	return nil, errImageVariantMissing
 }
 
 func inspectAdmittedImage(image, platform, identity string, raw []byte) (*PreparedImage, error) {

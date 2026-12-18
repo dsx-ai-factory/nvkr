@@ -258,8 +258,8 @@ network:
     - {host: api.forge.example.invalid, port: 443}
 ```
 
-`--test-env <name>` selects it; the default is `local`, which provides Docker with no credentials and no
-test-phase network. This is a resolution rule, not a fallback: an environment that cannot satisfy a selected
+`--test-env <name>` selects it; the default is `local`, which provides Docker, no credential bindings to suites
+and no test-phase network; a missing toolchain image is pulled with the caller's Docker configuration (§3). This is a resolution rule, not a fallback: an environment that cannot satisfy a selected
 suite fails the invocation before any build, and a named environment never falls back to another. The first
 stage ships only `local`; the environment directory and file option are fixed by the stage that adds declared
 environments.

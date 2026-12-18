@@ -17,14 +17,11 @@ import (
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testinput"
 )
 
 // fakeBuild stands in for a compiled, not yet executed local Run.
 type fakeBuild struct {
-	preview provenance.Description
-	// record, if set, changes the historical record derived from preview.
-	record     func(*testinput.Record)
+	preview    provenance.Description
 	previewErr error
 	captureErr error
 	executeErr error
@@ -32,37 +29,24 @@ type fakeBuild struct {
 	executed   int
 }
 
-func (b *fakeBuild) Preview() (provenance.Description, testinput.Record, error) {
-	record := historicalRecord(b.preview)
-	if b.record != nil {
-		b.record(&record)
-	}
-	return b.preview, record, b.previewErr
-}
-
-// historicalRecord is the test-input record a Run of the preview stores when
-// every producer is a hermetic OCI build and every executable output holds its
-// component's executable.
-func historicalRecord(d provenance.Description) testinput.Record {
-	record := testinput.Record{SchemaVersion: testinput.SchemaVersion, Source: testinput.Source{Kind: testinput.SourceRun, PlanDigest: d.PlanDigest}}
-	for _, out := range d.Outputs {
-		row := testinput.Output{Name: out.Name, Format: out.Format, Platform: out.Platform, BuildDigest: out.BuildDigest, MultiPlatform: len(out.Children) != 0}
-		producers := out.Producers
-		if row.MultiPlatform {
-			producers = out.Children[0].Producers
-		}
-		for _, p := range producers {
-			row.Producers = append(row.Producers, testinput.Producer{Component: p.Component, ExecutableMember: out.Format == "executable",
-				Source: (*testinput.Revision)(p.Source), ToolchainImage: p.ToolchainImage, VersionStamps: p.VersionStamps})
-		}
-		record.Outputs = append(record.Outputs, row)
-	}
-	return record
-}
+func (b *fakeBuild) Preview() (provenance.Description, error) { return b.preview, b.previewErr }
 
 // asPreview strips what only a completed Run observes: its content subject,
 // output digests and members.
 func asPreview(d provenance.Description) provenance.Description {
+	d = asRecordedPreview(d)
+	for i := range d.Outputs {
+		for j := range d.Outputs[i].Producers {
+			d.Outputs[i].Producers[j].Members = nil
+		}
+	}
+	return d
+}
+
+// asRecordedPreview is what lifecycle's RecordedPreview gives for a completed
+// Run's description: the same producers, with members named but no observed
+// content subject, output digests or member digests.
+func asRecordedPreview(d provenance.Description) provenance.Description {
 	d.ContentSubject = ""
 	d.Outputs = slices.Clone(d.Outputs)
 	for i := range d.Outputs {
@@ -70,7 +54,11 @@ func asPreview(d provenance.Description) provenance.Description {
 		out.Digest = ""
 		out.Producers = slices.Clone(out.Producers)
 		for j := range out.Producers {
-			out.Producers[j].Members = nil
+			p := &out.Producers[j]
+			p.Members = slices.Clone(p.Members)
+			for k := range p.Members {
+				p.Members[k].Digest = ""
+			}
 		}
 	}
 	return d
@@ -89,7 +77,7 @@ func (b *fakeBuild) Execute(context.Context) (builtRun, error) {
 func fixtureBuild() *fakeBuild {
 	run := fixtureRun()
 	description := run.description
-	return &fakeBuild{preview: asPreview(run.provenance), built: builtRun{directory: ".nvkr/runs/build-001",
+	return &fakeBuild{preview: asRecordedPreview(run.provenance), built: builtRun{directory: ".nvkr/runs/build-001",
 		identity: RunIdentity{Attempt: description.Attempt, PlanDigest: description.PlanDigest, ContentSubject: description.ContentSubject}}}
 }
 
@@ -150,20 +138,14 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 		{"preview-refused", func(b *fakeBuild) { b.previewErr = e.New(e.CodeInvalidCatalog, "invalid producer") }, e.CodeInvalidCatalog},
 		// Binding reads what the Run records, so what it will not record is refused before building:
 		// a toolchain image recorded only for a hermetic OCI build, such as none for a Nix build,
-		{"toolchain-not-recorded", func(b *fakeBuild) {
-			b.record = func(r *testinput.Record) { r.Outputs[0].Producers[0].ToolchainImage = "" }
-		}, e.CodeEngineCapability},
+		{"toolchain-not-recorded", func(b *fakeBuild) { b.preview.Outputs[0].Producers[0].ToolchainImage = "" }, e.CodeEngineCapability},
 		// an executable member only where the package holds one,
-		{"member-not-recorded", func(b *fakeBuild) {
-			b.record = func(r *testinput.Record) { r.Outputs[0].Producers[0].ExecutableMember = false }
-		}, e.CodeProvenanceMissing},
+		{"member-not-recorded", func(b *fakeBuild) { b.preview.Outputs[0].Producers[0].Members = nil }, e.CodeProvenanceMissing},
 		// and no source revision for an acquired producer.
 		{"acquired", func(b *fakeBuild) {
 			p := &b.preview.Outputs[0].Producers[0]
-			p.Source, p.AcquisitionDigest = nil, fixtureBuildDigest
+			p.Source = nil
 		}, e.CodeEngineCapability},
-		{"record-of-another-plan", func(b *fakeBuild) { b.record = func(r *testinput.Record) { r.Source.PlanDigest = fixtureBuildDigest } }, e.CodeVerifyFailed},
-		{"record-of-another-output", func(b *fakeBuild) { b.record = func(r *testinput.Record) { r.Outputs[0].Name = "other" } }, e.CodeVerifyFailed},
 		// Capture cannot bind a composite Definition's Run, so it is refused before building.
 		{"capture-refused", func(b *fakeBuild) { b.captureErr = e.New(e.CodeEngineCapability, "composite") }, e.CodeEngineCapability},
 	} {
@@ -299,7 +281,7 @@ func TestBuildRefusesADifferentRun(t *testing.T) {
 // so a mixed-platform suite is refused before anything is built.
 func TestBuildRefusesMixedPlatformsBeforeBuilding(t *testing.T) {
 	build, run, planned, opened := fixtureBuild(), multiRoleRun(), []BuildRequest{}, []string{}
-	build.preview = asPreview(run.provenance)
+	build.preview = asRecordedPreview(run.provenance)
 	for i := range build.preview.Outputs {
 		if build.preview.Outputs[i].Name == "nvkectl-source" {
 			build.preview.Outputs[i].Platform = "linux/amd64"

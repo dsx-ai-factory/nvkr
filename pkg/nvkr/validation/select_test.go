@@ -121,15 +121,7 @@ func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	preview, err := prepared.PreviewProvenance()
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, err := prepared.TestInputs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	recorded, err := recordedPreview(preview, record)
+	recorded, err := prepared.RecordedPreview()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,10 +145,12 @@ func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
 	}
 }
 
-// The fakes serve descriptions lifecycle could return: completed and preview.
+// The fakes serve descriptions lifecycle could return: completed, and a
+// recorded preview, which is a valid preview once its unobserved member names
+// are removed.
 func TestFixtureProvenanceIsValid(t *testing.T) {
 	run := fixtureRun()
-	for name, d := range map[string]provenance.Description{"completed": run.provenance, "preview": fixtureBuild().preview,
+	for name, d := range map[string]provenance.Description{"completed": run.provenance, "preview": asPreview(fixtureBuild().preview),
 		"multi-output preview": asPreview(multiRoleRun().provenance)} {
 		raw, err := d.Marshal()
 		if err != nil {

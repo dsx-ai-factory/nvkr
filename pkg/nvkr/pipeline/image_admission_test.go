@@ -223,9 +223,11 @@ func TestFetchImageAdmissionRequiresVendorCommand(t *testing.T) {
 	}
 }
 
-// An emulated admission accepts a daemon of another platform, and inspects only
-// the requested platform's variant, so a variant present only for another
-// platform is a miss that only the anonymous route pulls.
+// An emulated admission accepts a daemon of another platform, and admits only
+// the requested platform's variant: a plain inspect first, which every Docker
+// supports, then --platform (Docker API 1.49) only when the plain inspect
+// reports another platform. A variant still missing is pulled only on the
+// anonymous route.
 func TestEmulatedImageAdmission(t *testing.T) {
 	t.Run("daemon of another platform", func(t *testing.T) {
 		path, subject, dir := imageAdmissionRuntimeFixture(t)
@@ -238,45 +240,67 @@ func TestEmulatedImageAdmission(t *testing.T) {
 		if _, err := prepareContainerImage(t.Context(), path, subject, "linux/amd64", ImageScopedReader, true); err != nil {
 			t.Fatal(err)
 		}
-		calls, err := os.ReadFile(filepath.Join(dir, "calls"))
-		if err != nil || !strings.Contains(string(calls), "image inspect --platform linux/amd64 ") {
-			t.Fatalf("inspect did not name the platform: %q %v", calls, err)
-		}
 	})
 	subject := "ghcr.io/example/image@sha256:" + strings.Repeat("a", 64)
-	valid := fmt.Sprintf(`{"Id":%q,"RepoDigests":[%q],"Os":"linux","Architecture":"amd64"}`, "sha256:"+strings.Repeat("b", 64), subject)
+	document := func(arch string) []byte {
+		return []byte(fmt.Sprintf(`{"Id":%q,"RepoDigests":[%q],"Os":"linux","Architecture":%q}`, "sha256:"+strings.Repeat("b", 64), subject, arch))
+	}
 	for _, tc := range []struct {
-		name   string
-		access ImageAccess
-		want   e.Code
-		pulls  int
+		name string
+		// present is the platform a plain inspect reports before and after a pull.
+		present, pulled string
+		// platformFlag is whether this Docker accepts image inspect --platform.
+		platformFlag bool
+		access       ImageAccess
+		want         e.Code
+		pulls        int
 	}{
-		{"anonymous pulls the requested platform", ImageAnonymous, "", 1},
-		{"scoped reader refuses", ImageScopedReader, e.CodeEngineCapability, 0},
+		{"older Docker with the platform present", "amd64", "amd64", false, ImageScopedReader, "", 0},
+		{"older Docker with another platform", "arm64", "amd64", false, ImageAnonymous, "", 1},
+		{"newer Docker with another platform", "arm64", "arm64", true, ImageAnonymous, "", 1},
+		{"pull cannot supply the platform", "arm64", "arm64", false, ImageAnonymous, e.CodeEngineCapability, 1},
+		{"another platform on a scoped route", "arm64", "arm64", true, ImageScopedReader, e.CodeEngineCapability, 0},
+		{"absent", "", "amd64", true, ImageAnonymous, "", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			inspected := 0
+			pulled, flagged := false, 0
 			var pulls []string
 			_, err := admitImage(t.Context(), subject, "linux/amd64", tc.access, "observed-runtime", func(_ context.Context, args ...string) ([]byte, error) {
 				line := strings.Join(args, " ")
-				if args[0] == "pull" {
-					pulls = append(pulls, line)
+				switch {
+				case args[0] == "pull":
+					pulls, pulled = append(pulls, line), true
 					return nil, nil
+				case strings.HasPrefix(line, "image inspect --platform linux/amd64 "):
+					flagged++
+					if !tc.platformFlag {
+						return nil, errors.New(`"--platform" requires API version 1.49`)
+					}
+					if pulled {
+						return document("amd64"), nil
+					}
+					return nil, errors.New("no such image variant")
+				case line == "image inspect --format {{json .}} "+subject:
+					present := tc.present
+					if pulled {
+						present = tc.pulled
+					}
+					if present == "" {
+						return nil, errors.New("no such image")
+					}
+					return document(present), nil
 				}
-				if !strings.HasPrefix(line, "image inspect --platform linux/amd64 ") {
-					t.Fatalf("inspect did not name the platform: %q", line)
-				}
-				inspected++
-				if inspected == 1 {
-					return nil, errors.New("image is present only for linux/arm64")
-				}
-				return []byte(valid), nil
+				t.Fatalf("unexpected call %q", line)
+				return nil, nil
 			}, true)
 			if code(err) != tc.want || len(pulls) != tc.pulls {
 				t.Fatalf("err=%v pulls=%q", err, pulls)
 			}
 			if tc.pulls == 1 && pulls[0] != "pull --platform linux/amd64 "+subject {
 				t.Fatalf("pull=%q", pulls[0])
+			}
+			if tc.present == "amd64" && flagged != 0 {
+				t.Fatal("a plain inspect of the platform should not need --platform")
 			}
 		})
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -502,5 +503,42 @@ func TestLocalProvenanceCaptureIndex(t *testing.T) {
 				assertCode(t, err, e.CodeProvenanceMissing)
 			}
 		})
+	}
+}
+
+// Build-first reads RecordedPreview and binding reads the completed Run's
+// Provenance; they must describe the same producers, so that build-first
+// refuses exactly what binding would. Only observations differ.
+func TestRecordedPreviewMatchesTheCompletedRun(t *testing.T) {
+	dir, prepared, _ := localProvenanceIndexFixture(t)
+	planned, err := prepared.RecordedPreview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := CaptureLocalDiagnosticArtifacts(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	completed, err := owner.Provenance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unobserved := func(d provenance.Description) provenance.Description {
+		d.ContentSubject = ""
+		for i := range d.Outputs {
+			out := &d.Outputs[i]
+			out.Digest = ""
+			for j := range out.Children {
+				out.Children[j].Subject = ""
+			}
+		}
+		return d
+	}
+	if !reflect.DeepEqual(unobserved(planned), unobserved(completed)) {
+		t.Fatalf("recorded preview differs from the completed Run:\n%+v\n%+v", planned, completed)
+	}
+	if len(planned.Outputs) != 1 || len(planned.Outputs[0].Children) != 2 {
+		t.Fatalf("expected an index with two children: %+v", planned)
 	}
 }

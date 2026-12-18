@@ -175,8 +175,11 @@ Deliver the changes in this order:
      each refusal. A missing `versionStamp` selector fails registration loading with `usage`. At binding,
      a missing named stamp or member returns `provenance-missing`, and an ambiguous producer or member
      match returns `NVKR-E-AMBIGUOUS`. The preview carries planned producers and their stamps, so a
-     build-first Run returns stamp and producer refusals before any build starts. Member names come from
-     observation, so member refusals happen after the build and before any byte is staged. Keep the
+     build-first Run returns stamp and producer refusals before any build starts. While a Run stores the
+     historical record, build-first reads lifecycle's recorded preview, which names the members the Run will
+     attribute, so a member it will not attribute is also refused before the build; only the member's digest
+     waits for binding. Once Runs record native provenance, member names come from observation, and member
+     refusals happen after the build and before any byte is staged. Keep the
      ADR-24 `v1` cases, including the legacy alias and conflicting stamps. The `v1` part is done; the
      `versionStamp`, named stamp and member criteria and native child selection come with the next
      registration version.

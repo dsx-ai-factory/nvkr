@@ -343,6 +343,27 @@ func TestExecuteAdmitsTheSuitePlatform(t *testing.T) {
 	}
 }
 
+// admitLocalImage hands the runtime the image, the suite's platform and the
+// image's route.
+func TestAdmitLocalImagePassesPlatformAndRoute(t *testing.T) {
+	var calls []string
+	prepareImage = func(_ context.Context, image, platform string, access pipeline.ImageAccess) (*pipeline.PreparedImage, error) {
+		calls = append(calls, image+" "+platform+" "+string(access))
+		return nil, nil
+	}
+	t.Cleanup(func() { prepareImage = pipeline.PrepareEmulatedContainerImage })
+	registry, local := "golang@sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	for _, image := range []string{registry, local} {
+		if err := admitLocalImage(t.Context(), image, "linux/amd64"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{registry + " linux/amd64 anonymous", local + " linux/amd64 measured-local-image"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("admission calls %q, want %q", calls, want)
+	}
+}
+
 func TestImageRoute(t *testing.T) {
 	for image, want := range map[string]pipeline.ImageAccess{
 		"golang@sha256:" + strings.Repeat("a", 64): pipeline.ImageAnonymous,

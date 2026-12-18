@@ -126,9 +126,12 @@ type ExecuteOptions struct {
 // configuration; a measured local image only if it is present. Docker may run
 // the suite's platform under emulation.
 func admitLocalImage(ctx context.Context, image, platform string) error {
-	_, err := pipeline.PrepareEmulatedContainerImage(ctx, image, platform, imageRoute(image))
+	_, err := prepareImage(ctx, image, platform, imageRoute(image))
 	return err
 }
+
+// prepareImage is the container runtime's admission; tests replace it.
+var prepareImage = pipeline.PrepareEmulatedContainerImage
 
 // imageRoute is how a missing toolchain image may be materialized: a registry
 // reference is pinned by digest and may be pulled; a bare digest is a measured
