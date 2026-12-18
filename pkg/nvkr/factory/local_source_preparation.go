@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -171,6 +172,17 @@ func PrepareLocalNVKESource(ctx context.Context, repository, definitionPath, env
 			}
 			if !selected.FromSource || strings.TrimSuffix(selected.Repo, ".git") != localNVKERepository {
 				return original, false, nil
+			}
+			if name == "nvke-image-inputs" {
+				// Exact-main composition requires a version; the frozen release's
+				// composer predates that option and keeps its original command.
+				selected.BuildCommand = []string{"python3", "/src/os-image/packer/scripts/compose-image-inputs.py",
+					"--version", selected.Tag,
+					"--architecture", "{{.Arch}}",
+					"--materials-dir", "/nvkr/inputs/materials",
+					"--source-files-dir", "/src/os-image/files",
+					"--output", "/src/nvkr-output/image-inputs.tar",
+					"--source-date-epoch", strconv.FormatInt(selected.SourceDate, 10)}
 			}
 			return selected, true, nil
 		}, true, loadStack)

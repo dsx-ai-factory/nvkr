@@ -47,7 +47,9 @@ does not establish a live acceptance result; that requires a successful workflow
 run at the candidate commit.
 
 Source preparation reuses the existing AMD64 NVIDIA Definition and the maintained
-NVKE catalogs, preserving their producer commands, material graph and toolchains. It leaves
+NVKE catalogs, preserving their material graph and toolchains. For the image-inputs
+composer, it passes the captured source version to NVKE's required `--version`
+option; tagged builds retain their existing command. It leaves
 committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
 has its separate maintenance owner, including its post-squash canonical-main re-pin.

@@ -305,6 +305,14 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 				if component.Commit != commit || component.Tag != commit || component.SourceDate == 0 || component.TreeHash == "" {
 					t.Fatalf("%s/%s was not frozen", build.Name, name)
 				}
+				if name == "nvke-image-inputs" {
+					version := slices.Index(component.BuildCommand, "--version")
+					if version < 0 || version+1 >= len(component.BuildCommand) || component.BuildCommand[version+1] != commit {
+						t.Fatalf("nightly composer must receive the captured source version %q: %q", commit, component.BuildCommand)
+					}
+					// Only exact-main preparation adopts the new composer CLI.
+					original.BuildCommand = component.BuildCommand
+				}
 				if original.ToolchainImage != component.ToolchainImage || !reflect.DeepEqual(original.ToolchainImages, component.ToolchainImages) || !reflect.DeepEqual(original.BuildCommand, component.BuildCommand) || !reflect.DeepEqual(original.Materials, component.Materials) {
 					t.Fatalf("source selection changed producer %s", name)
 				}
