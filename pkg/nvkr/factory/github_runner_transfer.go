@@ -114,10 +114,10 @@ retry_date() {
         try ($value | strptime($format) | mktime)] | if length == 0 then error("invalid HTTP date") else .[0] end;
     ($at | epoch) - (if $date == "" then now | floor else $date | epoch end) | if . < 0 then 0 else . end'
 }
-# A caller sets missing to choose the refusal for a 404; the default is a failed download.
+# The first argument names the refusal for a 404: fetch_failed or untrusted.
 get() {
-  local auth=$1 output=$2 status delay wait missing=${missing:-fetch_failed}
-  shift 2
+  local missing=$1 auth=$2 output=$3 status delay wait
+  shift 3
   for delay in 2 4 8 0; do
     if status=$(printf 'Authorization: %s\n' "$auth" | curl -q --fail --silent --proto '=https' \
         --connect-timeout 10 --max-time 120 --header @- --output "$tmp/$output" \
@@ -150,17 +150,17 @@ get() {
   done
 }
 api() {
-  get "Bearer $1" "$2" --max-time 30 --max-filesize 1048576 \
-    --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/$3"
+  get "$1" "Bearer $2" "$3" --max-time 30 --max-filesize 1048576 \
+    --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/$4"
 }
-api "$NVKR_CI_REPOSITORY_TOKEN" source "repos/$GITHUB_REPOSITORY"
+api fetch_failed "$NVKR_CI_REPOSITORY_TOKEN" source "repos/$GITHUB_REPOSITORY"
 kind=$(jq -er --arg owner "$owner" --argjson platform "$platform" '
   def private: .private == true and ((has("visibility") | not) or .visibility == "private" or .visibility == "internal");
   select((.id | tostring) == env.GITHUB_REPOSITORY_ID and .full_name == env.GITHUB_REPOSITORY and
     .owner.login == $owner and ($platform == false or private)) |
   if .owner.type == "Organization" then "orgs" elif .owner.type == "User" then "users" else empty end' "$tmp/source") || untrusted
 # ADR-18: a package the storage credential cannot see is an access refusal, not a transport failure.
-missing=untrusted api "$token" package "$kind/$owner/packages/container/${package%/*}%2Fci-artifacts"
+api untrusted "$token" package "$kind/$owner/packages/container/${package%/*}%2Fci-artifacts"
 jq -e --arg name "$package" --arg owner "$owner" --argjson platform "$platform" '
   .name == $name and .package_type == "container" and (.owner.login | ascii_downcase) == ($owner | ascii_downcase) and
   (.visibility == "private" or .visibility == "internal") and
@@ -168,13 +168,13 @@ jq -e --arg name "$package" --arg owner "$owner" --argjson platform "$platform" 
     (.id | type == "number" and . > 0 and . == floor) and (.full_name | test("^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$")) and
     .private == true and ((has("visibility") | not) or .visibility == "private" or .visibility == "internal"))))' "$tmp/package" >/dev/null || untrusted
 basic=$(printf '%s:%s' "$user" "$token" | base64 | tr -d '\n')
-get "Basic $basic" token --max-filesize 65536 "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo/ci-artifacts:pull"
+get fetch_failed "Basic $basic" token --max-filesize 65536 "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo/ci-artifacts:pull"
 bearer=$(jq -er '.token | select(type == "string" and length > 0 and (test("[[:cntrl:]]") | not))' "$tmp/token")
 registry="https://ghcr.io/v2/$repo/ci-artifacts"
 fetch() {
   local digest=$1 output=$2 limit=$3 endpoint=$4
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail
-  get "Bearer $bearer" "$output" --location --max-redirs 3 --max-filesize "$limit" \
+  get fetch_failed "Bearer $bearer" "$output" --location --max-redirs 3 --max-filesize "$limit" \
     --header 'Accept: application/vnd.oci.image.manifest.v1+json, application/octet-stream' \
     "$registry/$endpoint/$digest"
   printf '%s  %s\n' "${digest#sha256:}" "$tmp/$output" | sha256sum -c - >/dev/null

@@ -192,6 +192,7 @@ func TestGitHubRunnerDigestHandoff(t *testing.T) {
 		{"missing package", false, false, false},
 		{"missing package after retry", true, false, false},
 		{"wrong destination", false, false, false},
+		{"missing layer", false, false, false},
 		{"linked package", false, false, false},
 		{"public source", true, false, false},
 		{"public link", true, false, false},
@@ -408,6 +409,8 @@ if [[ "$1" == https://api.github.com/orgs/* ]]; then
       esac ;;
   esac
 fi
+# Only the package lookup maps a 404 to an access refusal.
+if [[ "$SCENARIO" == "missing layer" && "$1" == */blobs/sha256:$LAYER ]]; then echo 404; exit 22; fi
 case "${!#}" in
   https://api.github.com/repos/Org/Repo) cat source ;;
   https://api.github.com/orgs/Org/packages/container/repo%2Fci-artifacts) cat package ;;
@@ -627,6 +630,8 @@ printf 200
 				"source id", "source name", "source owner", "source kind", "package name", "package type", "package owner",
 				"public source", "public link", "public package", "linked package", "invalid link id", "invalid link name", "public link visibility":
 				code = e.CodeTrustPolicyMissing
+			case "missing layer":
+				code = e.CodeFetchFailed
 			case "missing package", "missing package after retry":
 				code = e.CodeTrustPolicyMissing
 				assertRunnerAbsent(t, filepath.Join(dir, "fetched-token"))
