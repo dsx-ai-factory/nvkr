@@ -247,6 +247,10 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			if filepath.Base(path) == "ubuntu24.json" || filepath.Base(path) == "nvidia-amd64-kvm.json" {
 				tag, commit, tree, epoch = release.Tag, release.Commit, release.TreeHash, release.SourceDateEpoch
 			}
+			// Replacing only the disk keeps the base composer, so its fixes reach the nightly.
+			if filepath.Base(path) == "nvidia-amd64-kvm.json" && (len(overlay.Components) != 1 || overlay.Components["nvke-node-image-amd64"].Component == nil) {
+				t.Fatal("AMD64 KVM overlay must replace only the node image")
+			}
 			if filepath.Base(path) == "current-main-doca-ovs.json" {
 				if overlay.Name != "nvke-current-main-doca-ovs" || len(overlay.Components) != 1 || overlay.Components["nvke-image-inputs"].Component == nil {
 					t.Fatal("current-main DOCA overlay must replace only image composition")

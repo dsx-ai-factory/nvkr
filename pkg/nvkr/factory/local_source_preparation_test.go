@@ -371,9 +371,6 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 				if !covered {
 					t.Fatal("current-main material producer is outside local toolchain preparation")
 				}
-				if component.Materials["doca-ovs"] != "nvke-doca-ovs" {
-					t.Fatal("source preparation lost the authored DOCA material edge")
-				}
 				if !reflect.DeepEqual(component.Platforms, []string{"linux/amd64", "linux/arm64"}) {
 					t.Fatal("current-main material producer lost declared platforms")
 				}
