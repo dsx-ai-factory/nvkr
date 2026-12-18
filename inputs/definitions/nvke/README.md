@@ -111,6 +111,60 @@ make workflows-check
 See [development setup](../../../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch).
 Source resolution may need network access even during generation. No generated file is hand-edited.
 
+## Reuse a maintained member in a downstream project
+
+Copy each needed member Definition and its complete set of upstream input files, including transitive
+references, unchanged into the downstream input root as ordinary tracked files. Keep the relative
+directory layout. Member Definitions resolve their catalog and overlay paths from their own directory.
+Record the upstream commit. During maintenance, compare the copied bytes against that commit. To
+upgrade, re-copy those files from the selected new commit and pin the downstream composite again. The
+example copies all of `inputs` for simplicity. A smaller copy must include every selected member and
+its complete set of required input files.
+
+Run from an empty downstream input root; the current working directory is the input root for these
+commands. Set `NVKR_SOURCE` to an NVKR Git checkout and `NVKR_BIN` to an absolute path to the built CLI.
+Use Bash with `set -euo pipefail` enabled so a failed archive or extraction stops the example:
+
+```sh
+mkdir -p vendor/nvkr
+git -C "$NVKR_SOURCE" rev-parse HEAD > vendor/nvkr/UPSTREAM_COMMIT
+git -C "$NVKR_SOURCE" archive "$(cat vendor/nvkr/UPSTREAM_COMMIT)" inputs | tar -x -C vendor/nvkr
+cat > recipe.composite.json <<'EOF'
+{
+  "apiVersion": "nvkr.dev/composite-definition/v1",
+  "kind": "CompositeDefinition",
+  "metadata": {"name": "input-root-trial"},
+  "members": [{
+    "name": "nvke-services",
+    "definition": "vendor/nvkr/inputs/definitions/nvke/services.yaml",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  }]
+}
+EOF
+"$NVKR_BIN" definition pin --definition recipe.composite.json
+"$NVKR_BIN" definition validate --definition recipe.composite.json
+```
+
+The resulting layout includes:
+
+```text
+recipe.composite.json
+vendor/nvkr/UPSTREAM_COMMIT
+vendor/nvkr/inputs/definitions/nvke/services.yaml
+vendor/nvkr/inputs/catalogs/...
+```
+
+Commit the composite, commit record, and copied inputs in the downstream project before hosted use.
+Checkout authentication requires selected inputs to be tracked and match their committed bytes;
+local pinning and validation do not check that requirement. Pinning updates the member digest in the
+composite. It does not modify the copied member. Git submodules cannot supply these inputs. Checkout
+authentication refuses selected submodule paths, and generated GitLab jobs do not fetch submodules.
+Local member and catalog paths must be relative and resolve beneath the input root.
+Selected input files must be regular files, with no symlinks in their paths. Remote Definition members
+are deferred by [ADR-26](../../../docs/adr/0026-definition-composition.md). For GitLab root selection and
+public exports, see [native GitLab execution](../../../docs/generate-pipeline.md#native-gitlab-execution).
+Validation and generation do not prove a successful hosted Run.
+
 ## Historical core selection failures
 
 The core family again selects the five NICo outputs; the ARM64 AICR CLI remains unselected. A

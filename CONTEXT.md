@@ -509,16 +509,17 @@ The workflow job that runs a target's inputs. It is named by a planners entry an
 _Avoid_: Planner, harness
 
 **Provenance description**:
-Proposed in [ADR-36](docs/adr/0036-run-and-release-provenance-description.md). A generated account of
-each Run or Release output's producers, native children, members and supporting evidence. A signed Release
-root binds the producer's claims. Reading them does not verify the payload.
+A generated account of each output's producers, native children, members and supporting evidence.
+Local Runs implement v1 and share producer facts with the SBOM writer.
+[ADR-36](docs/adr/0036-run-and-release-provenance-description.md) proposes binding the description
+to a signed Release root. Reading a description does not verify the payload.
 _Avoid_: SLSA predicate, provenance index, artifact receipt
 
 **Test input record**:
 Today every complete local Run writes `test-inputs.json` describing its named outputs and their producers.
 The planned form omits observations. Lifecycle checks the completed form against the replayed Plan and
 verified bytes. The record grants no access to those bytes and carries no qualification authority.
-ADR-36 proposes to keep reading this format for older Runs.
+Lifecycle adapts the record in memory without rewriting older Runs. For an index, only shared producer facts survive.
 _Avoid_: Validation plan, test result, artifact receipt
 
 **Validator catalog**:

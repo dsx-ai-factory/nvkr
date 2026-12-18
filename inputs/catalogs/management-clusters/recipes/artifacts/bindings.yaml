@@ -91,6 +91,68 @@ images:
       write:
         repository: "/spiffe-csi-driver/nodeDriverRegistrar/image/repository"
         digest: "/spiffe-csi-driver/nodeDriverRegistrar/image/tag"
+  nktp-collector-image:
+    targets:
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/otelcol_image/repository"
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/opentelemetry-kube-stack/opentelemetry-operator/manager/collectorImage/repository"
+  nktp-kube-state-metrics-image:
+    targets:
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/kube-state-metrics/image/repository"
+  nktp-kubectl-image:
+    targets:
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        repository: "/opentelemetry-kube-stack/cleanupJob/image/repository"
+        digest: "/opentelemetry-kube-stack/cleanupJob/image/digest"
+        clearTag: "/opentelemetry-kube-stack/cleanupJob/image/tag"
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/namespace/labeling/image/repository"
+  nktp-lgtm-image:
+    targets:
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/otel-lgtm/image/repository"
+  nktp-metrics-server-image:
+    targets:
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/metrics-server/image/repository"
+  nktp-node-exporter-image:
+    targets:
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/node-exporter/image/repository"
+  nktp-operator-image:
+    targets:
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/opentelemetry-kube-stack/opentelemetry-operator/manager/image/repository"
+  nktp-target-allocator-image:
+    targets:
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/targetallocator_image/repository"
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/opentelemetry-kube-stack/opentelemetry-operator/manager/targetAllocatorImage/repository"
   nvke-controller:
     targets:
     - component: controller
@@ -171,6 +233,10 @@ images:
         digest: "/spire-server/image/tag"
   spire-test-busybox-image:
     targets:
+    - component: nktp
+      valuesFile: components/nktp/site-values.yaml
+      write:
+        reference: "/opentelemetry-kube-stack/opentelemetry-operator/testFramework/image/repository"
     - component: spire
       valuesFile: components/spire/site-values.yaml
       write:
@@ -204,27 +270,3 @@ ignoredArtifacts:
     reason: Temporal 0.74.0 tag exception; https://github.com/dsx-ai-factory/nvkr/issues/644
   temporal-ui-image:
     reason: Temporal 0.74.0 tag exception; https://github.com/dsx-ai-factory/nvkr/issues/644
-  nktp-collector-image:
-    reason: NKTP image values are generated from the NVKR image-index pins and checked
-      against pinned-images.yaml.
-  nktp-kube-state-metrics-image:
-    reason: NKTP image values are generated from the NVKR image-index pins and checked
-      against pinned-images.yaml.
-  nktp-kubectl-image:
-    reason: NKTP image values are generated from the NVKR image-index pins and checked
-      against pinned-images.yaml.
-  nktp-lgtm-image:
-    reason: NKTP image values are generated from the NVKR image-index pins and checked
-      against pinned-images.yaml.
-  nktp-metrics-server-image:
-    reason: NKTP image values are generated from the NVKR image-index pins and checked
-      against pinned-images.yaml.
-  nktp-node-exporter-image:
-    reason: NKTP image values are generated from the NVKR image-index pins and checked
-      against pinned-images.yaml.
-  nktp-operator-image:
-    reason: NKTP image values are generated from the NVKR image-index pins and checked
-      against pinned-images.yaml.
-  nktp-target-allocator-image:
-    reason: NKTP image values are generated from the NVKR image-index pins and checked
-      against pinned-images.yaml.

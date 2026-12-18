@@ -107,12 +107,18 @@ package_chart() {
 fetch_source capnico capnico shared/capnico.yaml chart
 [[ $(yq '.dependencies // [] | length' "$source_dir/chart/Chart.yaml") == 0 ]] || fail 'new CAPNICo chart dependencies require review'
 package_chart capnico "$source_dir/chart"
+apply_chart_patches() {
+  local name digest
+  yq -o=json -I=0 '.' "$catalog_root/nvke/registry.yaml" |
+    jq -er --arg producer "$1" '.components[$producer].patches[] | [.name, .sha256] | @tsv' > "$out/patches.tsv"
+  while IFS=$'\t' read -r name digest; do
+    [[ $name != /* && $name != *..* ]] || fail 'unsafe catalog patch path'
+    check_hash "$digest" "$catalog_root/nvke/$name"
+    patch --batch --fuzz=0 -p1 -d "$source_dir" < "$catalog_root/nvke/$name"
+  done < "$out/patches.tsv"
+}
 fetch_source nvke nvke-helm nvke/registry.yaml controller/deploy/charts/controller
-while IFS=$'\t' read -r name digest; do
-  [[ $name != /* && $name != *..* ]] || fail 'unsafe catalog patch path'
-  check_hash "$digest" "$catalog_root/nvke/$name"
-  patch --batch --fuzz=0 -p1 -d "$source_dir" < "$catalog_root/nvke/$name"
-done < <(yq -o=json -I=0 '.' "$catalog_root/nvke/registry.yaml" | jq -r '.components."nvke-controller-chart".patches[] | [.name, .sha256] | @tsv')
+apply_chart_patches nvke-controller-chart
 [[ $(yq '.dependencies // [] | length' "$source_dir/controller/deploy/charts/controller/Chart.yaml") == 0 ]] || fail 'new controller chart dependencies require review'
 package_chart controller "$source_dir/controller/deploy/charts/controller"
 fetch_source nvke nvke-provisioned-provider nvke/registry.yaml controller/deploy/charts/postgresql
@@ -147,7 +153,14 @@ fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
   printf '%s\n' nktp/charts/*.tgz | LC_ALL=C sort > "$out/nktp-vendored-archives.txt"
   cmp "$out/nktp-locked-archives.txt" "$out/nktp-vendored-archives.txt" || fail 'vendored archives differ from the lock'
   sha256sum -c "$out/nktp-dependency-checksums.txt"
+  for chart in metrics-server opentelemetry-kube-stack prometheus-node-exporter; do
+    archives=(nktp/charts/"$chart"-*.tgz)
+    [[ ${#archives[@]} == 1 ]] || fail "ambiguous chart archive: $chart"
+    tar --no-same-owner -xzf "${archives[0]}" -C nktp/charts "$chart"
+    mv "${archives[0]}" "$out/downloads/"
+  done
 )
+apply_chart_patches management-nktp-chart
 package_chart nktp "$source_dir/nktp"
 sha256sum "$out/charts/"*.tgz > "$out/chart-checksums.txt"
 printf 'prepared management check inputs: %s (linux/%s)\n' "$out" "$arch"
