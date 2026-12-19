@@ -1,6 +1,6 @@
 # Cluster observation and artifact attribution
 
-**Status:** `nvkr observe`, snapshot import, bounded live reads, lifecycle-authenticated comparison and private descriptive serialization are implemented and contract-tested. The comparison and operator command extension was accepted by njhensley (2026-12-09). No real-cluster acceptance is recorded. Further AICR integration and non-OCI installation joins remain proposed.
+**Status:** `nvkr observe`, snapshot import, bounded live reads, lifecycle-authenticated comparison and private descriptive serialization are implemented and contract-tested. The comparison and operator command extension was accepted by njhensley (2026-12-09). Kind acceptance of scoped live reads is recorded; acceptance on a real selected target remains pending. Further AICR integration and non-OCI installation joins remain proposed.
 
 **Updated:** 2026-12-09
 
@@ -494,6 +494,15 @@ exhaustive list of their failures. Partial output
 does not turn a failed read into success.
 
 ## Delivery and acceptance
+
+`bash scripts/test-observe-kind.sh` and `.github/workflows/observe-kind.yml` provide a kind
+acceptance harness for scoped live reads, private captured-snapshot import and a controlled image-digest
+change. It requires the repository Go version, kind v0.31.0 (`go install sigs.k8s.io/kind@v0.31.0`),
+kubectl, jq, sha256sum and a working container provider. For Podman, set
+`KIND_EXPERIMENTAL_PROVIDER=podman`. Reports remain private and are not uploaded by the workflow.
+The harness does not exercise authenticated Release comparison: that path requires a signed
+`pipeline-attested` Release, signer policy and pinned static cosign on Linux, as described above.
+The harness passed locally on kind and in the hosted workflow ([run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49880145469)) on 2026-12-16.
 
 | Slice | Deliverable | Dependency and acceptance |
 | --- | --- | --- |
