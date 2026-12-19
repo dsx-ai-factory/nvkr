@@ -10,6 +10,32 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
+func TestFailureCodeSSLConnectionTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name, stderr string
+		code         e.Code
+		exit         int
+		transient    bool
+	}{
+		{"fatal", "fatal: unable to access 'https://fixture.invalid/repo': SSL connection timeout", e.CodeTimeout, 31, true},
+		{"error", "error: unable to access 'https://fixture.invalid/repo': SSL connection timeout", e.CodeTimeout, 31, true},
+		{"bare", "SSL connection timeout", e.CodeFetchFailed, 20, false},
+		{"embedded", "unrelated fatal: unable to access 'https://fixture.invalid/repo': SSL connection timeout", e.CodeFetchFailed, 20, false},
+		{"remote", "remote: fatal: unable to access 'https://fixture.invalid/repo': SSL connection timeout", e.CodeFetchFailed, 20, false},
+		{"suffix", "fatal: unable to access 'https://fixture.invalid/repo': SSL connection timeout unrelated", e.CodeFetchFailed, 20, false},
+		{"certificate precedence", "fatal: unable to access 'https://fixture.invalid/repo': SSL connection timeout\nfatal: certificate verification failed", e.CodeFetchFailed, 20, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code := FailureCode(t.Context(), errors.New("git exited"), tc.stderr)
+			exit := e.ExitCode(e.New(code, "git failed"))
+			transient := Transient(tc.stderr)
+			if code != tc.code || exit != tc.exit || transient != tc.transient {
+				t.Fatalf("code=%s exit=%d transient=%t, want code=%s exit=%d transient=%t", code, exit, transient, tc.code, tc.exit, tc.transient)
+			}
+		})
+	}
+}
+
 func TestFailureCodePermanentDiagnosticPrecedence(t *testing.T) {
 	for _, tc := range []struct {
 		name, stderr string

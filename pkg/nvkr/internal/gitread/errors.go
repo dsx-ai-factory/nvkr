@@ -23,6 +23,7 @@ var sourceFetchRPCCurl = regexp.MustCompile(`(?im)^(?:fatal|error):[ \t]*rpc fai
 
 var sourceFetchGnuTLSCut = regexp.MustCompile(`(?i)^[ \t]+gnutls recv error \(-110\): the tls connection was non-properly terminated\.[ \t]*$`)
 var sourceFetchOpenSSLCut = regexp.MustCompile(`(?i)^[ \t]+openssl ssl_read: error:[0-9a-f]+:ssl routines::unexpected eof while reading, errno 0[ \t]*$`)
+var sourceFetchSSLTimeout = regexp.MustCompile(`(?im)^(?:fatal|error):[ \t]*unable to access (?:'[^'\n]*'|url):[ \t]*ssl connection timeout[ \t]*\r?$`)
 var sourceFetchTransport = regexp.MustCompile(`(?im)` +
 	`^(?:(?:fatal|error):[ \t]*)?(?:could not resolve host\b|connection (?:reset|timed out)\b)|` +
 	`^ssh:[ \t]*could not resolve hostname [^ \t\r\n]+:[ \t]*temporary failure in name resolution\b|` +
@@ -59,7 +60,7 @@ func diagnosticCode(stderr string) e.Code {
 			return e.CodeFetchFailed
 		}
 	}
-	transientCurl, timeout := false, false
+	transientCurl, timeout := false, sourceFetchSSLTimeout.MatchString(s)
 	for _, match := range sourceFetchRPCCurl.FindAllStringSubmatch(s, -1) {
 		switch match[1] {
 		case "22":
@@ -106,7 +107,7 @@ func diagnosticCode(stderr string) e.Code {
 			transientStatus = true
 		}
 	}
-	if transientStatus || transientCurl || sourceFetchTransport.MatchString(s) {
+	if timeout || transientStatus || transientCurl || sourceFetchTransport.MatchString(s) {
 		if timeout || strings.Contains(s, "timed out") {
 			return e.CodeTimeout
 		}
