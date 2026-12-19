@@ -16,6 +16,7 @@ import (
 
 var sourceFetchQuotedURL = regexp.MustCompile(`(?i)'[a-z][a-z0-9+.-]*://[^'\n]*'`)
 var sourceFetchSSHHost = regexp.MustCompile(`(?im)^(ssh:[ \t]*(?:connect to host|could not resolve hostname)[ \t]+)[^ \t\r\n]+`)
+var sourceFetchRPCHost = regexp.MustCompile(`(?im)^((?:fatal|error):[ \t]*rpc failed;[ \t]*(?:http[ \t]+[0-9]{3}[ \t]+)?curl (?:6[ \t]+could not resolve host:|7[ \t]+failed to connect to)[ \t]+)[^ \t\r\n;]+`)
 var sourceFetchRPCDial = regexp.MustCompile(`(?i)^[ \t]+(?:could not resolve host:|failed to connect\b)`)
 var sourceFetchHTTPStatus = regexp.MustCompile(`(?im)(?:\bthe requested url returned error:[ \t]*|\bhttp(?:/[0-9]+(?:\.[0-9]+)?)?[ \t]+)([0-9]{3})\b`)
 var sourceFetchRPCCurl = regexp.MustCompile(`(?im)^(?:fatal|error):[ \t]*rpc failed;[ \t]*(?:http[ \t]+[0-9]{3}[ \t]+)?curl ([0-9]+)\b([^\r\n]*)`)
@@ -52,6 +53,7 @@ func diagnosticCode(stderr string) e.Code {
 	// Endpoint names are opaque, just like quoted URLs; only diagnostic text
 	// may establish a permanent failure. Keep following clauses and other lines.
 	diagnostics := sourceFetchSSHHost.ReplaceAllString(s, "${1}host")
+	diagnostics = sourceFetchRPCHost.ReplaceAllString(diagnostics, "${1}host")
 	for _, phrase := range []string{"not our ref", "couldn't find remote ref", "repository not found", "repository url not found", "does not appear to be a git repository", "no space left on device", "disk quota exceeded", "read-only file system", "unsupported protocol", "authentication failed", "permission denied", "credential", "authorization failed", "certificate", "verify", "verification"} {
 		if strings.Contains(diagnostics, phrase) {
 			return e.CodeFetchFailed
@@ -66,7 +68,7 @@ func diagnosticCode(stderr string) e.Code {
 				return e.CodeFetchFailed
 			}
 			for _, status := range statuses {
-				if status[1] != "429" && status[1][0] != '5' {
+				if status[1] != "408" && status[1] != "429" && status[1][0] != '5' {
 					return e.CodeFetchFailed
 				}
 			}
@@ -97,10 +99,10 @@ func diagnosticCode(stderr string) e.Code {
 	transientStatus := false
 	for _, match := range sourceFetchHTTPStatus.FindAllStringSubmatch(s, -1) {
 		status := match[1]
-		if status[0] == '4' && status != "429" {
+		if status[0] == '4' && status != "408" && status != "429" {
 			return e.CodeFetchFailed
 		}
-		if status == "429" || status[0] == '5' {
+		if status == "408" || status == "429" || status[0] == '5' {
 			transientStatus = true
 		}
 	}

@@ -29,6 +29,14 @@ func TestFailureCodePermanentDiagnosticPrecedence(t *testing.T) {
 		{"disk full", "fatal: write error: No space left on device\nfatal: early EOF", e.CodeFetchFailed, 20},
 		{"quota", "fatal: write error: Disk quota exceeded\nfatal: early EOF", e.CodeFetchFailed, 20},
 		{"read only", "fatal: Read-only file system\nerror: RPC failed; curl 28 Operation timed out", e.CodeFetchFailed, 20},
+		{"RPC DNS hostname contains verify", "error: RPC failed; curl 6 Could not resolve host: verify.example.com", e.CodeUnavailable, 30},
+		{"RPC connect hostname contains credential", "error: RPC failed; curl 7 Failed to connect to credential.example.com port 443: Connection refused", e.CodeUnavailable, 30},
+		{"RPC DNS with certificate failure", "error: RPC failed; curl 6 Could not resolve host: verify.example.com; certificate verification failed", e.CodeFetchFailed, 20},
+		{"RPC connect with authentication failure", "error: RPC failed; curl 7 Failed to connect to credential.example.com port 443: authentication failed", e.CodeFetchFailed, 20},
+		{"HTTP 408", "fatal: HTTP 408", e.CodeUnavailable, 30},
+		{"RPC HTTP 408", "error: RPC failed; HTTP 408 curl 22 The requested URL returned error: 408", e.CodeUnavailable, 30},
+		{"HTTP 403", "fatal: HTTP 403", e.CodeFetchFailed, 20},
+		{"RPC HTTP 404", "error: RPC failed; HTTP 404 curl 22 The requested URL returned error: 404", e.CodeFetchFailed, 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code := FailureCode(t.Context(), errors.New("git exited"), tc.stderr)
