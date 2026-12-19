@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Prerequisites: repository Go version, kind v0.31.0, kubectl, jq, python3,
+# Prerequisites: repository Go version, kind v0.31.0, kubectl, jq, sha256sum,
 # and a working container provider. Install kind with:
 #   go install sigs.k8s.io/kind@v0.31.0
 # For Podman: KIND_EXPERIMENTAL_PROVIDER=podman bash scripts/test-observe-kind.sh
@@ -14,7 +14,7 @@ repo=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 cd "$repo"
 export GOTOOLCHAIN=local
 export GOMAXPROCS=${GOMAXPROCS:-2}
-for tool in go kind kubectl jq python3; do
+for tool in go kind kubectl jq sha256sum; do
   command -v "$tool" >/dev/null || { echo "Missing prerequisite: $tool" >&2; exit 1; }
 done
 [[ $(go env GOVERSION) == "go$(cat .go-version)" ]] || { echo 'Use the repository Go version.' >&2; exit 1; }
@@ -38,11 +38,7 @@ cleanup() {
       exit 1
     fi
   fi
-  python3 - "$private" <<'PY'
-import shutil
-import sys
-shutil.rmtree(sys.argv[1])
-PY
+  rm -rf -- "$private"
   echo "Private diagnostic reports: $reports"
   exit "$result"
 }
@@ -170,6 +166,8 @@ spec:
               memory: 32Mi
 EOF
 
+go build -o "$private/nvkr" ./cmd/nvkr
+
 # TokenRequest supplies a short-lived embedded token, without creating or reading
 # a Secret. Build JSON using jq rather than interpolating credential YAML.
 admin -n observe-test create token observer --duration=15m >"$private/token"
@@ -180,13 +178,7 @@ admin config view --raw --minify -o json | jq --rawfile token "$private/token" '
   users: [{name: "observer", user: {token: ($token | rtrimstr("\n"))}}]
 }' >"$private/reader.kubeconfig"
 chmod 600 "$private/reader.kubeconfig"
-pin=$(python3 - "$private/reader.kubeconfig" <<'PY'
-import hashlib
-import pathlib
-import sys
-print("sha256:" + hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())
-PY
-)
+pin="sha256:$(sha256sum "$private/reader.kubeconfig" | cut -d' ' -f1)"
 cluster_uid=$(admin get namespace kube-system -o jsonpath='{.metadata.uid}')
 [[ -n $cluster_uid ]]
 
@@ -206,13 +198,39 @@ expect_forbidden -n observe-test get secrets
 expect_forbidden -n kube-system get pods
 expect_forbidden -n observe-test delete deployment observed
 
-go build -o "$private/nvkr" ./cmd/nvkr
 observe() {
   # A fresh, credential-free process environment makes this test independent of
   # ambient proxy, registry, signing and Kubernetes client overrides. The library
   # itself still enforces admission; it does not clear the caller's environment.
   env -i PATH="$PATH" HOME="$private" "$private/nvkr" observe "$@"
 }
+assert_report() {
+  local name=$1 report=$2
+  shift 2
+  if ! jq -e "$@" "$report" >/dev/null; then
+    echo "Assertion failed: $name" >&2
+    jq '{Assertion, Coverage, Gaps: [.Gaps[]? | .Code], Containers: [.Containers[]? | {Status, Digest}]}' "$report" >&2 || true
+    exit 1
+  fi
+}
+expect_observe_failure() {
+  local name=$1 expected_exit=$2 namespace=$3 uid=$4 status=0
+  observe --kubeconfig "$private/reader.kubeconfig" --kubeconfig-digest "$pin" \
+    --context observe --namespace "$namespace" --selector app=observe-kind \
+    --expected-cluster-uid "$uid" --collection-timeout 30s --timeout 60s \
+    --format json --out-dir "$reports/$name" || status=$?
+  if [[ $status != "$expected_exit" ]]; then
+    echo "$name: expected exit $expected_exit, got $status" >&2
+    exit 1
+  fi
+  if [[ -f $reports/$name/observation.json ]]; then
+    assert_report "$name incomplete" "$reports/$name/observation.json" \
+      '(.Assertion != "live-observed") or (.Coverage != "complete")'
+  fi
+}
+expect_observe_failure denied 57 kube-system "$cluster_uid"
+expect_observe_failure wrong-target 22 observe-test "wrong-$cluster_uid"
+
 capture() {
   local stage=$1 expected=$2
   admin -n observe-test rollout status deployment/observed --timeout=120s >"$private/rollout.log"
@@ -220,7 +238,9 @@ capture() {
     --context observe --namespace observe-test --selector app=observe-kind \
     --expected-cluster-uid "$cluster_uid" --collection-timeout 30s --timeout 60s \
     --format json --out-dir "$reports/$stage"
-  jq -e --arg expected "$expected" --arg image "$image@$expected" --arg uid "$cluster_uid" '
+  # The variables in this expression belong to jq.
+  # shellcheck disable=SC2016
+  assert_report "$stage live observation" "$reports/$stage/observation.json" --arg expected "$expected" --arg image "$image@$expected" --arg uid "$cluster_uid" '
     .Assertion == "live-observed" and .Coverage == "complete" and
     .Live.ClusterUID == $uid and .Live.Scope.Namespaces == ["observe-test"] and
     .Live.Scope.PodLabelSelector == "app=observe-kind" and
@@ -230,7 +250,7 @@ capture() {
       .ContainerType == "regular" and .Status == "observed" and
       .RequestedImage == $image and .Digest == $expected and
       (.RuntimeImageID | contains($expected)) and (.PodUID | length > 0))
-  ' "$reports/$stage/observation.json" >/dev/null
+  '
 
   # Export only the reviewed workload-image fields into the admitted AICR input
   # shape. This is a reporter-created capture, never a serialized live receipt.
@@ -244,10 +264,11 @@ capture() {
         data: {"requested-image": .RequestedImage, "runtime-image-id": .RuntimeImageID, status: .Status}
       }]}]}]}' "$reports/$stage/observation.json" >"$private/$stage-capture.json"
   observe --snapshot "$private/$stage-capture.json" --format json --out-dir "$reports/$stage-import"
-  jq -e --slurpfile live "$reports/$stage/observation.json" '
+  # shellcheck disable=SC2016
+  assert_report "$stage snapshot import" "$reports/$stage-import/observation.json" --slurpfile live "$reports/$stage/observation.json" '
     .Assertion == "reporter-asserted" and .Coverage == "complete" and
     .Live == null and .Containers == $live[0].Containers and .Source.Length > 0
-  ' "$reports/$stage-import/observation.json" >/dev/null
+  '
 }
 
 capture before "$before"
@@ -265,15 +286,9 @@ jq -en --arg before "$before" --arg after "$after" \
      authenticatedReleaseComparison: "not exercised"}
   else error("controlled image change was not observed") end
 ' >"$reports/observed-change.json"
-python3 - "$reports" <<'PY'
-import pathlib
-import stat
-import sys
-root = pathlib.Path(sys.argv[1])
-for path in [root, *root.rglob("*")]:
-    expected = 0o700 if path.is_dir() else 0o600
-    if stat.S_IMODE(path.stat().st_mode) != expected:
-        raise SystemExit("diagnostic permissions are not private")
-PY
+if [[ -n $(find "$reports" \( \( -type d ! -perm 700 \) -o \( ! -type d ! -perm 600 \) \) -print) ]]; then
+  echo 'Diagnostic permissions are not private.' >&2
+  exit 1
+fi
 echo 'Live observation, snapshot import and controlled digest change passed.'
 echo 'Authenticated Release comparison was not exercised; no signing or publication was performed.'

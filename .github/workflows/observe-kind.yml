@@ -8,7 +8,10 @@ name: Observation kind acceptance
   pull_request:
     paths:
       - 'pkg/nvkr/observation/**'
+      - 'pkg/nvkr/internal/kubeprofile/**'
+      - 'pkg/nvkr/conformance/**'
       - 'cmd/nvkr/observe*'
+      - 'cmd/nvkr/main.go'
       - 'scripts/test-observe-kind.sh'
       - '.github/workflows/observe-kind.yml'
       - '.go-version'
@@ -18,7 +21,10 @@ name: Observation kind acceptance
     branches: [main]
     paths:
       - 'pkg/nvkr/observation/**'
+      - 'pkg/nvkr/internal/kubeprofile/**'
+      - 'pkg/nvkr/conformance/**'
       - 'cmd/nvkr/observe*'
+      - 'cmd/nvkr/main.go'
       - 'scripts/test-observe-kind.sh'
       - '.github/workflows/observe-kind.yml'
       - '.go-version'
