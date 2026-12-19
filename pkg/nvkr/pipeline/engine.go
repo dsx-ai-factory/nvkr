@@ -51,7 +51,8 @@ type RunOptions struct {
 	Runtime    string // container runtime binary (default "docker"; e.g. docker | podman)
 	// BuildAsCaller runs a launched, isolated OCI build as the non-root caller.
 	// Bind mounts require rootful Docker without user namespace remapping.
-	// Admission checks the CLI dialect, not the daemon's UID mapping.
+	// Admission refuses other runtimes and daemons whose security options report
+	// rootless mode or user namespace remapping, before any source or toolchain work.
 	BuildAsCaller bool
 	// ImageAccess is the factory-admitted route description, when supplied. It
 	// never proves availability: launched consumers authenticate bytes before

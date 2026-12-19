@@ -30,6 +30,9 @@ func TestOVNImport(t *testing.T) {
 		Components:    []string{mainComponent, catalog.Component},
 	}
 	t.Logf("consume suite=%s component=%s arch=%s", suite.Codename, catalog.Component, runtime.GOARCH)
+	if catalog.Component != "kubernetes" {
+		t.Fatalf("the pinned publisher imports into %q, not the documented kubernetes component", catalog.Component)
+	}
 	deps := Deps{
 		Run: run,
 		NewEngine: func(root string, suite aptrepo.Suite) (aptrepo.Engine, error) {

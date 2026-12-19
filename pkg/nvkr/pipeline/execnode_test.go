@@ -88,17 +88,23 @@ func TestExecNodeBuildAsCallerAdmission(t *testing.T) {
 		mutate func(*ir.Node, *RunOptions)
 		uid    int
 		allow  bool
+		info   string
 	}{
-		{"default Docker", nil, 1001, true},
-		{"Docker path", func(_ *ir.Node, o *RunOptions) { o.Runtime = "/usr/bin/docker" }, 1001, true},
-		{"Podman", func(_ *ir.Node, o *RunOptions) { o.Runtime = "/usr/bin/podman" }, 1001, false},
-		{"unknown", func(_ *ir.Node, o *RunOptions) { o.Runtime = "other" }, 1001, false},
-		{"direct", func(_ *ir.Node, o *RunOptions) { o.Launch = false }, 1001, false},
-		{"fetch", func(n *ir.Node, _ *RunOptions) { n.Kind = ir.KindFetch }, 1001, false},
-		{"BuildKit", func(n *ir.Node, _ *RunOptions) { n.BuilderType = ir.BuilderBuildKit }, 1001, false},
-		{"writable source", func(n *ir.Node, _ *RunOptions) { n.SourceReadOnly = false }, 1001, false},
-		{"no output", func(n *ir.Node, _ *RunOptions) { n.WriteDir = "" }, 1001, false},
-		{"root", nil, 0, false},
+		{"default Docker", nil, 1001, true, ""},
+		{"Docker path", func(_ *ir.Node, o *RunOptions) { o.Runtime = "/usr/bin/docker" }, 1001, true, ""},
+		{"Podman", func(_ *ir.Node, o *RunOptions) { o.Runtime = "/usr/bin/podman" }, 1001, false, ""},
+		{"unknown", func(_ *ir.Node, o *RunOptions) { o.Runtime = "other" }, 1001, false, ""},
+		{"direct", func(_ *ir.Node, o *RunOptions) { o.Launch = false }, 1001, false, ""},
+		{"fetch", func(n *ir.Node, _ *RunOptions) { n.Kind = ir.KindFetch }, 1001, false, ""},
+		{"BuildKit", func(n *ir.Node, _ *RunOptions) { n.BuilderType = ir.BuilderBuildKit }, 1001, false, ""},
+		{"writable source", func(n *ir.Node, _ *RunOptions) { n.SourceReadOnly = false }, 1001, false, ""},
+		{"no output", func(n *ir.Node, _ *RunOptions) { n.WriteDir = "" }, 1001, false, ""},
+		{"root", nil, 0, false, ""},
+		{"rootless daemon", nil, 1001, false, `["name=seccomp,profile=builtin","name=rootless"]`},
+		{"remapped daemon", nil, 1001, false, `["name=userns","name=cgroupns"]`},
+		{"no security options", nil, 1001, false, "null"},
+		{"unreadable daemon", nil, 1001, false, "error"},
+		{"dry run skips the daemon", func(_ *ir.Node, o *RunOptions) { o.DryRun = true }, 1001, true, "error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			n := ir.Node{Kind: ir.KindBuild, BuilderType: ir.BuilderOCIHermetic, SourceReadOnly: true, WriteDir: "out"}
@@ -106,7 +112,16 @@ func TestExecNodeBuildAsCallerAdmission(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(&n, &opts)
 			}
-			err := admitBuildAsCaller(n, opts, tc.uid)
+			info := tc.info
+			if info == "" {
+				info = `["name=seccomp,profile=builtin","name=cgroupns"]`
+			}
+			err := admitBuildAsCaller(n, opts, tc.uid, func() ([]byte, error) {
+				if info == "error" {
+					return nil, fmt.Errorf("daemon unavailable")
+				}
+				return []byte(info + "\n"), nil
+			})
 			if tc.allow && err != nil || !tc.allow && code(err) != e.CodeEngineCapability {
 				t.Fatalf("allow=%t, got %v", tc.allow, err)
 			}

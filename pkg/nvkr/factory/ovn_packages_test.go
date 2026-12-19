@@ -237,3 +237,21 @@ func TestOVNRepositoryIndex(t *testing.T) {
 		})
 	}
 }
+
+// Only the header declares the oversized body, so the size bound alone refuses it.
+func TestOVNRepositoryOversizedMember(t *testing.T) {
+	var buf bytes.Buffer
+	w := tar.NewWriter(&buf)
+	name := ovnFixture("amd64")[0].filename()
+	if err := w.WriteHeader(&tar.Header{Name: "./" + name, Typeflag: tar.TypeReg, Size: 1<<30 + 1}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	err := extractOVN(&buf, dir, ovnFixture("amd64"))
+	if err == nil || !strings.Contains(err.Error(), "invalid OVN member") {
+		t.Fatalf("expected the invalid-member refusal, got %v", err)
+	}
+	if entries, readErr := os.ReadDir(dir); readErr != nil || len(entries) != 0 {
+		t.Fatalf("oversized member created output: %v %v", entries, readErr)
+	}
+}

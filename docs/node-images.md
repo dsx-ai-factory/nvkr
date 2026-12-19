@@ -109,9 +109,10 @@ either field. These packaging checks do not establish a successful native image 
 
 Run `make verify-ovn-repository` from the repository root as a non-root user on native
 Linux AMD64 or ARM64 with the pinned Go version, Git and local rootful Docker.
-Rootless Docker, `userns-remap` and Podman shims are unsupported. Allow network
-access for source, toolchain and APT downloads, and space for the image builds under
-Docker and `TMPDIR`. The check uses fresh temporary directories and needs no KVM.
+Rootless Docker, `userns-remap` and Podman shims are unsupported, and the check refuses
+them before it builds anything. Allow network access for source, toolchain and APT
+downloads, and space for the image builds under Docker and `TMPDIR`. The check uses
+fresh temporary directories and needs no KVM.
 
 The replay runs the chart and Debian builds as the caller so the test can clean up
 the output directories. Production Runs use each image's default user. The check

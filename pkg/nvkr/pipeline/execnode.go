@@ -4,7 +4,9 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,14 +25,49 @@ import (
 // Cleanup retains its independent bounded context.
 const nestedBuildDeadline = 90 * time.Minute
 
-func admitBuildAsCaller(n ir.Node, opts RunOptions, uid int) error {
+func admitBuildAsCaller(n ir.Node, opts RunOptions, uid int, securityOptions func() ([]byte, error)) error {
 	if !opts.Launch || n.Kind != ir.KindBuild || n.BuilderType != ir.BuilderOCIHermetic || !n.SourceReadOnly || n.WriteDir == "" {
 		return e.New(e.CodeEngineCapability, "caller identity requires a launched, isolated OCI build")
 	}
 	if filepath.Base(containerruntime.Default(opts.Runtime)) != "docker" {
 		return e.New(e.CodeEngineCapability, "caller identity requires rootful Docker without user namespace remapping, got %q", opts.Runtime)
 	}
-	return admitIsolatedUser(uid)
+	if err := admitIsolatedUser(uid); err != nil {
+		return err
+	}
+	if opts.DryRun {
+		return nil // a dry run launches nothing, so it needs no daemon
+	}
+	// Rootless and userns-remap daemons map the caller UID away from the
+	// output mount owner; refuse them before any source or toolchain work.
+	raw, err := securityOptions()
+	if err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "reading Docker security options")
+	}
+	var options []string
+	if raw = bytes.TrimSpace(raw); !bytes.HasPrefix(raw, []byte("[")) || json.Unmarshal(raw, &options) != nil {
+		return e.New(e.CodeEngineCapability, "Docker reported no readable security options")
+	}
+	for _, option := range options {
+		for _, field := range strings.Split(option, ",") {
+			if field == "name=rootless" || field == "name=userns" {
+				return e.New(e.CodeEngineCapability, "caller identity requires rootful Docker without user namespace remapping, got %s", field)
+			}
+		}
+	}
+	return nil
+}
+
+// dockerSecurityOptions reads the daemon security options with a bounded call.
+func dockerSecurityOptions(opts RunOptions) func() ([]byte, error) {
+	return func() ([]byte, error) {
+		ctx, cancel := context.WithTimeout(opts.ctx(), 30*time.Second)
+		defer cancel()
+		bounded := opts
+		bounded.Ctx = ctx
+		cmd := execCmd(bounded, containerruntime.Default(opts.Runtime), "info", "--format", "{{json .SecurityOptions}}")
+		return outputOwnedCommand(ctx, cmd)
+	}
 }
 
 // ExecNode executes one validated producer instruction. Launch selects the same
@@ -45,7 +82,7 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 		return nil, err
 	}
 	if opts.BuildAsCaller {
-		if err := admitBuildAsCaller(n, opts, os.Getuid()); err != nil {
+		if err := admitBuildAsCaller(n, opts, os.Getuid(), dockerSecurityOptions(opts)); err != nil {
 			return nil, err
 		}
 	}
