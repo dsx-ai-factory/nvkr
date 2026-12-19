@@ -179,17 +179,28 @@ or Rekor inclusion. That key policy cannot authorize the distinct qualified lane
 proposes a separate `pipeline-attested` public-key consumer mode for a remotely held KMS or Vault Transit
 key. It is not accepted or implemented and has no real-server signing evidence. The Environment/Plan freeze
 provider URI, immutable key version and public-key fingerprint; consumer policy independently pins the
-public key and permitted role, never learning trust from the artifact or producer. Verify exact signature,
-SLSA and CycloneDX subjects/predicates and complete output/index-child membership under that key. A key
-signature does not cryptographically bind GitLab project/ref or OIDC claims: those depend on the key
-service's JWT role binding and authenticated provider/provenance checks in ADR-18. Consumers must accept
-that limit explicitly. No certificate or public-root fallback is permitted. Rekor use, rotation, revocation
-and old-artifact verification follow the explicit decisions in that proposal; no-log mode, if accepted,
-claims no inclusion or trusted signing time. It does not relax keyless checks. Existing loader,
-Cosign/Sigstore/TUF and credential scrubbing stays mandatory: only the admitted release signer may receive
-an explicitly scoped job token/session through a private channel, never producer or verification processes,
-argv, logs, generated files or records. No private key is exported to the job. Consumer scopes are limited
-to authenticity and artifact-publication; full Release/qualification authority remains separate and refused.
+public key and its consumer-selected identity label, never learning trust from the artifact or producer.
+The key version must belong to one project and trust domain with one release binding. Verify exact signature,
+SLSA and CycloneDX subjects/predicates and complete required membership, including every native child of an
+executable index; runnable image indexes retain index-only signing. GitLab project/ref, builder and invocation
+are signer assertions under the key-service boundary. Consumer policy must pin the expected builder under
+ADR-09's proposed addition, without treating that assertion as independent job authentication.
+No certificate or public-root fallback is permitted. Rekor use, rotation, revocation and old-artifact verification
+are decided by ADR-18 §1's open questions D3 and D7; no-log claims neither inclusion nor trusted signing time.
+Rotation removes old-version signing authority before historical key retention; no-log compromise requires
+rejecting every artifact under that version unless separately trusted time permits a cutoff.
+
+Remote-key signing requires a new admitted signer mode. The existing mode requires a private-key mount and
+scrubs provider credentials (`pkg/nvkr/sign/oci_key.go:41` and `pkg/nvkr/sign/oci_key.go:83`). The NVKR
+release-signing owner would exchange the job ID token after admission and give pinned cosign only the
+short-lived session, through one backend-specific environment entry proven in D1.
+It must scrub other provider, loader and trust overrides,
+bound I/O, cancel and join children, clear session storage and suppress credentials from argv, logs and records.
+No signing token/session reaches producers or verifiers, and no private key is exported to a job.
+Consumer scopes would be limited to authenticity and artifact-publication. D9 requires new GitLab-profile
+and expected-builder policy fields plus SDK/CLI enforcement; existing key labels do not enforce that limit
+(`pkg/nvkr/lifecycle/model.go:172` and `pkg/nvkr/lifecycle/model.go:210`). Full Release/qualification remains
+refused by this proposal.
 
 The local publication profile (ADR-18 §8) is a second admitted key mode and the only admitted private-Sigstore and
 interactive modes. Its key mode reuses the Tekton key protocol with the fixed local key identity. Its

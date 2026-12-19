@@ -321,8 +321,6 @@ _Avoid_: Recursive submodule update, release preparation, source-path authority
 The exact generated files and commit manifest that carry an execution plan to a selected execution engine.
 GitHub uses hosted workflow identity; Tekton uses ADR-18's explicit cluster-authenticated execution and
 independent signer keys. No separate qualified renderer or authored transport-plan model is retained.
-ADR-18 §1 separately proposes a remote-key signed GitLab release profile. It is not implemented; consumers
-would independently pin its public key, while project/ref restrictions depend on the key service's JWT role binding.
 The GitLab ordinary unsigned profile uses explicit native runner policy and authenticates current jobs and
 original artifact carriers through its selected provider API. Its complete Plan, required outputs and shared
 lifecycle owners remain unchanged; provider authentication grants no signing or stronger evidence lane.
@@ -335,6 +333,12 @@ unavailable or invalid, without changing producer identities or Build Digests.
 Its disk route covers native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
+
+ADR-18 §1 separately proposes remote-key GitLab signing, subject to ADR-20's proposed registry admission and
+signed per-output publication. It is not accepted or implemented. Consumers would pin the public key and
+expected builder independently; project/ref and invocation remain signer assertions under the key-service
+release binding, protected deployment policy and release-only ephemeral-runner boundary.
+
 Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged
 360-minute execution-class ceiling (ADR-18 §3). Boot, identity, sysconfig, image inputs and the AMD64
 patched installer each declare a 1,800-second allowance. Timed ARC builds bind to a platform-matched

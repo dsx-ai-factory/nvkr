@@ -54,9 +54,11 @@ execution, exact named-output membership and Run finalization. Optional bounded 
 complete returned byte closure under ADR-20. This route stays unsigned and `static-unqualified`, including
 after publication; neither provider authentication nor byte integrity supplies signing or qualification authority.
 ADR-21 separates the fixed generated include namespace from the operator-owned root pipeline.
-ADR-18 §1 separately proposes remote-key GitLab release signing with independently pinned consumer public
-keys. It is not implemented and has no real-server signing evidence; project/ref restrictions depend on
-the key service's JWT role binding rather than a cryptographic job-identity binding in the signature.
+ADR-18 §1 separately proposes remote-key GitLab release signing, dependent on ADR-20's proposed registry
+admission and signed per-output publication. It is not accepted or implemented and has no real-server signing
+evidence. Consumers would pin the public key and expected builder independently. Project/ref and invocation
+remain signer assertions under the key-service release binding, protected deployment policy and release-only
+ephemeral-runner boundary.
 
 The implemented, contract-tested GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
 commit and tree, and a prepared-closure owner for each additional vendor specification and native platform.
