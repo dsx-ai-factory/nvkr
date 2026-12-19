@@ -698,7 +698,7 @@ A downstream disk handoff is **Proposed** and not available. Under ADR-18 §1's 
 subsection, an operator-owned job in the generated child's immediate parent could read one named QCOW2 after both
 the bridge and child finalization succeed. This requires provider authentication of that relationship, the complete
 Run, the original producer result, and the exact bytes; a carrier URL or `complete` field alone is not enough.
-ADR-21 §1 owns the parent seam and its scheduling boundary. ADR-20 §2 keeps disk publication refused, and
+ADR-21 §1 owns the parent seam and its scheduling boundary. ADR-18 §1 refuses disk publication, ADR-20 §2 defers OCI disk publication, and
 `nvkr release pull` reads a publication root rather than these build-only carriers. The proposal stays unsigned
 `static-unqualified`, remains separate from PR #960's proposed runtime owner, and provides no runnable command or
 configuration workaround. Failed or partial Runs, changed jobs, expired artifacts, and sibling substitution must

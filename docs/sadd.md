@@ -71,11 +71,11 @@ binding, including KVM enabled by a preferred build's selected class.
 ADR-18 §1's **Proposed** completed named-disk consumption contract would add a provider-authenticated read for an
 operator-owned job in a generated child's immediate parent, after child finalization succeeds. Lifecycle would join
 complete Run membership with factory's exact output and producer checks and the provider's original jobs and bridge
-link, then stage and rehash only the selected QCOW2 before atomic no-replace delivery. A versioned completion
-binding would preserve the original attempts; today's Run descriptions do not provide this authority. Failed or
+link, then use ADR-36's Run handle to stage and rehash only the selected QCOW2 before atomic no-replace delivery.
+The versioned Run record would add original job and carrier facts; today's descriptions do not provide this authority. Failed or
 partial Runs, changed attempts, missing or expired artifacts, and sibling substitution must fail closed. This
 unsigned `static-unqualified` proposal is unimplemented, separate from PR #960's proposed live runtime owner, and
-admits no publication or serialized runtime capability. ADR-20 keeps GitLab disk publication refused, and ADR-21
+admits no publication or serialized runtime capability. ADR-18 §1 refuses GitLab disk publication, ADR-20 §2 defers OCI disk publication, and ADR-21
 defines the proposed parent seam without changing generated child needs. ADR-19 leaves installer content,
 credentials, and downstream acceptance with the media owner. Provider and runner trust and artifact retention
 limits remain explicit; a successful read would prove named byte integrity at read time, with no boot or signer

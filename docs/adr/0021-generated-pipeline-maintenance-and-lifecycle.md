@@ -452,7 +452,7 @@ output utilities join their native producer subject when authority, prerequisite
 #### Proposed: parent consumer of a completed disk Run
 
 **Lane and maturity:** Proposed and unimplemented for ordinary unsigned GitLab at `static-unqualified`. ADR-18 §1
-owns the authenticated named-disk read, and ADR-20 §2 keeps disk publication refused. This seam does not relax the
+specifies admission to the ADR-36 Run handle. ADR-18 §1 refuses disk publication; ADR-20 §2 defers OCI disk publication. This seam does not relax the
 root grammar, generated namespace, drift checks, or the child's exact job membership.
 
 An operator-owned ordinary parent job would run after the existing successful `strategy: depend` bridge, either
@@ -460,14 +460,15 @@ through a parent-local scheduling dependency with artifact download disabled or 
 barrier. Scheduling alone does not authorize reading any payload. Under ADR-18, the read authenticates the current
 consumer, the selected current bridge's unique downstream child, complete child success, the original finalizer,
 and the Run bindings. The parent pipeline may remain running. Skipped bridges and missing, failed, changed, or
-ambiguous children are errors and never fall back to looking up another pipeline on the same ref. The child stays
-bound to its own `parent_pipeline` source and identity.
+ambiguous children are errors when the consumer runs and never fall back to looking up another pipeline on the same ref. The child stays
+bound to its own `parent_pipeline` source and identity. The consumer rules must match or narrow the bridge rules,
+so a deliberately skipped bridge also skips the consumer. The one-day artifact expiry starts at each child upload;
+manual or delayed consumers have less time to read.
 
 Generated needs and internal carriers stay inside the child. The only proposed path out is the supported
 post-finalization reader, which hides internal artifact paths and validates bytes from the child's original job.
 This adds no `needs:pipeline`, parent artifact input, bridge variable, forwarded token, second trigger, or editable
-generated consumer hook. Both the public operation and the versioned completion binding require implementation and
-tests; this text is not a working YAML recipe. Single-include custom consumers, nested and sibling-child consumers,
+generated consumer hook. The Run handle and extended Run record require implementation and tests; this text is not a working YAML recipe. Single-include custom consumers, nested and sibling-child consumers,
 cross-project access, and later independent pipeline consumption remain deferred for this first step.
 
 ### 2. Drift detection is a fail-closed `--check` twin, run by a separate generated gate

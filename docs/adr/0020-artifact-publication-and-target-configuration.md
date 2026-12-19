@@ -156,7 +156,7 @@ does not establish signer authenticity, qualification or production acceptance.
 **Lane and maturity:** Proposed and unimplemented for ordinary unsigned GitLab at `static-unqualified`. For the
 bounded first step, ADR-18 §1 proposes a post-finalization read rather than disk publication under this unsigned
 publication extension. Refusal of `publication` alongside a GitLab disk output remains in force. Raw carriers and
-completion bindings are not OCI publications, Release roots, boot inventories, signatures, or consumer-policy
+Run completion facts are not OCI publications, Release roots, boot inventories, signatures, or consumer-policy
 receipts.
 
 OCI disk publication is deferred. Admitting it requires the full contract for disk packaging, evidence, complete

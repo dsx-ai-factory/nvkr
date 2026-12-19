@@ -78,14 +78,15 @@ and bound the actual bytes read before decoding, for both local Runs and Release
 ### 3. Open the Run or Release through lifecycle
 
 `Provenance()` and `Output(name, platform).Producer(component)` are design names, not available APIs.
-The caller opens a captured local Run or a digest-pinned Release with a Verification Policy. Lifecycle
-returns a handle for that identity. Consumers can inspect its description and select an exact producer.
+The caller opens a captured local Run or a digest-pinned Release with a Verification Policy. ADR-18 §1 proposes
+opening a GitLab Run through the same handle after provider admission. Lifecycle returns a handle for that identity. Consumers can inspect its description and select an exact producer.
 Existing inspection and export workflows can present these facts. No new command group is needed.
 
 | Operation | What lifecycle checks and permits |
 |---|---|
 | Build-first admission | Preview planned producers without observations. A preview cannot supply bytes or establish completion. Bind again after a successful build. |
 | Local diagnostic capture | Replay captured inputs with a compatible compiler, check completion and output bytes, and recompute the description. This establishes no Release membership. |
+| GitLab Run read (proposed) | Admit the immediate parent consumer, bridge and successful child under ADR-18 §1; check complete Run membership and original jobs, then stage only the selected disk bytes. |
 | Release planning | Authenticate the signed root under policy and check the [ADR-20 membership](0020-artifact-publication-and-target-configuration.md#proposed-release-provenance-member) and SBOM bindings. Return root-authenticated producer claims only. |
 | Release execution | Before staging, perform the ADR-16 artifact-publication check under policy, including required signatures, attestations, SBOMs and payloads. Serve only the selected bytes from that same checked publication. |
 

@@ -331,15 +331,15 @@ and a prepared-closure owner for each additional vendor specification and native
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
 unavailable or invalid, without changing producer identities or Build Digests.
 Its disk route covers native QCOW2 build and observation on protected runners for protected refs.
-ADR-18 §1 proposes a read operation for one named disk from a completed Run. It would run in an operator-owned job
+Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
+binding, including KVM enabled by a preferred build's selected class.
+ADR-18 §1 proposes an ADR-36 Run handle read for one named disk from a completed Run. It would run in an operator-owned job
 in the generated child's immediate parent, after the bridge succeeds. Fresh provider and byte checks would bind the
 complete Run and attempt, Plan, output name, original producer result, platform, raw digest, and size. This is
 unimplemented and unsigned `static-unqualified`. Existing carriers and Run metadata provide no public handoff
-today. ADR-20 keeps disk publication refused and keeps `release pull` restricted to publications. ADR-21 owns the
+today. ADR-18 §1 refuses disk publication; ADR-20 §2 defers OCI disk publication and keeps `release pull` restricted to publications. ADR-21 owns the
 proposed parent seam, and ADR-19 leaves changed media bytes and their acceptance downstream. This read is separate
 from the Run-built runtime proposal in PR #960 and transfers no live runtime receipt or release authority.
-Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
-binding, including KVM enabled by a preferred build's selected class.
 Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged
 360-minute execution-class ceiling (ADR-18 §3). Boot, identity, sysconfig, image inputs and the AMD64
 patched installer each declare a 1,800-second allowance. Timed ARC builds bind to a platform-matched

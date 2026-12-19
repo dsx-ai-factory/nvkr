@@ -162,8 +162,8 @@ grants no internal-runtime receipt transport, Release publication, result reuse,
 
 The full Run is still required even when a downstream job asks for only one output. The read binds that output
 name, Run attempt, Plan, platform, original producer result, digest, and size independently of any equal-digest
-sibling. Only the owning reader may issue an ephemeral local byte-read capability after provider and byte
-authentication. Serialized completion metadata cannot recreate an execution receipt or authorize publication, and
+sibling. The ADR-36 Run handle stages the checked bytes; the committed destination is the end of the read-time integrity
+claim. A later transfer needs its own checks. Serialized Run metadata cannot recreate an execution receipt or authorize publication, and
 no internal tool becomes a delivered output. A downstream media builder owns its changed bytes, producer identity,
 evidence, installer format, secret handling, and operational acceptance; checks on the source disk do not cover its
 result. Sensitive site configuration and credentials must not flow back into the source Run or its public
