@@ -38,13 +38,18 @@ func TestRuntimeSourcePinMatchesCheckout(t *testing.T) {
 	}
 	repo := root
 	if _, err := runtimeSourceGit(ctx, repo, "cat-file", "-e", component.Commit+"^{commit}"); err != nil {
-		shallow, checkErr := runtimeSourceGit(ctx, repo, "rev-parse", "--is-shallow-repository")
-		if checkErr != nil || string(shallow) != "true\n" {
+		// A reviewed pin can be outside the checkout's ancestry, even with
+		// full history. Only the extended test may acquire missing objects.
+		if !testutil.Extended() {
+			shallow, checkErr := runtimeSourceGit(ctx, repo, "rev-parse", "--is-shallow-repository")
+			if checkErr == nil && string(shallow) == "true\n" {
+				testutil.RequireExtended(t)
+			}
 			t.Fatalf("missing runtime source %s in local history: %v", component.Commit, err)
 		}
-		// Only the integration suite may acquire missing history. Keep the
-		// comparison in ordinary tests whenever the checkout contains the pin.
-		testutil.RequireExtended(t)
+		if os.Getenv("GIT_ALLOW_PROTOCOL") == "file" {
+			t.Fatalf("prefetch did not supply runtime source %s: %v", component.Commit, err)
+		}
 		repo = fetchRuntimeSource(t, ctx, component.Repo, component.Commit)
 	}
 	for _, file := range []string{"Dockerfile", "ubuntu-sources.sh", "toolchain.lock.json", "nightly-packer.lock.json"} {

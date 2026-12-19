@@ -513,8 +513,11 @@ Each test runs in one shard, and the gate requires every shard plus the independ
 vulnerability checks to succeed. `make test` and `make check` retain the complete local suite.
 
 The sharder sets `GIT_ALLOW_PROTOCOL=file`. NVKE compiler tests derive chart pins from a local
-Git fixture. Run `NVKR_TEST_EXTENDED=1 go test -count=1 ./pkg/nvkr/lifecycle/inputcontract`
-to compile the same input pairs against the locked upstream commits.
+Git fixture. Merge Gate's `upstream-pins` job fetches the locked public commits before running
+`make test-upstream-pins` with file-only Git. The target sets `NVKR_TEST_EXTENDED=1` for the
+Packer runtime file comparison, NVKE catalog checks and authored input matrix. It runs on
+relevant pull requests and every merge group and push to main. Running the target locally
+requires public Git access unless the pinned sources are already available locally.
 
 Reproduce a shard with `make test-shard TEST_SHARD_GROUP=factory TEST_SHARD_INDEX=0`; group/index values
 match the workflow matrix. CI retains each shard's event stream for seven days and summarizes slow

@@ -175,10 +175,13 @@ When changing locks or Dockerfile sources, update those authored arguments, adva
 source pin, regenerate the dependent Plans and refresh the runtime Build Digests in `local-bindings.json`.
 The catalog contract test checks the Dockerfile defaults and stages, build arguments, platform
 and OCI output. `TestRuntimeSourcePinMatchesCheckout` also compares the Dockerfile, Ubuntu-source
-helper and both locks byte-for-byte with the selected source commit and fails on drift. It uses local Git objects
-when available. In a shallow checkout missing the commit, run
+helper and both locks byte-for-byte with the selected source commit and fails on drift.
+Ordinary tests use local Git objects and skip this comparison if a shallow checkout lacks the commit.
+Merge Gate's `upstream-pins` job fetches the commit before running `make test-upstream-pins`
+on relevant pull requests and every merge group and push to main. To run just the comparison, use
 `NVKR_TEST_EXTENDED=1 go test -count=1 -run '^TestRuntimeSourcePinMatchesCheckout$' ./toolchains/nvkr-packer`
-from the repository root. Only that extended check fetches the revision into test scratch.
+from the repository root. This extended check can fetch a missing commit into test scratch
+even when the checkout is not shallow.
 Review the source diff at the selected commit before accepting the generated identities.
 The former scheduled native-image refresh is retired. Dependency and vulnerability review must
 continue through normal source-lock maintenance: review Go, upstream tool archives and Ubuntu

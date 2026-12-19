@@ -105,6 +105,7 @@ jobs:
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}
       actions: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.actions }}
       pipeline: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.pipeline }}
+      pins: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.pins }}
       notices: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.notices }}
       docs: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.docs }}
       test-matrix: ${{ steps.test-matrix.outputs.matrix }}
@@ -202,6 +203,28 @@ jobs:
               # `make license-header-check` also covers the stamped files here
               # (dependabot, issue templates, the other workflows).
               - '.github/**'
+            pins:
+              # The matrix compiles all authored pairs, not just maintained bundles.
+              - 'inputs/catalogs/**'
+              - 'inputs/definitions/**'
+              - 'inputs/environments/**'
+              - 'inputs/policies/compile-pairs.json'
+              - 'inputs/policies/maintained-generation.json'
+              - 'toolchains/nvkr-packer/**'
+              - 'pkg/nvkr/catalog/**'
+              - 'pkg/nvkr/definition/**'
+              - 'pkg/nvkr/buildgraph/**'
+              - 'pkg/nvkr/factory/**'
+              - 'pkg/nvkr/lifecycle/**'
+              - 'internal/testutil/**'
+              - 'internal/ownedcmd/**'
+              - 'internal/sourcegit/**'
+              - 'scripts/ci-download-modules.sh'
+              - '.github/workflows/merge-gate.yaml'
+              - 'Makefile'
+              - 'go.mod'
+              - 'go.sum'
+              - '.go-version'
             actions:
               - '.github/actionlint.yaml'
               - '.github/workflows/**'
@@ -613,6 +636,80 @@ jobs:
             ${{ runner.temp }}/go-test.jsonl
           retention-days: 7
           if-no-files-found: error
+
+  upstream-pins:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.pins == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Fetch pinned NVKE and Packer sources
+        id: fetch-pins
+        timeout-minutes: 5
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_COUNT: '0'
+          GIT_TERMINAL_PROMPT: '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Accept only full commits. The checkout cannot select the network destinations.
+          nvke=$(yq -er '.pins.nvke.commit' inputs/catalogs/nvke/pins.lock.yaml)
+          deploy=$(yq -er '.pins."nvke-deploy".commit' inputs/catalogs/nvke/pins.lock.yaml)
+          runtime=$(yq -er '.pins."nvkr-runtime".commit' inputs/catalogs/tools/packer-runtime/pins.lock.yaml)
+          for pin in "$nvke" "$deploy" "$runtime"; do
+            [[ $pin =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid source commit' >&2; exit 1; }
+          done
+          fetch() {
+            local directory=$1 repo=$2 status
+            shift 2
+            for attempt in 1 2; do
+              if timeout --kill-after=5s 60s git -C "$directory" -c credential.helper= fetch \
+                --depth=1 --no-tags --no-recurse-submodules --no-write-fetch-head -- \
+                "https://github.com/dsx-ai-factory/$repo.git" "$@" 2>"$RUNNER_TEMP/fetch.log"; then
+                return 0
+              else
+                status=$?
+              fi
+              cat "$RUNNER_TEMP/fetch.log" >&2
+              if [[ $attempt == 2 ]] || { [[ $status != 124 ]] &&
+                ! grep -Eiq 'timed out|timeout|connection reset|early EOF|HTTP [5][0-9]{2}|error: 5[0-9]{2}|could not resolve host' "$RUNNER_TEMP/fetch.log"; }; then
+                return "$status"
+              fi
+            done
+          }
+          git init --bare --template= -q "$RUNNER_TEMP/nvke"
+          fetch "$RUNNER_TEMP/nvke" nvke "$nvke:refs/heads/nvke" "$deploy:refs/heads/nvke-deploy"
+          fetch . nvkr "$runtime"
+      - *restore-modules
+      - *download-modules
+      - name: Compare Packer and NVKE inputs with upstream pins
+        id: check-pins
+        timeout-minutes: 5
+        env:
+          GIT_ALLOW_PROTOCOL: file
+          GIT_CONFIG_COUNT: '2'
+          GIT_CONFIG_KEY_0: url.${{ runner.temp }}/nvke.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/dsx-ai-factory/nvke
+          GIT_CONFIG_KEY_1: url.${{ runner.temp }}/nvke.insteadOf
+          GIT_CONFIG_VALUE_1: https://github.com/dsx-ai-factory/nvke.git
+        run: make test-upstream-pins
+
+  upstream-pins-skip:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.pins != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: echo 'Upstream pin inputs unchanged'
 
   hello:
     needs: [check-paths]
@@ -1080,6 +1177,8 @@ jobs:
       - lint
       - vulnerabilities
       - tests
+      - upstream-pins
+      - upstream-pins-skip
       - hello
       - boot-s3
       - file-sbom
@@ -1140,6 +1239,8 @@ jobs:
             | [
                 {skip: "check-skip", jobs: ["check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom"],
                  run: flag($paths.code; "code classification")},
+                {skip: "upstream-pins-skip", jobs: ["upstream-pins"],
+                 run: flag($paths.pins; "pins classification")},
                 {skip: "management-catalog-skip", jobs: ["management-catalog"],
                  run: flag($paths.management; "management classification")},
                 {skip: "demo-skip", jobs: ["demo"],

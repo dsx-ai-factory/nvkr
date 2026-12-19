@@ -53,7 +53,7 @@ type mergeGateWorkflow struct {
 	Jobs map[string]mergeGateJob `json:"jobs"`
 }
 
-var mergeGateCategories = []string{"management", "demo", "code", "actions", "pipeline", "notices", "docs"}
+var mergeGateCategories = []string{"management", "demo", "code", "actions", "pipeline", "pins", "notices", "docs"}
 
 func TestMergeGateQueueAdmission(t *testing.T) {
 	workflow := readMergeGateWorkflow(t)
@@ -88,6 +88,13 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(filters)); !slices.Equal(got, categories) {
 		t.Fatalf("path filters = %v, want %v", got, categories)
 	}
+	for _, path := range []string{"toolchains/nvkr-packer/**", "inputs/catalogs/**", "inputs/definitions/**", "inputs/environments/**",
+		"inputs/policies/compile-pairs.json", "inputs/policies/maintained-generation.json", "pkg/nvkr/catalog/**",
+		"pkg/nvkr/lifecycle/**", "internal/testutil/**", "Makefile", ".github/workflows/merge-gate.yaml"} {
+		if !slices.Contains(filters["pins"], path) {
+			t.Errorf("upstream-pins must watch %s", path)
+		}
+	}
 	outputs := append(categories, "test-matrix")
 	slices.Sort(outputs)
 	if got := slices.Sorted(maps.Keys(classifier.Outputs)); !slices.Equal(got, outputs) {
@@ -98,6 +105,56 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 			want := "${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs." + category + " }}"
 			if classifier.Outputs[category] != want {
 				t.Fatalf("%s classification = %q, want %q", category, classifier.Outputs[category], want)
+			}
+		})
+	}
+}
+
+func TestMergeGateUpstreamPins(t *testing.T) {
+	job := readMergeGateJobs(t)["upstream-pins"]
+	fetch := mergeGateStepByID(t, job, "fetch-pins")
+	check := mergeGateStepByID(t, job, "check-pins")
+	if job.TimeoutMinutes != 10 || fetch.TimeoutMinutes != 5 || check.TimeoutMinutes != 5 ||
+		check.Run != "make test-upstream-pins" || check.Env["GIT_ALLOW_PROTOCOL"] != "file" {
+		t.Fatal("expected bounded prefetch followed by the file-only upstream comparison")
+	}
+	for _, tc := range []struct {
+		name, pin, diagnostic string
+		calls, exit           int
+	}{
+		{"success", strings.Repeat("a", 40), "", 2, 0},
+		{"transient", strings.Repeat("b", 40), "connection reset", 3, 0},
+		{"permanent", strings.Repeat("c", 40), "not our ref", 1, 128},
+		{"invalid pin", "--upload-pack", "", 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for tool, script := range map[string]string{
+				"yq":  `echo "$PIN"`,
+				"git": `[ "$1" = init ] || exit 99`,
+				"timeout": `
+[ "$1 $2" = "--kill-after=5s 60s" ] || exit 99
+echo "$*" >>calls
+if [ -n "$DIAGNOSTIC" ] && [ "$(wc -l <calls)" -eq 1 ]; then
+  echo "$DIAGNOSTIC" >&2
+  exit 128
+fi`,
+			} {
+				if err := os.WriteFile(filepath.Join(root, tool), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, code := runMergeGateStep(t, fetch, root, []string{"PIN=" + tc.pin, "DIAGNOSTIC=" + tc.diagnostic})
+			raw, err := os.ReadFile(filepath.Join(root, "calls"))
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if code != tc.exit || strings.Count(string(raw), "\n") != tc.calls {
+				t.Fatalf("exit %d, calls %s: %s", code, raw, out)
+			}
+			if code == 0 && (!strings.Contains(string(raw), "nvke.git "+tc.pin+":refs/heads/nvke "+tc.pin+":refs/heads/nvke-deploy") ||
+				!strings.Contains(string(raw), "nvkr.git "+tc.pin+"\n")) {
+				t.Fatalf("wrong source selection: %s", raw)
 			}
 		})
 	}
@@ -219,6 +276,7 @@ var mergeGatePairs = []struct {
 	{"demo-skip", "demo", []string{"demo"}, false},
 	{"actionlint-skip", "actions", []string{"actionlint"}, false},
 	{"workflows-regen-skip", "pipeline", []string{"workflows-regen"}, false},
+	{"upstream-pins-skip", "pins", []string{"upstream-pins"}, false},
 	{"notices-regen-skip", "notices", []string{"notices-regen"}, false},
 	{"docs-skip", "docs", []string{"docs"}, false},
 	{"analyze-skip", "code", []string{"analyze"}, true},
@@ -236,6 +294,14 @@ type mergeGateInputs struct {
 // newMergeGateInputs returns the consistent gate run for the given
 // classifier outputs: each selected check succeeds and its companion is skipped.
 func newMergeGateInputs(outputs map[string]string, fork bool) mergeGateInputs {
+	// A fixture may select only the categories it exercises. Supply explicit
+	// false values for the rest; preserve malformed values for rejection tests.
+	outputs = maps.Clone(outputs)
+	for _, category := range mergeGateCategories {
+		if _, ok := outputs[category]; !ok {
+			outputs[category] = "false"
+		}
+	}
 	in := mergeGateInputs{checkPaths: "success", outputs: outputs, fork: fork, results: map[string]string{}}
 	for _, pair := range mergeGatePairs {
 		jobResult, skipResult := "skipped", "success"
