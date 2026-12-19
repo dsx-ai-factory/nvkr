@@ -140,10 +140,7 @@ func TestReleaseNKTPRetainsHelmForPackaging(t *testing.T) {
 
 func testNKTPRetainedHelm(t *testing.T, componentName, version, dependencies, packageArgs string) {
 	t.Helper()
-	cat, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cat := recordedTestCatalog(t, "../../../inputs/catalogs/nvke")
 	component := cat.Components[componentName]
 	realCopy, err := exec.LookPath("cp")
 	if err != nil {

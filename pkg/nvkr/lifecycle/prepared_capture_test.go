@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -112,7 +113,7 @@ func TestExecuteLocalHandsCapturedInputsToFactory(t *testing.T) {
 }
 
 func TestPreparedRunAdmitsLocalDiagnosticCapture(t *testing.T) {
-	prepared, err := PrepareCapturedFiles(t.Context(), "../../..", "docs/examples/nvke-tutorial/definition-amd64.yaml",
+	prepared, err := PrepareCapturedFiles(t.Context(), nvkefixture.Root(t), "docs/examples/nvke-tutorial/definition-amd64.yaml",
 		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "capture-admission")
 	if err != nil {
 		t.Fatal(err)

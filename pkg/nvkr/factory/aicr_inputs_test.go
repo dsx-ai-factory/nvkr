@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -365,11 +366,7 @@ func assertAICRSourceProducer(t *testing.T, cat *catalog.Catalog, producer, fetc
 
 func aicrInputTestRoot(t *testing.T) {
 	t.Helper()
-	root, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(root)
+	t.Chdir(nvkefixture.Root(t))
 }
 
 func compileAICRInput(t *testing.T, file, environment string) *Plan {

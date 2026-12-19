@@ -154,7 +154,7 @@ func TestMergeGateModuleProxyConsumers(t *testing.T) {
 		}
 	}
 	slices.Sort(consumers)
-	want := []string{"analyze", "boot-s3", "check", "file-sbom", "hello", "lint", "notices-regen", "tests", "vulnerabilities", "workflows-regen"}
+	want := []string{"analyze", "boot-s3", "check", "file-sbom", "hello", "lint", "notices-regen", "tests", "upstream-pins", "vulnerabilities", "workflows-regen"}
 	if !slices.Equal(consumers, want) {
 		t.Fatalf("module proxy consumers = %v, want %v", consumers, want)
 	}

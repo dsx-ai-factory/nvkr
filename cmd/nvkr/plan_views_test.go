@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/runpresenter"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -51,6 +52,7 @@ func TestRunPlanTUIProgressRoutes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			wantPlan := tc.plan
 			if wantPlan == nil {
+				t.Chdir(nvkefixture.Root(t))
 				var err error
 				wantPlan, err = lifecycle.CompileFiles(t.Context(), tc.flags[1], tc.flags[3], factoryGeneratorVersion())
 				if err != nil {

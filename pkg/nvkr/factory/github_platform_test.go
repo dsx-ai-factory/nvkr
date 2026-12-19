@@ -210,7 +210,7 @@ func TestDeployCLIOutputsUseIndependentNativeBuilds(t *testing.T) {
 	if len(definition.Outputs) != 9 {
 		t.Fatalf("required outputs = %d, want nine", len(definition.Outputs))
 	}
-	base, sourceCommit := controllerCatalogFixture(t, "inputs/catalogs/nvke")
+	base, sourceCommit := controllerCatalogFixture(t)
 	for _, output := range definition.Outputs {
 		if output.Catalog != nil {
 			t.Fatalf("deploy output %s uses a different source catalog", output.Name)

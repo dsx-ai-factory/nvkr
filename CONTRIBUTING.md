@@ -35,13 +35,15 @@ make ci-check      # every merge-gate check that runs locally
 `make ci-check` runs every check in the merge gate (`.github/workflows/merge-gate.yaml`) that can run locally:
 the `make check` code gate (format, Definition location, license header, vet, lint,
 shellcheck, CI tooling tests, fast tests and Go vulnerability checks), the binary build, actionlint,
-third-party notices drift, generated-workflow drift, the Fern docs check and the hello container demo (requires running Docker). Workflow drift needs network access
-to the public NVKE source, and the docs check needs Node and the Fern CLI. CodeQL and the DCO App run only on
+third-party notices drift, generated-workflow drift, upstream pin checks, the Fern docs check and the hello
+container demo (requires running Docker). Workflow drift needs network access to the public NVKE source.
+`make test-upstream-pins` needs access to the public NVKE and NVKR repositories unless the pinned commits
+are available locally. The docs check needs Node and the Fern CLI. CodeQL and the DCO App run only on
 GitHub. A test in `internal/cicontract` fails when the Makefile's `CI_CHECKS` list and the make targets the
 merge gate runs differ, so add a new hosted check to both.
 
 On a pull request the merge gate runs only the checks whose inputs changed; `make ci-check` runs all of
-them. Run `make ci-check` before opening a PR; without NVKE access, run `make check` and `make build` and say
+them. Run `make ci-check` before opening a PR; without upstream access, run `make check` and `make build` and say
 which hosted checks you could not run. The vulnerability check needs access to the Go vulnerability
 database; see the [maintainer procedure](docs/cve-management.md) for triage and scope.
 

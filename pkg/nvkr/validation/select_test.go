@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
@@ -227,7 +228,7 @@ func TestStagedMember(t *testing.T) {
 // The shipped nvkectl registrations select their inputs from a real planned
 // preview of the tutorial Definition, as build-first does before building.
 func TestShippedRegistrationsSelectFromARealPreview(t *testing.T) {
-	prepared, err := lifecycle.PrepareCapturedFiles(t.Context(), "../../..", "docs/examples/nvke-tutorial/definition-amd64.yaml",
+	prepared, err := lifecycle.PrepareCapturedFiles(t.Context(), nvkefixture.Root(t), "docs/examples/nvke-tutorial/definition-amd64.yaml",
 		"docs/examples/nvke-tutorial/environment-local-amd64.yaml", "test", "select-preview")
 	if err != nil {
 		t.Fatal(err)

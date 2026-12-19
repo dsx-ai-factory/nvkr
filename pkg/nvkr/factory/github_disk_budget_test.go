@@ -6,12 +6,12 @@ package factory
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -471,7 +471,7 @@ func timedDiskPlan(t *testing.T, envPath string, sysconfigSeconds uint64) *Plan 
 }
 
 func TestGitHubDiskTwoNewTimeoutsWithoutReclaim(t *testing.T) {
-	t.Chdir("../../..")
+	t.Chdir(nvkefixture.Root(t))
 	for _, environment := range []string{"github-development", "github-nvke-disks"} {
 		t.Run(environment, func(t *testing.T) {
 			plan := timedDiskPlan(t, "inputs/environments/"+environment+".yaml", 0)
@@ -490,7 +490,7 @@ func TestGitHubDiskTwoNewTimeoutsWithoutReclaim(t *testing.T) {
 }
 
 func TestGitHubDiskTimedMaterials(t *testing.T) {
-	t.Chdir("../../..")
+	t.Chdir(nvkefixture.Root(t))
 	const envPath = "inputs/environments/github-development.yaml"
 	plan := timedDiskPlan(t, envPath, 600)
 	bundle, err := RenderGitHub(t.Context(), plan)
@@ -575,10 +575,8 @@ func TestGitHubDiskTimedMaterials(t *testing.T) {
 // boundary, including both maintained composites. Every declared material keeps
 // its native class and the full provider, staging and cleanup reserves.
 func TestMaintainedNVKEDiskDeadlinesPreserveReserves(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := nvkefixture.Root(t)
+	nvkefixture.RebindNightly(t, repo)
 	t.Chdir(repo)
 	for _, tc := range []struct {
 		name, definition, environment string
