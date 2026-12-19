@@ -50,25 +50,35 @@ yq() {
 }
 git() {
   if [[ $1 == -C ]]; then
+    [[ -d $2 ]] || return 99
     if [[ -f $2/complete ]]; then echo recovered; else echo "$sha"; fi
   fi
 }
 sleep() { printf %s "$1" >> "$RUNNER_TEMP/delays"; }
 timeout() {
   [[ $1 == --kill-after=10s && $2 == *s && ${2%s} -gt 0 && ${2%s} -le 180 ]] || return 99
+  local budget=${2%s}
   shift 2
+  if [[ $1 == git ]]; then echo "Git output must not become part of the path"; fi
   local operation
   case "$*" in
-    "git fetch -q --filter=blob:none --depth 1 origin $sha") touch fetched; operation=fetch ;;
+    "git fetch -q --filter=blob:none --depth 1 origin $sha")
+      # Advance Bash's clock without sleeping. Checkout must share this deadline.
+      fetch_budget=$budget
+      SECONDS=$((SECONDS + 7))
+      operation=fetch ;;
     "git sparse-checkout set --cone "*) return 0 ;;
     "git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD")
-      [[ -f fetched ]] || return 99
+      (( budget <= fetch_budget - 7 )) || return 99
       mkdir -p nktp nvcb/chart
       operation=checkout ;;
     "helm dependency build nktp --skip-refresh")
       [[ -d nktp && -d nvcb/chart ]] || return 99
       echo "Saving charts"; operation=dependencies ;;
-    "helm pull "*) touch "$out/downloads/test-1.tgz"; operation=pull ;;
+    "helm pull "*)
+      # This call runs outside the substitutions that clear ERR themselves.
+      [[ -z $(trap -p ERR) ]] || return 99
+      touch "$out/downloads/test-1.tgz"; operation=pull ;;
     "helm repo add "*) operation=repo ;;
     "helm package "*) touch "$out/downloads/test-1.0.0.tgz" "$out/downloads/postgresql-1.0.0.tgz"; return 0 ;;
     "bash "*/hack/package-chart.sh*) touch "$out/downloads/cluster-api-provider-provisioned-1.0.0.tgz"; return 0 ;;
@@ -97,13 +107,15 @@ timeout() {
 		{"silent failure", "checkout", "", 1, 20, "NVKR-E-FETCH-FAILED", ""},
 		{"missing object", "checkout", promisor, 128, 20, "NVKR-E-FETCH-FAILED", ""},
 		{"mixed errors", "fetch", connection + "\nfatal: authentication failed", 128, 20, "NVKR-E-FETCH-FAILED", ""},
+		{"permanent refusal", "fetch", "fatal: unable to access 'https://github.com/example/fixture': Failed to connect to github.com port 443: Permission denied", 128, 20, "NVKR-E-FETCH-FAILED", ""},
+		{"pack truncated", "fetch", "error: RPC failed; curl 18 transfer closed with 219 bytes remaining to read\nerror: 209 bytes of body are still expected\nfetch-pack: unexpected disconnect while reading sideband packet\nfatal: protocol error: bad pack header", 128, 30, "connection failed fetching capnico (attempt 3/3)", "12"},
 		{"connection exhaustion", "fetch", connection, 128, 30, "NVKR-E-UNAVAILABLE: connection failed fetching capnico (attempt 3/3)", "12"},
 		// Recovery must reach the real tree comparison, which rejects the deliberately wrong tree once.
 		{"connection recovers", "checkout", connection + "\n\n" + promisor, 128, 16, "source tree differs from lock", "1"},
 		{"header timeout", "dependencies", "Save error occurred:  " + header + "\nError: " + header, 1, 31, "timed out fetching management-nktp dependencies (attempt 3/3)", "12"},
 		{"bad lock", "dependencies", "Error: the lock file is out of sync with Chart.yaml", 1, 20, "NVKR-E-FETCH-FAILED", ""},
 		{"pull timeout", "pull", "", 124, 31, "timed out fetching postgresql-chart (attempt 1/1)", ""},
-		{"repository timeout", "repo", "", 137, 31, "timed out fetching management-0 (attempt 1/1)", ""},
+		{"repository timeout", "repo", "", 137, 31, "timed out fetching https://example.invalid (attempt 1/1)", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()

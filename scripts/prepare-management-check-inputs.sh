@@ -75,7 +75,9 @@ timed_git() {
   local remaining=$(( $1 - SECONDS ))
   shift
   (( remaining > 0 )) || return 124
-  timeout --kill-after=10s "${remaining}s" git "$@"
+  # Only the selected directory belongs on the substitution pipe. Keep Git
+  # descendants from holding it open after the monitored process exits.
+  LC_ALL=C timeout --kill-after=10s "${remaining}s" git "$@" >/dev/null
 }
 fetch_git_tree() (
   local dir deadline=$((SECONDS + 180))
@@ -172,7 +174,7 @@ fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
 index=0
 while IFS= read -r repository; do
   [[ $repository == https://* ]] || fail 'unsupported remote chart repository'
-  retry_fetch once "management-$index" timeout --kill-after=10s 120s helm repo add "management-$index" "$repository" || exit $?
+  retry_fetch once "$repository" timeout --kill-after=10s 120s helm repo add "management-$index" "$repository" || exit $?
   index=$((index + 1))
 done < <(yq -o=json -I=0 '.' "$source_dir/nktp/Chart.lock" | jq -r '[.dependencies[].repository | select(startswith("file://") | not)] | unique[]')
 (

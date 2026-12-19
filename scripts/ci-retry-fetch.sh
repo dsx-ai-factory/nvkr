@@ -2,12 +2,18 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Require a transport diagnostic and reject mixed failures. An indented Go
-# response body or Git's secondary missing-blob message is not itself cause.
+# Require a transport diagnostic and reject mixed failures. Git often reports
+# a second protocol error after losing a connection. It is not itself cause.
 fetch_failure() {
   awk -v tool="$1" '
     /^[[:space:]]*$/ || (tool == "go" && /^\t/) { next }
-    tool == "git" && (/^remote:/ || /^fatal: could not fetch [0-9a-f]+ from promisor remote$/) { next }
+    tool == "git" {
+      if (/^(remote: *(fatal|error|remote error):|((fatal|error): *)?remote error:)/) { permanent = 1; next }
+      if (/^remote:/ || /^fatal: could not fetch [0-9a-f]+ from promisor remote$/ ||
+          /^fatal: expected (flush after ref listing|\047packfile\047)$/ ||
+          /^error: [0-9]+ bytes of body are still expected$/ ||
+          /^fatal: (protocol error: bad pack header|the remote end hung up unexpectedly|fetch-pack: invalid index-pack output)$/) next
+    }
     {
       line = tolower($0)
       # Reject any other 4xx even when the RPC and curl statuses disagree.
@@ -15,9 +21,23 @@ fetch_failure() {
       gsub(/(http |returned error: )429/, "", response)
     }
     line ~ /authentication failed|permission denied|certificate|checksum mismatch|not our ref|couldn.t find remote ref|authorization failed|unsupported protocol/ ||
+    line ~ /no space left on device|disk quota exceeded|read-only file system/ ||
     response ~ /(http |returned error: )4[0-9][0-9]/ { permanent = 1; next }
+    tool == "git" && sub(/^(fatal|error): rpc failed; /, "", line) {
+      if (line ~ /^curl 28 /) { timeout = 1; next }
+      if (line ~ /^http (429|5[0-9][0-9]) curl 22 / ||
+          line ~ /^curl (18|52|55|56|6 could not resolve host:|7 failed to connect to) / ||
+          line ~ /^curl 7 gnutls recv error \(-110\): the tls connection was non-properly terminated\.$/ ||
+          line ~ /^curl 35 openssl ssl_read: error:[0-9a-f]+:ssl routines::unexpected eof while reading, errno 0$/ ||
+          line ~ /^curl 92 http\/2 stream [0-9]+ was not closed cleanly: (internal_error|cancel|refused_stream|enhance_your_calm)( |$)/) {
+        if (line ~ /timed out/) timeout = 1
+        else connection = 1
+        next
+      }
+      permanent = 1; next
+    }
     /Client\.Timeout exceeded while awaiting headers\)?$/ ||
-    line ~ /: (operation timed out|connection timed out|i\/o timeout|tls handshake timeout)( |$)/ { reason = "timeout"; next }
+    line ~ /: (operation timed out|connection timed out|i\/o timeout|tls handshake timeout)( |$)/ { timeout = 1; next }
     /reading https?:\/\/[^ ]+: (408|429|500|502|503|504) / ||
     /stream error: stream ID [0-9]+; (INTERNAL_ERROR|REFUSED_STREAM)(; received from peer)?$/ ||
     /http2: server sent GOAWAY and closed the connection;/ ||
@@ -25,12 +45,12 @@ fetch_failure() {
     ((tool == "go" || line ~ /: (get|read) "https?:\/\//) && line ~ /: (unexpected eof|eof)$/) ||
     line ~ /: (could not resolve host:|failed to connect to |temporary failure in name resolution$|no such host$)/ ||
     line ~ /: (the requested url returned error: |failed to fetch .* : |http )(429|5[0-9][0-9])( |$)/ ||
-    (tool == "git" && /^(fatal: early EOF|fetch-pack: unexpected disconnect while reading sideband packet)$/) ||
-    (tool == "git" && /^error: RPC failed; (HTTP (429|5[0-9][0-9]) curl 22 |curl (18|28|52|55|56) |curl 92 HTTP\/2 stream [0-9]+ was not closed cleanly: (INTERNAL_ERROR|CANCEL|REFUSED_STREAM|ENHANCE_YOUR_CALM))/) {
-      reason = "connection"; next
+    (tool == "git" && line ~ /: (send failure: broken pipe|openssl ssl_(connect|read): connection reset by peer( in connection to .*|, errno [0-9]+)?)$/) ||
+    (tool == "git" && /^(fatal: early EOF|fetch-pack: unexpected disconnect while reading sideband packet)$/) {
+      connection = 1; next
     }
     { permanent = 1 }
-    END { if (!permanent) print reason }
+    END { if (!permanent) print (timeout ? "timeout" : connection ? "connection" : "") }
   '
 }
 
