@@ -102,9 +102,11 @@ Older composers at the retained
 [`v0.23.0` pin](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/packer/scripts/compose-image-inputs.py#L21)
 and [DOCA adaptation pin](https://github.com/dsx-ai-factory/nvke/blob/82c8b7e8a3d4fa0ca301cb8eead4a6abea043755/os-image/packer/scripts/compose-image-inputs.py#L21)
 iterate only five fixed `ARCHIVE_BINDINGS` and ignore all three OS-config bindings. The frozen TCG and
-local-KVM overlays therefore pair the v0.23.0 image with its v0.23.0 composer and omit those unsupported
+ARM64 local-KVM overlays therefore pair the v0.23.0 image with its v0.23.0 composer and omit those unsupported
 bindings; their Definitions and runtime mappings retain only the consumed material closure. The DOCA adaptation also omits them while it retains its older composer. These older composers
 continue staging the loose configuration files consumed by their matching provisioning scripts.
+The AMD64 KVM selection follows the maintained release pins and uses the base catalog's current composer
+and all three OS-config bindings.
 
 In `inputs/catalogs/nvke`, the provisioned-provider chart, seed PostgreSQL chart and their
 in-Run packaging runtime share the independent `nvke-provisioned-provider` source.

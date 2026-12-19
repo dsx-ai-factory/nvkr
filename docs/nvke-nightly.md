@@ -52,6 +52,11 @@ committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
 has its separate maintenance owner, including its post-squash canonical-main re-pin.
 
+The AMD64 KVM selection uses the maintained image-inputs producer. It builds the
+`nvke-os` publisher binary, passes the frozen NVKE commit SHA as `--version`, and
+consumes the node sysconfig, boot and identity package archives selected by the
+Definition.
+
 ## Reproduce build preparation
 
 On native Linux AMD64 or ARM64, run `make nightly-preflight` from the repository

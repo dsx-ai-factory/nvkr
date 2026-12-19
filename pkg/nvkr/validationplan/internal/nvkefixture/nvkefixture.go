@@ -106,24 +106,64 @@ func writeRepo(t testing.TB, dir, toolVersions string) Repository {
 			}
 		}
 	}
-	git := func(args ...string) string {
-		cmd := exec.Command("git", append([]string{
-			"-c", "user.name=fixture", "-c", "user.email=fixture@example.test",
-			"-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.DevNull,
-		}, args...)...)
-		cmd.Dir = dir
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
-			"GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z"}
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	git := func(args ...string) string { return runGit(t, dir, args...) }
 	git("init", "-q", "-b", "main")
 	git("add", "-A")
 	git("commit", "-q", "-m", "fixture")
 	return Repository{Dir: dir, Commit: git("rev-parse", "HEAD"), Tree: git("rev-parse", "HEAD^{tree}")}
+}
+
+func runGit(t testing.TB, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{
+		"-c", "user.name=fixture", "-c", "user.email=fixture@example.test",
+		"-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.DevNull,
+	}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// Child adds a second commit to the repository, on its own branch, and returns the repository at that commit. The
+// commit's lock files are exactly locks: a lock directory named there loses its old files, and everything else is as it
+// was. The repository stays checked out at its own commit, and either commit can be fetched by its hash, as a hosting
+// service allows. Call it only on a repository the test made with RepoWith, never on the one Repo shares.
+func (r Repository) Child(t testing.TB, locks map[string][]string) Repository {
+	t.Helper()
+	shared.Lock()
+	sharedDir, on := shared.dir, shared.on
+	shared.Unlock()
+	if on && r.Dir == sharedDir {
+		t.Fatal("Child changes a repository; use RepoWith for a repository the test owns")
+	}
+	runGit(t, r.Dir, "config", "uploadpack.allowAnySHA1InWant", "true")
+	runGit(t, r.Dir, "checkout", "-q", "-b", "child")
+	for lockDir, versions := range locks {
+		if err := os.RemoveAll(filepath.Join(r.Dir, filepath.FromSlash(lockDir))); err != nil {
+			t.Fatal(err)
+		}
+		for _, arch := range []string{"amd64", "arm64"} {
+			for _, v := range versions {
+				full := filepath.Join(r.Dir, filepath.FromSlash(lockDir), arch, v+".lock")
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte("locked\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	runGit(t, r.Dir, "add", "-A")
+	runGit(t, r.Dir, "commit", "-q", "-m", "child")
+	child := Repository{Dir: r.Dir, Commit: runGit(t, r.Dir, "rev-parse", "HEAD"), Tree: runGit(t, r.Dir, "rev-parse", "HEAD^{tree}")}
+	runGit(t, r.Dir, "checkout", "-q", "main")
+	return child
 }
 
 // ClearGitConfigEnv removes the GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n and
