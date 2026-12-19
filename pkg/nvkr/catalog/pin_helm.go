@@ -336,7 +336,8 @@ func (transport helmTransport) RoundTrip(request *http.Request) (*http.Response,
 			return nil, closeErr
 		}
 		if _, err := v1.ParseIndexManifest(bytes.NewReader(body)); err != nil {
-			return nil, e.Wrap(e.CodeFetchFailed, err, "parsing Helm OCI index")
+			// Do not unwrap parser EOF: the registry client would retry malformed bytes.
+			return nil, e.New(e.CodeFetchFailed, "parsing Helm OCI index: %v", err)
 		}
 		response.Body = io.NopCloser(bytes.NewReader(body))
 	}

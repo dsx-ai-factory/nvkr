@@ -33,6 +33,7 @@ func TestAcquisitionCatalogHTTPCode(t *testing.T) {
 		exit      int
 	}{
 		{"503", 503, false, e.CodeUnavailable, 30}, {"429", 429, false, e.CodeUnavailable, 30},
+		{"408", 408, false, e.CodeUnavailable, 30},
 		{"404", 404, false, e.CodeFetchFailed, 20}, {"auth", 403, false, e.CodeFetchFailed, 20},
 		{"truncated", 200, true, e.CodeUnavailable, 30},
 	} {
@@ -100,6 +101,11 @@ func TestAcquisitionSourcePinCodes(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+			tags, err := ListTags(t.Context(), "https://fixture.invalid/repo")
+			assertCatalogContractCode(t, err, tc.code)
+			if tags != nil || e.ExitCode(err) != tc.exit {
+				t.Fatalf("tags=%v exit=%d want %d", tags, e.ExitCode(err), tc.exit)
+			}
 			pin, err := ResolvePin(t.Context(), Source{Repo: "https://fixture.invalid/repo"}, "v1.0.0")
 			assertCatalogContractCode(t, err, tc.code)
 			if pin.Commit != "" || e.ExitCode(err) != tc.exit {
@@ -218,6 +224,16 @@ func TestAcquisitionPinTreeSSHTimeout(t *testing.T) {
 		exit             int
 	}{
 		{"timeout", "ssh: connect to host fixture.invalid port 22: Connection timed out\nfatal: Could not read from remote repository.", 3, e.CodeTimeout, 31},
+		{"OpenSSL read reset", "fatal: unable to access '<url>': OpenSSL SSL_read: Connection reset by peer, errno 104", 3, e.CodeUnavailable, 30},
+		{"OpenSSL connect reset", "fatal: unable to access '<url>': OpenSSL SSL_connect: Connection reset by peer in connection to github.com:443", 3, e.CodeUnavailable, 30},
+		{"SSH temporary DNS", "ssh: Could not resolve hostname github.com: Temporary failure in name resolution", 3, e.CodeUnavailable, 30},
+		{"SSH missing DNS", "ssh: Could not resolve hostname github.com: Name or service not known", 1, e.CodeFetchFailed, 20},
+		{"RPC curl 6", "error: RPC failed; curl 6 Could not resolve host: github.com", 3, e.CodeUnavailable, 30},
+		{"RPC curl 7", "error: RPC failed; curl 7 Failed to connect to github.com port 443", 3, e.CodeUnavailable, 30},
+		{"verify hostname timeout", "ssh: connect to host verify.example.com port 22: Connection timed out\nfatal: Could not read from remote repository.", 3, e.CodeTimeout, 31},
+		{"verify hostname temporary DNS", "ssh: Could not resolve hostname verify.example.com: Temporary failure in name resolution", 3, e.CodeUnavailable, 30},
+		{"verify hostname auth", "ssh: connect to host verify.example.com port 22: Permission denied\nfatal: early EOF", 1, e.CodeFetchFailed, 20},
+		{"verify hostname certificate", "ssh: connect to host verify.example.com port 22: certificate verification failed\nfatal: early EOF", 1, e.CodeFetchFailed, 20},
 		{"auth", "git@fixture.invalid: Permission denied (publickey).\nfatal: Could not read from remote repository.", 1, e.CodeFetchFailed, 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

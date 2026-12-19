@@ -78,7 +78,7 @@ func Transient(err error) (e.Code, bool) {
 
 	var registry *transport.Error
 	if errors.As(err, &registry) {
-		return e.CodeUnavailable, registry.StatusCode == http.StatusTooManyRequests ||
+		return e.CodeUnavailable, registry.StatusCode == http.StatusRequestTimeout || registry.StatusCode == http.StatusTooManyRequests ||
 			(registry.StatusCode >= 500 && registry.StatusCode < 600)
 	}
 	var network net.Error

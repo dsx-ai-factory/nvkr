@@ -249,7 +249,7 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 // path is held descriptor-relative with O_NOFOLLOW; renameat replaces a pre-existing
 // destination symlink itself instead of following it to a host target. Every error
 // unlinks only the private temporary file and leaves any prior destination untouched.
-// HTTP 429 and 500–699 responses get up to four attempts with cancellable 5/20/60-second waits.
+// HTTP 408, 429 and 500–699 responses get up to four attempts with cancellable 5/20/60-second waits.
 func downloadVerify(ctx context.Context, url, root, relative, want string) (string, int64, error) {
 	return downloadVerifyWithRetry(ctx, url, root, relative, want, &http.Client{}, waitDownloadRetry)
 }
@@ -309,6 +309,11 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 			sum, size, err := writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
 			// Observe cancellation during Close before classifying a failed download.
 			_ = resp.Body.Close()
+			// Failed private-file cleanup remains authoritative after cancellation.
+			var cleanup *downloadCleanupFailure
+			if errors.As(err, &cleanup) {
+				return sum, size, err
+			}
 			return sum, size, mapCancellation(ctx, err, "downloading "+url)
 		}
 		// Retry only transient HTTP responses, closing each body before waiting.
@@ -316,7 +321,7 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 		if err := ctx.Err(); err != nil {
 			return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", url)
 		}
-		retryable := resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
+		retryable := resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
 		if !retryable {
 			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)
 		}
@@ -340,6 +345,14 @@ func waitDownloadRetry(ctx context.Context, delay time.Duration) error {
 		return nil
 	}
 }
+
+// downloadCleanupFailure is issued only when private-file cleanup fails. It lets
+// the HTTPS owner retain that failure without changing cancellation precedence
+// for ordinary body errors or digest mismatches observed before response close.
+type downloadCleanupFailure struct{ cause error }
+
+func (failure *downloadCleanupFailure) Error() string { return failure.cause.Error() }
+func (failure *downloadCleanupFailure) Unwrap() error { return failure.cause }
 
 // writeVerifiedDownload is shared by HTTPS files and OCI archive blobs. It never
 // unpacks or transforms the stream; only the verified exact bytes are published.
@@ -379,7 +392,7 @@ func writeVerifiedDownload(ctx context.Context, source io.Reader, location, root
 		unlinkErr := unix.Unlinkat(int(parent.Fd()), temporaryName, 0)
 		cleaned = true
 		if cleanupErr := errors.Join(closeErr, unlinkErr); cleanupErr != nil {
-			return "", 0, e.Wrap(e.CodeFetchFailed, errors.Join(copyErr, cleanupErr), "downloading %s and cleaning up private download", location)
+			return "", 0, e.Wrap(e.CodeFetchFailed, &downloadCleanupFailure{cause: errors.Join(copyErr, cleanupErr)}, "downloading %s and cleaning up private download", location)
 		}
 		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, copyErr), copyErr, "downloading %s", location), "downloading "+location)
 	}

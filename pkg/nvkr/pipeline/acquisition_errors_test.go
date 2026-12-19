@@ -74,10 +74,6 @@ func TestAcquisitionSourceRetryCodes(t *testing.T) {
 					<-ctx.Done()
 					return ctx.Err()
 				}
-				if tc.name == "5xx" {
-					// A response may arrive after scheduling or I/O takes more than 1ms.
-					time.Sleep(5 * time.Millisecond)
-				}
 				return &exec.ExitError{Stderr: []byte(tc.stderr)}
 			}, func(context.Context, time.Duration) error { return nil }, nil, false)
 			if code(err) != tc.code || e.ExitCode(err) != tc.exit || calls != tc.attempts {
@@ -96,6 +92,7 @@ func TestAcquisitionBlobCodes(t *testing.T) {
 		exit      int
 	}{
 		{"503", 503, false, e.CodeUnavailable, 30}, {"429", 429, false, e.CodeUnavailable, 30},
+		{"408", 408, false, e.CodeUnavailable, 30},
 		{"404", 404, false, e.CodeFetchFailed, 20}, {"auth", 403, false, e.CodeFetchFailed, 20},
 		{"truncated", 200, true, e.CodeUnavailable, 30}, {"mismatch", 200, false, e.CodeVerifyFailed, 22},
 	} {
@@ -149,7 +146,7 @@ func TestAcquisitionHTTPSReadCodes(t *testing.T) {
 	}{
 		{"temporary DNS", &net.DNSError{IsTemporary: true}, e.CodeUnavailable, 30},
 		{"read timeout", &net.DNSError{IsTimeout: true}, e.CodeTimeout, 31},
-		{"missing DNS", &net.DNSError{IsNotFound: true}, e.CodeFetchFailed, 20},
+		{"missing DNS", &net.OpError{Op: "dial", Err: &net.DNSError{IsNotFound: true}}, e.CodeFetchFailed, 20},
 		{"EOF", io.ErrUnexpectedEOF, e.CodeUnavailable, 30},
 		{"deadline", context.DeadlineExceeded, e.CodeTimeout, 31},
 	} {
@@ -175,8 +172,11 @@ func TestAcquisitionHTTPSReadCodes(t *testing.T) {
 
 func TestAcquisitionDownloadCleanupPrecedence(t *testing.T) {
 	for _, mode := range []string{"HTTPS", "OCI"} {
-		for _, cleanupFails := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/cleanupFails=%t", mode, cleanupFails), func(t *testing.T) {
+		for _, tc := range []struct{ cleanupFails, canceled, cancelOnClose bool }{{false, false, false}, {true, false, false}, {false, true, false}, {true, true, false}, {true, false, true}} {
+			cleanupFails := tc.cleanupFails
+			t.Run(fmt.Sprintf("%s/cleanupFails=%t/canceled=%t/close=%t", mode, cleanupFails, tc.canceled, tc.cancelOnClose), func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
 				root := t.TempDir()
 				body := releaseExecutableRoundTripReader(func([]byte) (int, error) {
 					if cleanupFails {
@@ -194,6 +194,10 @@ func TestAcquisitionDownloadCleanupPrecedence(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
+					if tc.canceled {
+						cancel()
+						return 0, errors.Join(io.ErrUnexpectedEOF, ctx.Err())
+					}
 					return 0, io.ErrUnexpectedEOF
 				})
 				roundTripper := releaseExecutableRoundTripper(func(r *http.Request) (*http.Response, error) {
@@ -201,25 +205,38 @@ func TestAcquisitionDownloadCleanupPrecedence(t *testing.T) {
 					if r.URL.Path == "/v2/" {
 						reader = strings.NewReader("")
 					}
-					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(reader), Request: r}, nil
+					responseBody := io.NopCloser(reader)
+					if tc.cancelOnClose && r.URL.Path != "/v2/" {
+						responseBody = &downloadResponseBody{Reader: reader, onClose: cancel}
+					}
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: responseBody, Request: r}, nil
 				})
 				var err error
 				var sum string
 				var size int64
 				if mode == "HTTPS" {
-					sum, size, err = downloadVerifyWithRetry(t.Context(), "https://fixture.invalid/file", root, "file", sha256Of(nil), &http.Client{Transport: roundTripper}, func(context.Context, time.Duration) error { t.Fatal("unexpected retry"); return nil })
+					sum, size, err = downloadVerifyWithRetry(ctx, "https://fixture.invalid/file", root, "file", sha256Of(nil), &http.Client{Transport: roundTripper}, func(context.Context, time.Duration) error { t.Fatal("unexpected retry"); return nil })
 				} else {
 					previous := remote.DefaultTransport
 					remote.DefaultTransport = roundTripper
 					defer func() { remote.DefaultTransport = previous }()
-					sum, size, err = downloadOCIBlobVerify(t.Context(), "oci-blob://fixture.invalid/charts/demo@"+sha256Of(nil), root, "file", sha256Of(nil))
+					sum, size, err = downloadOCIBlobVerify(ctx, "oci-blob://fixture.invalid/charts/demo@"+sha256Of(nil), root, "file", sha256Of(nil))
 				}
 				want := e.CodeUnavailable
+				if tc.canceled {
+					want = e.CodeTimeout
+				}
 				if cleanupFails {
 					want = e.CodeFetchFailed
 				}
-				if code(err) != want || !errors.Is(err, io.ErrUnexpectedEOF) || sum != "" || size != 0 {
+				if code(err) != want || ((!tc.canceled || cleanupFails) && !errors.Is(err, io.ErrUnexpectedEOF)) || sum != "" || size != 0 {
 					t.Fatalf("sum=%s size=%d code=%s want=%s error=%v", sum, size, code(err), want, err)
+				}
+				if tc.canceled && !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancellation cause missing: %v", err)
+				}
+				if tc.cancelOnClose && ctx.Err() != context.Canceled {
+					t.Fatal("response close did not cancel the caller")
 				}
 				if cleanupFails && !errors.Is(err, syscall.EISDIR) && !errors.Is(err, syscall.EPERM) {
 					t.Fatalf("cleanup cause missing: %v", err)

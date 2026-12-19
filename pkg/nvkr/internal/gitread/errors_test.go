@@ -16,6 +16,12 @@ func TestFailureCodePermanentDiagnosticPrecedence(t *testing.T) {
 		code         e.Code
 		exit         int
 	}{
+		{"permission mixed", "fatal: permission denied\nfatal: early EOF", e.CodeFetchFailed, 20},
+		{"credential mixed", "fatal: credential helper failed\nfatal: early EOF", e.CodeFetchFailed, 20},
+		{"authorization mixed", "fatal: authorization failed\nfatal: early EOF", e.CodeFetchFailed, 20},
+		{"protocol mixed", "fatal: unsupported protocol\nfatal: early EOF", e.CodeFetchFailed, 20},
+		{"ref mixed", "fatal: not our ref\nfatal: early EOF", e.CodeFetchFailed, 20},
+		{"curl slow", "error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec transferred the last 30 seconds", e.CodeTimeout, 31},
 		{"interrupted", "fatal: early EOF", e.CodeUnavailable, 30},
 		{"missing repository", "fatal: repository not found\nfatal: early EOF", e.CodeFetchFailed, 20},
 		{"missing repository URL", "fatal: repository 'https://fixture.invalid/repo' not found\nfatal: early EOF", e.CodeFetchFailed, 20},

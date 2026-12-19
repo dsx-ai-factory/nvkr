@@ -5,11 +5,16 @@ package registryread
 
 import (
 	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"syscall"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
 func TestTransientProxyConnect(t *testing.T) {
@@ -19,6 +24,9 @@ func TestTransientProxyConnect(t *testing.T) {
 		code e.Code
 		want bool
 	}{
+		{"missing DNS dial", &net.OpError{Op: "dial", Err: &net.DNSError{IsNotFound: true}}, "", false},
+		{"joined unknown", fmt.Errorf("outer: %w", errors.Join(io.EOF, errors.New("local failure"))), "", false},
+		{"408", &transport.Error{StatusCode: http.StatusRequestTimeout}, e.CodeUnavailable, true},
 		{"refused dial", &net.OpError{Op: "proxyconnect", Err: &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}}, e.CodeUnavailable, true},
 		{"certificate failure", &net.OpError{Op: "proxyconnect", Err: x509.UnknownAuthorityError{}}, "", false},
 	} {
