@@ -104,6 +104,9 @@ func TestExecNodeBuildAsCallerAdmission(t *testing.T) {
 		{"remapped daemon", nil, 1001, false, `["name=userns","name=cgroupns"]`},
 		{"no security options", nil, 1001, false, "null"},
 		{"unreadable daemon", nil, 1001, false, "error"},
+		{"empty security options", nil, 1001, true, "[]"},
+		{"object answer", nil, 1001, false, `{"name":"rootless"}`},
+		{"non-string option", nil, 1001, false, "[1]"},
 		{"dry run skips the daemon", func(_ *ir.Node, o *RunOptions) { o.DryRun = true }, 1001, true, "error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -173,5 +176,21 @@ func TestExecNodeVerifyIsNoop(t *testing.T) {
 	res, err := (Local{}).ExecNode(ir.Node{ID: "verify", Kind: ir.KindVerify}, RunOptions{Ctx: context.Background()})
 	if err != nil || res != nil {
 		t.Fatalf("verify node is orchestration, exec-node should no-op: %v %v", res, err)
+	}
+}
+
+func TestAdmitCallerIdentityRuntime(t *testing.T) {
+	if err := AdmitCallerIdentityRuntime(t.Context(), "/usr/bin/podman"); code(err) != e.CodeEngineCapability {
+		t.Fatalf("expected Docker-only refusal, got %v", err)
+	}
+	//nolint:staticcheck // the nil context is the case under test
+	if err := AdmitCallerIdentityRuntime(nil, ""); err == nil {
+		t.Fatal("nil context admitted")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := admitCallerDaemon(ctx, func() ([]byte, error) { return nil, ctx.Err() })
+	if code(err) != e.CodeTimeout {
+		t.Fatalf("canceled probe: want %s, got %v", e.CodeTimeout, err)
 	}
 }

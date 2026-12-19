@@ -143,6 +143,10 @@ func TestOVNRepositoryReplay(t *testing.T) {
 	if err := pipeline.AdmitIsolatedCommandUser(); err != nil {
 		t.Fatal(err)
 	}
+	// Refuse a rootless or remapped daemon before any producer fetches or builds.
+	if err := pipeline.AdmitCallerIdentityRuntime(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
 	fixture, err := filepath.Abs("testdata/ovn-repository")
 	if err != nil {
 		t.Fatal(err)
