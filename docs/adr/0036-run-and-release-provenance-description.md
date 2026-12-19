@@ -83,7 +83,8 @@ and bound the actual bytes read before decoding, for both local Runs and Release
 For local Runs, `PreparedRun.PreviewProvenance()` describes the planned native builds.
 `CaptureLocalDiagnosticArtifacts` checks the saved Run and returns a handle with `Provenance()` and
 `Output(name, platform)`. The selected output's `Producer(component)` returns detached facts subject
-to §4. Existing capture restrictions still apply. The Release handle remains design only.
+to §4. Existing capture restrictions still apply. The Release handle remains design only. ADR-18 §1 proposes
+opening a GitLab Run through the same handle after provider admission.
 The caller opens a captured local Run or a digest-pinned Release with a Verification Policy. Lifecycle
 returns a handle for that identity. Consumers can inspect its description and select an exact producer.
 Existing inspection and export workflows can present these facts. No new command group is needed.
@@ -92,6 +93,7 @@ Existing inspection and export workflows can present these facts. No new command
 |---|---|
 | Build-first admission | Preview planned producers without observations. A preview cannot supply bytes or establish completion. Bind again after a successful build. |
 | Local diagnostic capture | Replay captured inputs with a compatible compiler, check completion and output bytes, and recompute the description. This establishes no Release membership. |
+| GitLab Run read (proposed) | Admit the immediate parent consumer, bridge and successful child under ADR-18 §1; check complete Run membership and original jobs, then stage only the selected disk bytes. |
 | Release planning | Authenticate the signed root under policy and check the [ADR-20 membership](0020-artifact-publication-and-target-configuration.md#proposed-release-provenance-member) and SBOM bindings. Return root-authenticated producer claims only. Read aggregate entries without opening output-local roots. |
 | Release execution | Before staging, perform the ADR-16 artifact-publication check under policy, including required signatures, attestations, SBOMs and payloads. For a per-output v6 Release, the check includes re-checking each aggregate entry against its output-local root. Serve only the selected bytes from that same checked publication. |
 
