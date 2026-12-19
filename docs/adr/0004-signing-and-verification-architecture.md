@@ -1,6 +1,7 @@
 # ADR-04 — Signing & verification architecture
 
-- **Decision status:** Accepted (2026-11-14)
+- **Decision status:** Accepted (2026-11-14); §5's key-based GitLab consumer-policy extension is proposed
+  for maintainer review (2026-12-17).
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -173,6 +174,34 @@ snapshots the role's mounted private key in private operation storage, strips pr
 disables transparency upload, and re-verifies the exact subject/predicate using the pinned executable and
 selected public key. Its records include the exact public-key byte digest and claim no Fulcio certificate
 or Rekor inclusion. That key policy cannot authorize the distinct qualified lane or replace member checks.
+
+**Proposed GitLab key policy:** ADR-18 §1's [signed GitLab release profile](0018-pipeline-ir-and-ci-adapter-emission.md#proposed-signed-gitlab-release-profile)
+proposes a separate `pipeline-attested` public-key consumer mode for a remotely held KMS or Vault Transit
+key. It is not accepted or implemented and has no real-server signing evidence. The Environment/Plan freeze
+provider URI, immutable key version and public-key fingerprint; consumer policy independently pins the
+public key and its consumer-selected identity label, never learning trust from the artifact or producer.
+The key version must belong to one project and trust domain with one release binding. Verify exact signature,
+SLSA and CycloneDX subjects/predicates and complete required membership, including every native child of an
+executable index; runnable image indexes retain index-only signing. GitLab project/ref, builder and invocation
+are signer assertions under the key-service boundary. Consumer policy must pin the expected builder under
+ADR-09's proposed addition, without treating that assertion as independent job authentication.
+No certificate or public-root fallback is permitted. Rekor use, rotation, revocation and old-artifact verification
+are decided by ADR-18 §1's open questions D3 and D7; no-log claims neither inclusion nor trusted signing time.
+Rotation removes old-version signing authority before historical key retention; no-log compromise requires
+rejecting every artifact under that version unless separately trusted time permits a cutoff.
+
+Remote-key signing requires a new admitted signer mode. The existing mode requires a private-key mount and
+scrubs provider credentials (`pkg/nvkr/sign/oci_key.go:41` and `pkg/nvkr/sign/oci_key.go:83`). The NVKR
+release-signing owner would exchange the job ID token after admission and give pinned cosign only the
+short-lived session, through one backend-specific environment entry proven in D1.
+It must scrub other provider, loader and trust overrides,
+bound I/O, cancel and join children, clear session storage and suppress credentials from argv, logs and records.
+No signing token/session reaches producers or verifiers, and no private key is exported to a job.
+Consumer scopes would be limited to authenticity and artifact-publication. D9 requires new GitLab-profile
+and expected-builder policy fields plus SDK/CLI enforcement; existing key labels do not enforce that limit
+(`pkg/nvkr/lifecycle/model.go:172` and `pkg/nvkr/lifecycle/model.go:210`). Full Release/qualification remains
+refused by this proposal.
+
 The local publication profile (ADR-18 §8) is a second admitted key mode and the only admitted private-Sigstore and
 interactive modes. Its key mode reuses the Tekton key protocol with the fixed local key identity. Its
 private-Sigstore mode verifies against an operator-selected trusted root bound by digest, with
