@@ -72,6 +72,11 @@ else
 	@echo 'ERROR: nightly-preflight requires native Linux and Docker' >&2; exit 1
 endif
 
+.PHONY: verify-ovn-repository
+verify-ovn-repository: go-version-check ## Select the native NVKE disk, build OVN debs, import them and compare the Packages index (Linux, Docker).
+	@go test -list '^TestOVNRepositoryReplay$$' ./pkg/nvkr/factory | grep -Fx TestOVNRepositoryReplay
+	NVKR_VERIFY_OVN_REPOSITORY=1 go test -count=1 -v -timeout=125m -run '^TestOVNRepositoryReplay$$' ./pkg/nvkr/factory
+
 .PHONY: demo-check
 demo-check: go-version-check ## Check the separate NVKE demo module (format, vet, build, test, lint, vulnerabilities).
 	$(MAKE) -C demos/nvke check

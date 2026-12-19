@@ -43,6 +43,11 @@ GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linu
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
 skip on non-Linux hosts, including macOS; the merge gate requires both native Linux architectures.
 
+Run [`make verify-ovn-repository`](docs/node-images.md#replay-the-ovn-repository-import)
+as a non-root user on native Linux AMD64 or ARM64 with the pinned Go version, Git
+and local rootful Docker without user namespace remapping. It needs network access
+for downloads and space for image builds in Docker and `TMPDIR`. It does not need KVM.
+
 To check nightly build preparation on native Linux AMD64 or ARM64, run
 [`make nightly-preflight`](docs/nvke-nightly.md#reproduce-build-preparation)
 separately. It needs a container-backed Docker Buildx builder and network access
