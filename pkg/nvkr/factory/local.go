@@ -442,7 +442,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	var outputMu sync.Mutex
 	options.Stdout = lockedLocalWriter{mu: &outputMu, Writer: options.Stdout}
 	options.Stderr = lockedLocalWriter{mu: &outputMu, Writer: options.Stderr}
-	options.producers, err = pipeline.NewNodeSession(ctx)
+	options.producers, err = pipeline.NewLocalNodeSession(ctx, options.Workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -734,8 +734,19 @@ func finishLocalRun(result *LocalRunResult, producers localProducerSessionCloser
 				"local Run failed and closing disk results also failed")
 		}
 	}
+	var sessionErr error
 	if producers != nil {
-		producers.Close()
+		if local, ok := producers.(interface{ CloseWithError() error }); ok {
+			sessionErr = local.CloseWithError()
+			returnErr = joinFactoryCleanupError(returnErr, sessionErr, "closing local producer session")
+		} else {
+			producers.Close()
+		}
+	}
+	// A session cleanup failure also discards the result at the Run boundary.
+	// Its retained payloads then have no caller to close them.
+	if completed && sessionErr != nil {
+		returnErr = joinFactoryCleanupError(returnErr, result.Close(), "closing discarded local disk results")
 	}
 	return returnErr
 }

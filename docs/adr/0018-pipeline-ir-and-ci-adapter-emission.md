@@ -1748,6 +1748,14 @@ complete-Plan execute-node admission. Hosted source fetch delegates through a pr
 same producer primitive. Neither path converts a whole producer report into a second scheduling result model.
 Source receipts remain reusable; result slots and completeness still belong to each exact named output.
 
+Within one local Run, concurrent fetches share one pristine Git seed per exact repository URL,
+commit and tree, using the hosted key. Each consumer verifies its receipt, objects and tree before
+reuse, then vendors independently. Missing, changed or unsafe seeds fail with `verify-failed`
+without another fetch. Private seeds are removed after the Run's operations join and are never
+shared across Runs or processes. SourcePreparation instructions, including pinned submodules,
+are excluded and fetch independently. Local credentials and isolation retain their existing rules;
+producer identities, Build Digests, Plans and generated bundles are unchanged.
+
 `run local --native-only` opts into build-only execution on `linux/amd64` or `linux/arm64`.
 Factory validates the full unchanged Plan before computing a pure selection for the host. Invalid records in
 skipped branches still fail validation. `Plan.ExecutionFor` is the only owner of execution platform, including
