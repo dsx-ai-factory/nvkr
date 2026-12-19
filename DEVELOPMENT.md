@@ -36,8 +36,9 @@ make check
 ```
 
 `make ci-check` runs every merge-gate check that can run locally: the code gate plus the build, actionlint,
-notices drift, workflow drift, Fern docs and throwaway-S3 boot publication checks. Workflow drift re-reads the
-pinned NVKE source, so it needs network access to the public NVKE repository; the docs check needs Node and the
+notices drift, workflow drift, upstream pins, Fern docs and throwaway-S3 boot publication checks. Workflow
+drift reads the public NVKE repository. `make test-upstream-pins` needs network access to the public NVKE
+and NVKR repositories unless the pinned commits are available locally. The docs check needs Node and the
 Fern CLI; `make test-boot-s3` needs Docker, `openssl`, `curl` and a Docker Hub image pull. CodeQL runs only on
 GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linux AMD64 or ARM64 and
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
@@ -529,8 +530,8 @@ measured in an actual Run.
 Merge Gate shares public Go downloads for the root module across test shards and other checks.
 The cache key covers `.go-version`, `go.mod` and `go.sum`. On a cache miss in a non-pull-request run
 or a pull request that changes code, `check-paths` fills the shared cache once and gives that download
-45 seconds. The participating root-module jobs (check, lint, tests, vulnerabilities, hello, boot-s3,
-file-sbom, workflows-regen, notices-regen and analyze) restore it and use the files as a local proxy,
+45 seconds. The participating root-module jobs (check, lint, tests, upstream-pins, vulnerabilities, hello,
+boot-s3, file-sbom, workflows-regen, notices-regen and analyze) restore it and use the files as a local proxy,
 so Go verifies them in the runner's own module cache. If the fill takes longer, the cache is
 unavailable or no fill ran, those jobs download and verify independently. Each cache step has a
 one-minute limit; a step that reaches it fails its job, so rerun that job.

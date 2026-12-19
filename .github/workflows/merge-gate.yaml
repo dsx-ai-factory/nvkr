@@ -204,22 +204,12 @@ jobs:
               # (dependabot, issue templates, the other workflows).
               - '.github/**'
             pins:
-              # The matrix compiles all authored pairs, not just maintained bundles.
-              - 'inputs/catalogs/**'
-              - 'inputs/definitions/**'
-              - 'inputs/environments/**'
-              - 'inputs/policies/compile-pairs.json'
-              - 'inputs/policies/maintained-generation.json'
-              - 'toolchains/nvkr-packer/**'
-              - 'pkg/nvkr/catalog/**'
-              - 'pkg/nvkr/definition/**'
-              - 'pkg/nvkr/buildgraph/**'
-              - 'pkg/nvkr/factory/**'
-              - 'pkg/nvkr/lifecycle/**'
-              - 'internal/testutil/**'
-              - 'internal/ownedcmd/**'
-              - 'internal/sourcegit/**'
-              - 'scripts/ci-download-modules.sh'
+              # Cover all authored pairs and the packages and tools used to compile them.
+              - 'inputs/**'
+              - 'internal/**'
+              - 'pkg/**'
+              - 'scripts/**'
+              - 'toolchains/**'
               - '.github/workflows/merge-gate.yaml'
               - 'Makefile'
               - 'go.mod'

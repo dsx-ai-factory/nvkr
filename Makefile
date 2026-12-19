@@ -201,7 +201,6 @@ test-shard: ci-test-shard ## Reproduce one CI test shard (TEST_SHARD_GROUP and T
 .PHONY: test-upstream-pins
 test-upstream-pins: go-version-check ## Compare Packer files and NVKE inputs with the pinned public sources.
 	NVKR_TEST_EXTENDED=1 go test -count=1 -timeout=4m -p=1 \
-		-run '^Test(RuntimeSourcePinMatchesCheckout|CompileAuthoredDefinitions|DescribeAcquiredExecutableAndOCIArchive|NativeCatalogsShareLinuxArchitectures|NativeHelmVendorPinsMatchTheSharedTools|NativeHelmVendorsExecuteHostFromWorkspace|ReleaseNKTPRetainsHelmForPackaging|NVKENightlyConsumersStayReleaseAligned|NVKEV1CatalogStampsUpstreamModuleTag)$$' \
 		./toolchains/nvkr-packer ./pkg/nvkr/catalog ./pkg/nvkr/lifecycle/inputcontract
 
 .PHONY: test-race

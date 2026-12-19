@@ -88,9 +88,8 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(filters)); !slices.Equal(got, categories) {
 		t.Fatalf("path filters = %v, want %v", got, categories)
 	}
-	for _, path := range []string{"toolchains/nvkr-packer/**", "inputs/catalogs/**", "inputs/definitions/**", "inputs/environments/**",
-		"inputs/policies/compile-pairs.json", "inputs/policies/maintained-generation.json", "pkg/nvkr/catalog/**",
-		"pkg/nvkr/lifecycle/**", "internal/testutil/**", "Makefile", ".github/workflows/merge-gate.yaml"} {
+	for _, path := range []string{"inputs/**", "internal/**", "pkg/**", "scripts/**", "toolchains/**",
+		"Makefile", "go.mod", "go.sum", ".go-version", ".github/workflows/merge-gate.yaml"} {
 		if !slices.Contains(filters["pins"], path) {
 			t.Errorf("upstream-pins must watch %s", path)
 		}
@@ -118,14 +117,28 @@ func TestMergeGateUpstreamPins(t *testing.T) {
 		check.Run != "make test-upstream-pins" || check.Env["GIT_ALLOW_PROTOCOL"] != "file" {
 		t.Fatal("expected bounded prefetch followed by the file-only upstream comparison")
 	}
+	for key, want := range map[string]string{
+		"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+		"GIT_CONFIG_COUNT": "0", "GIT_TERMINAL_PROMPT": "0",
+	} {
+		if got := fetch.Env[key]; got != want {
+			t.Errorf("fetch-pins %s = %q, want %q", key, got, want)
+		}
+	}
+	pin := strings.Repeat("a", 40)
 	for _, tc := range []struct {
 		name, pin, diagnostic string
+		status                int
+		persistent            bool
 		calls, exit           int
 	}{
-		{"success", strings.Repeat("a", 40), "", 2, 0},
-		{"transient", strings.Repeat("b", 40), "connection reset", 3, 0},
-		{"permanent", strings.Repeat("c", 40), "not our ref", 1, 128},
-		{"invalid pin", "--upload-pack", "", 0, 1},
+		{"success", pin, "", 0, false, 2, 0},
+		{"transient", pin, "connection reset", 128, false, 3, 0},
+		{"persistent transient", pin, "connection reset", 128, true, 2, 128},
+		{"timeout without diagnostic", pin, "", 124, false, 3, 0},
+		{"persistent timeout", pin, "", 124, true, 2, 124},
+		{"permanent", pin, "not our ref", 128, false, 1, 128},
+		{"invalid pin", "--upload-pack", "", 0, false, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -135,16 +148,19 @@ func TestMergeGateUpstreamPins(t *testing.T) {
 				"timeout": `
 [ "$1 $2" = "--kill-after=5s 60s" ] || exit 99
 echo "$*" >>calls
-if [ -n "$DIAGNOSTIC" ] && [ "$(wc -l <calls)" -eq 1 ]; then
-  echo "$DIAGNOSTIC" >&2
-  exit 128
+if [ "$PERSISTENT" = true ] || [ "$(wc -l <calls)" -eq 1 ]; then
+  printf %s "$DIAGNOSTIC" >&2
+  exit "$STATUS"
 fi`,
 			} {
 				if err := os.WriteFile(filepath.Join(root, tool), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
-			out, code := runMergeGateStep(t, fetch, root, []string{"PIN=" + tc.pin, "DIAGNOSTIC=" + tc.diagnostic})
+			out, code := runMergeGateStep(t, fetch, root, []string{
+				"PIN=" + tc.pin, "DIAGNOSTIC=" + tc.diagnostic,
+				fmt.Sprintf("STATUS=%d", tc.status), fmt.Sprintf("PERSISTENT=%t", tc.persistent),
+			})
 			raw, err := os.ReadFile(filepath.Join(root, "calls"))
 			if err != nil && !os.IsNotExist(err) {
 				t.Fatal(err)

@@ -34,17 +34,31 @@ func TestLocalChartPins(t *testing.T) {
 			if _, err := catalog.LoadContext(t.Context(), catalog.Dir(dir)); err != nil {
 				t.Fatal(err)
 			}
-			// Simulate a release bump without changing the shared beta tree.
-			for _, key := range []string{"temporal-chart", "temporal-chart-native-site"} {
-				pin := lock.Artifacts[key]
-				pin.Tag = "99.98.97"
-				lock.Artifacts[key] = pin
+			// Distinct bumps catch both stale versions and reads from the wrong pin.
+			charts := []struct{ name, key, version string }{
+				{"nktp", "nktp-chart-ngc", "99.98.1"},
+				{"postgresql", "postgresql-chart", "99.98.2"},
+				{"spire", "spire-chart", "99.98.3"},
+				{"spire-crds", "spire-crds-chart", "99.98.4"},
+				{"temporal", "temporal-chart", "99.98.5"},
+			}
+			for _, chart := range charts {
+				for _, key := range []string{chart.key, chart.key + "-native-site"} {
+					pin := lock.Artifacts[key]
+					pin.Tag = chart.version
+					lock.Artifacts[key] = pin
+				}
 			}
 			repo := strings.TrimSuffix(strings.TrimPrefix(os.Getenv("GIT_CONFIG_KEY_0"), "url."), ".insteadOf")
 			writeChartPins(t, repo, lock)
-			raw, err := os.ReadFile(filepath.Join(repo, "deploy/nico/temporal/release.yaml"))
-			if err != nil || !strings.Contains(string(raw), `version: "99.98.97"`) {
-				t.Fatalf("chart version did not follow the lock: %v", err)
+			for _, chart := range charts {
+				raw, err := os.ReadFile(filepath.Join(repo, "deploy/nico", chart.name, "release.yaml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(raw), `version: "`+chart.version+`"`) {
+					t.Errorf("%s chart did not follow lock version %s", chart.name, chart.version)
+				}
 			}
 		})
 		if os.Getenv("GIT_ALLOW_PROTOCOL") != "https" {
