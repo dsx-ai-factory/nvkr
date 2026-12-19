@@ -40,6 +40,11 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - name: Download Go modules
+        timeout-minutes: 2
+        env:
+          GOTOOLCHAIN: local
+        run: bash scripts/ci-download-modules.sh
       - name: Run the same quick E2E as local development
         run: make e2e-quick
       - name: Retain logs and unsigned qualification
