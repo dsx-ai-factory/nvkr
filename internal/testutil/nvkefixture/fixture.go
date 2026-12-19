@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package nvkefixture supplies local Git-backed NVKE inputs for compiler tests.
+// Root and Catalog change Git configuration with t.Setenv. Neither callers
+// nor their ancestors may use t.Parallel.
 package nvkefixture
 
 import (
@@ -51,7 +53,7 @@ func Catalog(t testing.TB) *catalog.Catalog {
 	return cat
 }
 
-// RebindNightly updates the overlay that names the copied catalog by digest.
+// RebindNightly updates the overlay after Root (or a caller) repins the copied catalog.
 func RebindNightly(t testing.TB, root string) {
 	t.Helper()
 	directory := filepath.Join(root, "inputs/catalogs/nvke")
@@ -119,25 +121,7 @@ func pin(t testing.TB, dir, root string) {
 	if err := os.WriteFile(chart, []byte(strings.ReplaceAll(string(raw), "name: nke-controller", "name: nvke-controller")), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// The release also installs NKTP from NGC instead of an in-tree path. The
-	// shared fixture keeps the path form for the beta local-chart test.
-	nktp := filepath.Join(repo, "deploy/nico/nktp/release.yaml")
-	raw, err = os.ReadFile(nktp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	localChart := "chart:\n  name: nktp\n  # No version: the chart at path carries its own, and a release that\n  # carries the chart decides.\n  path: ../../nktp/deploy/charts/nktp\n"
-	if !strings.Contains(string(raw), localChart) {
-		t.Fatal("beta NKTP fixture no longer declares the expected local chart")
-	}
-	nktpVersion := lock.Artifacts["nktp-chart-ngc"].Tag
-	if nktpVersion == "" || lock.Artifacts["nktp-chart-ngc-native-site"].Tag != nktpVersion {
-		t.Fatal("the release and native-site NKTP chart pins must select one nonempty version")
-	}
-	externalChart := fmt.Sprintf("chart:\n  name: nktp\n  version: %q\n  repository: https://helm.ngc.nvidia.com/nvidia\n", nktpVersion)
-	if err := os.WriteFile(nktp, []byte(strings.Replace(string(raw), localChart, externalChart, 1)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeChartPins(t, repo, lock)
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_COUNT", "0")
@@ -190,3 +174,33 @@ func pin(t testing.TB, dir, root string) {
 }
 
 var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// The beta tree supplies the layout, not the release versions. In particular,
+// the release consumes NKTP from a chart repository, not an in-tree path.
+func writeChartPins(t testing.TB, repo string, lock *catalog.PinLock) {
+	t.Helper()
+	for _, name := range []string{"nktp", "postgresql", "spire", "spire-crds", "temporal"} {
+		key := name + "-chart"
+		if name == "nktp" {
+			key += "-ngc"
+		}
+		pin := lock.Artifacts[key]
+		if pin.Chart == nil || pin.Chart.Name != name || pin.Tag == "" || lock.Artifacts[key+"-native-site"].Tag != pin.Tag {
+			t.Fatalf("expected matching release and native-site pins for %s", name)
+		}
+		path := filepath.Join(repo, "deploy/nico", name, "release.yaml")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, rest, chart := strings.Cut(string(raw), "\nchart:\n")
+		_, after, release := strings.Cut(rest, "\nrelease:\n")
+		if !chart || !release {
+			t.Fatalf("missing chart or release in %s", path)
+		}
+		data := fmt.Sprintf("%s\nchart:\n  name: %s\n  version: %q\n  repository: %q\nrelease:\n%s", before, name, pin.Tag, pin.Chart.Repository, after)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

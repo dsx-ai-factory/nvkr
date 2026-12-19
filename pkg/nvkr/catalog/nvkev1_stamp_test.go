@@ -34,7 +34,7 @@ func TestNVKEV1CatalogStampsUpstreamModuleTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Derive upstream's stamps independently from the validated source snapshot,
+	// Derive upstream's stamps independently from the recorded source pin,
 	// never from a moving release literal, wall-clock time or the local checkout.
 	want := map[string]string{
 		"NVKECTL_VERSION": StripTagPrefix(pin.Tag),
