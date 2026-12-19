@@ -37,7 +37,7 @@ func TestOSWorkflowBootSmokePublishedRepo(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		for _, scenario := range []string{"published tree", "missing archive", "missing tree", "traversal", "oversize"} {
 			t.Run(arch+"/"+scenario, func(t *testing.T) {
-				if scenario != "missing archive" && pythonErr != nil {
+				if pythonErr != nil {
 					t.Skip("boot smoke extraction requires Python 3.12 or later")
 				}
 				root := t.TempDir()
@@ -56,56 +56,49 @@ func TestOSWorkflowBootSmokePublishedRepo(t *testing.T) {
 					}
 				}
 				files := map[string]string{"debs/dists/binary-" + arch + "/Packages": "fixture\n"}
-				// A different attempt must never satisfy the selected attempt.
+				attempt := "fixture-attempt"
 				if scenario == "missing archive" {
-					decoy := filepath.Join(candidate, ".nvkr/runs/other-attempt/nvke-node-image-"+arch+"/out/nvke-image-inputs-diagnostic")
-					if err := os.MkdirAll(decoy, 0700); err != nil {
+					// A valid archive from a different attempt must not satisfy the selected attempt.
+					attempt = "other-attempt"
+				}
+				archive := filepath.Join(candidate, ".nvkr/runs", attempt, "nvke-node-image-"+arch, "out/nvke-image-inputs-diagnostic/image-inputs.tar")
+				if err := os.MkdirAll(filepath.Dir(archive), 0700); err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.Create(archive)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tw := tar.NewWriter(f)
+				// Match the source composer's explicit directory entries.
+				if scenario != "missing tree" {
+					if err := tw.WriteHeader(&tar.Header{Name: "debs/", Typeflag: tar.TypeDir, Mode: 0755}); err != nil {
 						t.Fatal(err)
 					}
-					if err := os.WriteFile(filepath.Join(decoy, "image-inputs.tar"), nil, 0600); err != nil {
+					for name, content := range files {
+						if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0644, Size: int64(len(content))}); err != nil {
+							t.Fatal(err)
+						}
+						if _, err := tw.Write([]byte(content)); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if scenario == "traversal" {
+						if err := tw.WriteHeader(&tar.Header{Name: "debs/../../escape", Mode: 0644}); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if err := tw.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if scenario == "oversize" {
+					if err := f.Truncate((8 << 30) + 1); err != nil {
 						t.Fatal(err)
 					}
 				}
-				if scenario != "missing archive" {
-					archive := filepath.Join(candidate, ".nvkr/runs/fixture-attempt/nvke-node-image-"+arch+"/out/nvke-image-inputs-diagnostic/image-inputs.tar")
-					if err := os.MkdirAll(filepath.Dir(archive), 0700); err != nil {
-						t.Fatal(err)
-					}
-					f, err := os.Create(archive)
-					if err != nil {
-						t.Fatal(err)
-					}
-					tw := tar.NewWriter(f)
-					// Match the source composer's explicit directory entries.
-					if scenario != "missing tree" {
-						if err := tw.WriteHeader(&tar.Header{Name: "debs/", Typeflag: tar.TypeDir, Mode: 0755}); err != nil {
-							t.Fatal(err)
-						}
-						for name, content := range files {
-							if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0644, Size: int64(len(content))}); err != nil {
-								t.Fatal(err)
-							}
-							if _, err := tw.Write([]byte(content)); err != nil {
-								t.Fatal(err)
-							}
-						}
-						if scenario == "traversal" {
-							if err := tw.WriteHeader(&tar.Header{Name: "debs/../../escape", Mode: 0644}); err != nil {
-								t.Fatal(err)
-							}
-						}
-					}
-					if err := tw.Close(); err != nil {
-						t.Fatal(err)
-					}
-					if scenario == "oversize" {
-						if err := f.Truncate((8 << 30) + 1); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if err := f.Close(); err != nil {
-						t.Fatal(err)
-					}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
 				}
 				tools := filepath.Join(root, "tools")
 				if err := os.Mkdir(tools, 0700); err != nil {
