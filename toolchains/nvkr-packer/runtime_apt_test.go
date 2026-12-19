@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,15 +19,27 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 )
 
-func TestInRunAPTStallPolicy(t *testing.T) {
+func patchedRuntimeDir(t *testing.T) string {
+	t.Helper()
 	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	normal := resolved.Components["nvkr-packer-runtime"].Patches
 	nightly := resolved.Components["nvkr-packer-runtime-nightly"].Patches
-	if len(normal) != 1 || len(nightly) != 1 || normal[0] != nightly[0] || normal[0].Name != "patches/apt-stall.patch" {
+	if len(normal) != 2 || !slices.Equal(normal, nightly) || normal[0].Name != "patches/apt-stall.patch" || normal[1].Name != "patches/signed-repository.patch" {
 		t.Fatal("normal and nightly must select the same authenticated APT stall policy")
+	}
+	script, err := os.ReadFile("build.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pins strings.Builder
+	for _, patch := range normal {
+		fmt.Fprintf(&pins, "%s %s\n", strings.TrimPrefix(patch.SHA256, "sha256:"), filepath.Base(patch.Name))
+	}
+	if !strings.Contains(string(script), "done <<'PATCHES'\n"+pins.String()+"PATCHES\n") {
+		t.Fatal("local helper must authenticate exactly the catalog's ordered runtime patches")
 	}
 	root := t.TempDir()
 	source := filepath.Join(root, "toolchains/nvkr-packer")
@@ -50,17 +63,27 @@ func TestInRunAPTStallPolicy(t *testing.T) {
 	if out, err := init.CombinedOutput(); err != nil {
 		t.Fatalf("initialize patch scratch: %v: %s", err, out)
 	}
-	apply := exec.CommandContext(ctx, "git", "-c", "core.hooksPath=/dev/null", "apply", "--no-index", "--whitespace=error-all", "-")
-	apply.Dir, apply.Stdin = root, strings.NewReader(normal[0].Content)
-	if out, err := apply.CombinedOutput(); err != nil {
-		t.Fatalf("apply admitted patch: %v: %s", err, out)
+	for _, patch := range normal {
+		apply := exec.CommandContext(ctx, "git", "-c", "core.hooksPath=/dev/null", "apply", "--no-index", "--whitespace=error-all", "-")
+		apply.Dir, apply.Stdin = root, strings.NewReader(patch.Content)
+		if out, err := apply.CombinedOutput(); err != nil {
+			t.Fatalf("apply admitted patch %s: %v: %s", patch.Name, err, out)
+		}
 	}
+	return source
+}
+
+func TestInRunAPTStallPolicy(t *testing.T) {
+	source := patchedRuntimeDir(t)
 	dockerfile, err := os.ReadFile(filepath.Join(source, "Dockerfile"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(dockerfile), "apt_get()") || strings.Count(string(dockerfile), "nvkr_ubuntu_apt update --error-on=any") != 2 || strings.Count(string(dockerfile), "nvkr_ubuntu_apt install --yes --no-install-recommends") != 2 {
 		t.Fatal("both Dockerfile APT stages must use the shared helper without overriding it")
+	}
+	if !strings.Contains(string(dockerfile), "        reprepro \\") || !strings.Contains(string(dockerfile), "command -v reprepro;") {
+		t.Fatal("the runtime must install and check the signed-repository publisher's reprepro tool")
 	}
 	patched, err := os.ReadFile(filepath.Join(source, "ubuntu-sources.sh"))
 	if err != nil {

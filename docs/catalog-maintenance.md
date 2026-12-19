@@ -4,7 +4,7 @@ Catalog maintenance combines existing atomic pin updates with matching generated
 choose a new release policy: each selected independent source still uses the exact constraint in its
 registry. The maintained policy,
 [`inputs/policies/nvke-catalog-maintenance.yaml`](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/policies/nvke-catalog-maintenance.yaml),
-selects `nvke` and `nvke-helm`, whose constraints remain `v0.25.0-rc.5`. A normal upstream check therefore preserves
+selects `nvke` and `nvke-helm`, whose constraints remain `v0.25.0-rc.6`. A normal upstream check therefore preserves
 the current pins. Broader constraints or a different exact release require an authored, reviewed registry change.
 The opted-in controller chart `sourceRecipe` derives its package version and artifact path from the
 selected semantic tag, removing a leading `v` while preserving prerelease identifiers. Its app-version
@@ -42,7 +42,7 @@ tag prefix and constraint text and resolve the same release identity. Their modu
 vendoring and packaging contracts remain distinct. Shared fragments already consolidate equivalent
 source declarations; equal commits alone do not make source roles interchangeable.
 
-The whole NVKE family selects NVKE release candidate `v0.25.0-rc.5`, which contains the merged
+The whole NVKE family selects NVKE release candidate `v0.25.0-rc.6`, which contains the merged
 optional IMDS agent packaging (NVKE PR 2419) and the sysconfig, boot and identity packages
 (NVKE PRs 2414, 2437 and 2442). The node-images catalog's `nvke-os`,
 `nvke-spire-agent-source` and `nvke-node-sysconfig-source` therefore select the same release as every other NVKE source, and the
@@ -50,8 +50,10 @@ authored constraints of all of them carry the same exact tag. A range constraint
 tags, but a constraint that names exactly one pre-release version selects that tag, so `catalog bump
 --all nvke` and the daily refresh keep resolving to it and report no change. To move the family to
 another candidate, change all the constraints together and pin each family source with
-`catalog pin --tag` (this is how `v0.25.0-rc.5` was applied), then run `catalog pin-artifacts --all`
-for the catalogs that hold prebuilt images. Align the management controller chart
+`catalog pin --tag`, then run `catalog pin-artifacts` with explicit independently acquired image
+component names for catalogs that also contain umbrella-bound members. `--all` refuses those
+members: their chart pins can only move through the owning umbrella. Catalogs without derived
+members may use `catalog pin-artifacts --all`. Align the management controller chart
 version in its registry, both overlays and test inventory with the selected NVKE
 chart, and align both kubeadm-distro producers' version lists and their independent
 test inventory with the pinned source's Makefile `K8S_VERSIONS`. Check that every
@@ -75,36 +77,128 @@ The node-image OS configuration packages (`nvke-node-sysconfig`, `nvke-node-boot
 share the `nvke-node-sysconfig-source` pin. The sysconfig producer runs the package's packaging script and
 checks the package count, name, architecture and version. The boot and identity producers run each package's
 `make debs`. Every producer emits a deterministic archive containing only the Debian package, because the
-composer rejects the flat apt index. Their source now follows the same rc.5 tag, commit and tree as
+composer rejects the flat apt index. Their source now follows the same rc.6 tag, commit and tree as
 `nvke-os` and SPIRE packaging, and participates in release-family maintenance. The OS-plan gate admits
 no separate OS-config revision. Nightly source selection freezes these producers with the other NVKE
 source producers.
 
 Both architectures bind the three archives as `nvke-node-sysconfig`, `nvke-node-boot` and
-`nvke-node-identity`. The [OS-config composer](https://github.com/dsx-ai-factory/nvke/blob/676e67942b206f4ab4fff02ca8f7a3a5d215850a/os-image/packer/scripts/compose-image-inputs.py#L21)
-requires each binding to supply at least one Debian package and each of the three expected OS-config
-`.deb` filename patterns to occur exactly once across the staged archives. This does not check the Debian
-`Package` control field. Older composers at the retained
+`nvke-node-identity`. The [OS-config composer](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/os-image/packer/scripts/compose-image-inputs.py#L21)
+requires each binding to supply Debian packages and checks each package's `Package` and
+`Architecture` control fields. Exactly one package of each required OS-config name must exist.
+The composer builds the signed local repository with source-built `nvke-os publish`, `reprepro`,
+GnuPG and `dpkg-deb`. NVKR vendors the publisher's dependencies before the offline build and
+passes the selected source tag through `NVKR_SOURCE_TAG` as `--version`. A runtime-selected commit
+uses the commit as its tag and version. For this release, the image version is `v0.25.0-rc.6` and
+the suite is `nvke-v0.25.0-rc.6`; it is independent of the Ubuntu
+installer version. The archive contains the signed suite under `debs/dists`, its package pool
+and `nvke-archive-keyring.gpg`, plus the two network configuration files. Provisioning installs
+from that suite and retains its Kubernetes component for the finished image.
+Each publish generates and discards a fresh private key. Its public key accompanies the repository,
+so the signature checks internal integrity; it does not establish build provenance or reproducible
+archive bytes. See [the upstream change](https://github.com/dsx-ai-factory/nvke/pull/2695).
+
+Older composers at the retained
 [`v0.23.0` pin](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/packer/scripts/compose-image-inputs.py#L21)
 and [DOCA adaptation pin](https://github.com/dsx-ai-factory/nvke/blob/82c8b7e8a3d4fa0ca301cb8eead4a6abea043755/os-image/packer/scripts/compose-image-inputs.py#L21)
 iterate only five fixed `ARCHIVE_BINDINGS` and ignore all three OS-config bindings. The frozen TCG and
-local-KVM overlays therefore pair the v0.23.0 image with its v0.23.0 composer and omit those unsupported
+ARM64 local-KVM overlays therefore pair the v0.23.0 image with its v0.23.0 composer and omit those unsupported
 bindings; their Definitions and runtime mappings retain only the consumed material closure. The DOCA adaptation also omits them while it retains its older composer. These older composers
 continue staging the loose configuration files consumed by their matching provisioning scripts.
+The AMD64 KVM selection follows the maintained release pins and uses the base catalog's current composer
+and all three OS-config bindings.
 
-In `inputs/catalogs/nvke`, the provisioned-provider chart and its packaging runtime use the
-independent `nvke-provisioned-provider` source. The maintained `v0.25.0-rc.5` source includes
-[the chart packaging target](https://github.com/dsx-ai-factory/nvke/blob/676e67942b206f4ab4fff02ca8f7a3a5d215850a/cluster-api-provider-provisioned/Makefile#L49),
-but this pin update retains the independently reviewed chart producer and packaging stream.
+In `inputs/catalogs/nvke`, the provisioned-provider chart, seed PostgreSQL chart and their
+in-Run packaging runtime share the independent `nvke-provisioned-provider` source.
+The maintained `v0.25.0-rc.6` source includes
+[the provider packaging target](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/cluster-api-provider-provisioned/Makefile#L49) and
+[PostgreSQL chart 0.1.2](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/controller/deploy/charts/postgresql/Chart.yaml),
+but this pin update retains the independently reviewed chart producers and packaging stream.
 This source sits outside the explicit NVKE family, so `catalog bump --all nvke` leaves it
 at its reviewed commit. `TestNVKEReleasePinsStayAligned` checks that the source is pinned to a full NVKE commit
-and that only the chart and its packaging runtime consume it. The exact revision lives in
-`pins.lock.yaml`. When changing this pin, build the chart on a native Linux host with
-the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md).
-Omit `--dry-run` so the diagnostic executes the pinned packaging target and checks the archive.
+and that only those three producers consume it. The exact revision lives in `pins.lock.yaml`.
 
-To migrate this packaging stream, move both consumers to the release source and retire the independent
-pin and its test exception. Update the [packaging diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
+When changing `nvke-provisioned-provider`, check `version` in
+`controller/deploy/charts/postgresql/Chart.yaml` at the selected commit, independently of
+the default image digest. If the chart version differs from `sourceRecipe.commitVersion`,
+including after a rollback, update it for `seed-postgresql-chart` in
+`inputs/catalogs/nvke/registry.yaml` and the matching
+`TestNVKEReleasePinsStayAligned` expectation together. Update the `TestSeedPostgreSQLPackaging`
+fixtures to the new version, keeping the wrong-stream case on a different version.
+Refresh documentation that names the current chart version.
+
+Moving `nvke-provisioned-provider` does not move `nvke-deployment-selection`. If the seed
+chart's default image digest is unchanged, skip to overlay and Run regeneration below.
+If it changes, compare `image.digest` in NVKE's `controller/deploy/charts/postgresql/values.yaml`
+at the `nvke-provisioned-provider` commit in `inputs/catalogs/nvke/pins.lock.yaml` and at the
+commit of the source named by `components.seed-postgresql-image.source` in
+`inputs/catalogs/runtime-dependencies/registry.yaml`, read from that catalog's `pins.lock.yaml`
+(`nvke-deployment-selection` until a separate seed source exists).
+`catalog pin-artifacts` resolves the authored image reference; it does not check NVKE's values.
+Build `bin/nvkr-exec` with `make workflow-generator` for the pin commands below.
+If the digests match, keep the existing source and skip directly to the recipe and image
+reference update.
+
+Otherwise, select a reviewed NVKE commit whose `image.digest` in that file matches the chart's. In
+`inputs/catalogs/runtime-dependencies/registry.yaml`, add `sources.nvke-seed-selection` if it
+does not exist yet, with only `repo: https://github.com/dsx-ai-factory/nvke`, following
+`nvke-provisioned-provider` in `inputs/catalogs/nvke/registry.yaml`. Set only
+`components.seed-postgresql-image.source` to `nvke-seed-selection`. Keep
+`nvke-deployment-selection` aligned with the controller. Set `SEED_COMMIT` to the full commit SHA
+and lock the source before resolving the image; this also re-pins an existing `nvke-seed-selection`:
+
+```sh
+bin/nvkr-exec catalog pin --catalog inputs/catalogs/runtime-dependencies \
+  --commit "${SEED_COMMIT:?set the reviewed NVKE commit}" nvke-seed-selection
+```
+
+In the same change, relax the single-source guard in `TestMaintainedNVKEDeploymentImageMembership`,
+which requires `nvke-deployment-selection` to be the only source in `runtime-dependencies`. Admit
+`nvke-seed-selection` only with `seed-postgresql-image` as its sole consumer; every other image
+stays on `nvke-deployment-selection`.
+`TestNVKEReleasePinsStayAligned` otherwise requires the maintained release for every NVKE source
+in `runtime-dependencies`. Add or update an exception only for `nvke-seed-selection` in that catalog.
+Require the repo-only NVKE declaration above and `seed-postgresql-image` as its sole consumer.
+Check that both `tag` and `commit` equal the full reviewed commit SHA and that `treeHash`
+and `sourceDateEpoch` match the exact reviewed values. Retain the check that the artifact
+lock tag matches the source pin's tag.
+
+Update the `seed-postgresql-chart` recipe digest in `inputs/catalogs/nvke/registry.yaml` and
+the `seed-postgresql-image` reference in `inputs/catalogs/runtime-dependencies/registry.yaml`
+together. A digest change alone does not change the chart version.
+Regenerate the artifact lock using the selected source pin:
+
+```sh
+bin/nvkr-exec catalog pin-artifacts --catalog inputs/catalogs/runtime-dependencies seed-postgresql-image
+```
+
+Review the parent and both native digests and update the seed expectations
+in `TestMaintainedNVKEDeploymentImageMembership` to match.
+
+Regenerate the overlays and maintained Run bundles with
+`make producer-overlays-generate` and `make workflows-generate`, in that order,
+then run `make workflows-check` for drift. Check image membership, pin alignment and packaging separately,
+and render the chart with the management catalog check on both native Linux platforms:
+
+```sh
+go test ./pkg/nvkr/buildgraph -run '^TestMaintainedNVKEDeploymentImageMembership$' -count=1
+go test ./pkg/nvkr/catalog -run '^(TestNVKEReleasePinsStayAligned|TestSeedPostgreSQLPackaging)$' -count=1
+make management-catalog-check
+```
+
+When changing `nvke-provisioned-provider`, run the [provider diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/README.md)
+and the [seed chart diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/seed-postgresql-chart/README.md)
+on both native Linux platforms. Omit `--dry-run` to execute packaging.
+
+Before retiring `nvke-provisioned-provider`, migrate all three consumers, update the alignment
+test and update `scripts/prepare-management-check-inputs.sh`, which names that source and requires
+a commit pin. If `seed-postgresql-image` uses `nvke-seed-selection`, rebind it to
+`nvke-deployment-selection` once that revision declares the chart's `image.digest`, then remove
+`nvke-seed-selection` and its alignment exception. Regenerate the `seed-postgresql-image` artifact
+lock and restore the single-source guard in `TestMaintainedNVKEDeploymentImageMembership`
+to admit only `nvke-deployment-selection`.
+Keep the seed chart's own version and appVersion; a tagged NVKE release version is not the
+PostgreSQL chart version. Update the [provider diagnostic](https://github.com/dsx-ai-factory/nvkr/blob/main/testdata/provisioned-provider-chart/check.py)
 in the same change: for a release tag such as `v1.2.3`, expect chart version `1.2.3` and
 appVersion `v1.2.3`.
 
@@ -451,7 +545,7 @@ claims remain with the production Run and consumer policy. Even a green candidat
 
 `.github/workflows/catalog-refresh.yaml` is installed in this repository. It is the output of `catalog update-ci`, and it is regenerated rather than edited.
 It permits manual dispatch from the default branch and runs daily at 02:00 UTC. The exact
-`v0.25.0-rc.5` constraints keep refreshes at that release until an authored change widens them.
+`v0.25.0-rc.6` constraints keep refreshes at that release until an authored change widens them.
 A newer run for the same ref cancels one still in progress. The next run moves the review branch to the current
 candidate (leaving it alone when it already holds that candidate) and opens or edits the pull request, so an
 interruption between the two converges on the next run. The one file matching
@@ -581,7 +675,7 @@ The maintained Definition's deployment images are selected outside the maintenan
 catalog pins, declares each image reference, and locks each image's native digests; the Definition lists one OCI
 output per image and platform, and the qualification policy names those outputs as deployment images. A refresh
 moves only the `nvke` and `nvke-helm` pins and regenerates the bundles, so it changes none of these inputs.
-Today the exact `v0.25.0-rc.5` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
+Today the exact `v0.25.0-rc.6` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
 move, review and update together, in one authored change: the selection source pin, the image references and
 their native digest locks, the Definition's image outputs, and the qualification policy's `nonToolOutputs`.
 Compare the deployment's image set at the selected NVKE commit with the runtime catalog, then reconcile those

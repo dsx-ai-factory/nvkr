@@ -34,12 +34,22 @@ func toolchainFixtureDir(t *testing.T, root string) string {
 	if err := os.MkdirAll(here, 0700); err != nil {
 		t.Fatal(err)
 	}
-	helper, err := os.ReadFile("ubuntu-sources.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(here, "ubuntu-sources.sh"), helper, 0600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{
+		"toolchains/nvkr-packer/Dockerfile", "toolchains/nvkr-packer/ubuntu-sources.sh",
+		"inputs/catalogs/tools/packer-runtime/patches/apt-stall.patch",
+		"inputs/catalogs/tools/packer-runtime/patches/signed-repository.patch",
+	} {
+		raw, err := os.ReadFile(filepath.Join("../..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return here
 }
@@ -267,6 +277,7 @@ func TestToolchainDockerExportAndLoad(t *testing.T) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		t.Skip("toolchain supports amd64 and arm64 hosts")
 	}
+	expected := patchedRuntimeDir(t)
 	maintained, nightly := readAcquisitionLocks(t)
 	for _, tc := range []struct {
 		name         string
@@ -302,6 +313,10 @@ case "$1 $2" in
   "buildx inspect") echo 'Driver: docker-container' ;;
   "info --format") echo '[["Backing Filesystem","extfs"]]' ;;
   "buildx build")
+    context="${!#}"
+    [[ " $* " == *" --file ${context}/Dockerfile "* ]]
+    cp "${context}/Dockerfile" "${TEST_CALLS}.Dockerfile"
+    cp "${context}/ubuntu-sources.sh" "${TEST_CALLS}.ubuntu-sources.sh"
     [[ " $* " == *" --output type=docker,dest=-,rewrite-timestamp=true "* ]]
     [[ " $* " == *" --build-arg SOURCE_DATE_EPOCH=0 "* ]]
     if [[ "${TEST_EMPTY_ARCHIVE}" != true ]]; then printf 'test-image-archive\n'; fi
@@ -411,6 +426,19 @@ esac
 							t.Fatalf("expected exactly one %q", flag)
 						}
 					}
+				}
+			}
+			for _, name := range []string{"Dockerfile", "ubuntu-sources.sh"} {
+				actual, err := os.ReadFile(log + "." + name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := os.ReadFile(filepath.Join(expected, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(actual, want) {
+					t.Fatalf("local build %s differs from the catalog-patched runtime", name)
 				}
 			}
 			loaded := strings.Contains(string(calls), "image load --input ")
@@ -737,6 +765,65 @@ esac
 			}
 			if failure.ExitCode() != 42 || !built {
 				t.Fatalf("exit %d, build attempted %t, want the admitted build's own failure:\n%s", failure.ExitCode(), built, output)
+			}
+		})
+	}
+}
+
+func TestToolchainRejectsRuntimePatchDriftBeforeBuild(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, message string
+		conflict            bool
+	}{
+		{"APT patch hash", "inputs/catalogs/tools/packer-runtime/patches/apt-stall.patch", "runtime patch hash mismatch: apt-stall.patch", false},
+		{"publisher patch hash", "inputs/catalogs/tools/packer-runtime/patches/signed-repository.patch", "runtime patch hash mismatch: signed-repository.patch", false},
+		{"patch does not apply", "toolchains/nvkr-packer/Dockerfile", "patch does not apply", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			here := toolchainFixtureDir(t, dir)
+			for _, name := range []string{"build.sh", "toolchain.lock.json"} {
+				raw, err := os.ReadFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(here, name), raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(dir, tc.file)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.conflict {
+				raw = []byte("FROM scratch\n")
+			} else {
+				raw = append(raw, '\n')
+			}
+			if err := os.WriteFile(path, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			fake := filepath.Join(dir, "docker")
+			marker := filepath.Join(dir, "called")
+			if err := os.WriteFile(fake, []byte("#!/bin/sh\ntouch \"$TEST_MARKER\"\nexit 99\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bash", filepath.Join(here, "build.sh"), "--arch", runtime.GOARCH)
+			cmd.Env = append(os.Environ(), "CONTAINER_RUNTIME="+fake, "TEST_MARKER="+marker,
+				"NVKR_BUILD_ARCHIVES=", "NVKR_BUILD_CA_BUNDLE=", "NVKR_UBUNTU_SOURCE=", "NVKR_UBUNTU_SNAPSHOT_BASE_URL=", "TMPDIR="+dir)
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), tc.message) {
+				t.Fatalf("patch admission error=%v; want %q: %s", err, tc.message, out)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("runtime reached before patch admission: %v", err)
+			}
+			remaining, err := filepath.Glob(filepath.Join(dir, "nvkr-packer-identity.*"))
+			if err != nil || len(remaining) != 0 {
+				t.Fatalf("patch scratch retained: %v: %v", remaining, err)
 			}
 		})
 	}

@@ -1484,7 +1484,25 @@ reading, an output-local root's `provenance.json` preparation ID must equal the 
 its own signed metadata. Assembly takes an output's other facts only from the `provenance.json` of
 the root it authenticated for that output name, joins them in output order and checks them against the
 final evidence selection. Reject an entry whose root or attempt belongs to another output, even when the
-two outputs' payload digests match. Reference production attestations by their deliverable subjects.
+two outputs' payload digests match.
+
+For a per-output v6 Release, the ADR-16 artifact check must also re-check each aggregate entry against
+its output's own signed record. It authenticates the output-local root that the entry references under
+the same policy. The entry's preparation ID and the facts that assembly takes from that root's
+`provenance.json` must equal the root's exactly. The check rejects a differing, missing or extra fact
+with `verify-failed`, naming the output and the field. The root reference and signing invocation ID are
+aggregate-only and compare with the output's `publication` binding instead. A root that cannot be
+fetched or authenticated keeps its existing fetch or trust code. When reading an aggregate Release, the
+comparisons above that need an output-local root belong to this re-check. A reader of an output-local
+root still compares its preparation ID with its own signed metadata. Comparisons within the signed
+aggregate, such as an entry against its `publication` binding, stay with every reader, planning
+included. Release execution runs the ADR-16 artifact check, including this re-check, before any
+selected byte is staged or streamed (ADR-36 §3). Release planning reads only the signed aggregate and
+its bound SBOMs (ADR-32 §3) and opens no output-local root, so an assembly defect that copies a wrong
+fact that passes the aggregate and SBOM checks can reach a plan. ADR-36 §3 states this limit, and
+[issue 958](https://github.com/dsx-ai-factory/nvkr/issues/958) tracks extending the re-check to planning.
+
+Reference production attestations by their deliverable subjects.
 Never include the enclosing root digest or its later signatures in the document. The release-content
 projection is unchanged.
 

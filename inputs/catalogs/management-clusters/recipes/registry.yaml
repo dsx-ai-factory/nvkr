@@ -36,7 +36,7 @@ components:
   helm:
     defaultRepository: oci://registry.invalid/charts
     defaultChart: nvke-controller
-    defaultVersion: 0.25.0-rc.5
+    defaultVersion: 0.25.0-rc.6
     defaultNamespace: nke-controller
 - name: nktp
   displayName: NKTP
@@ -59,6 +59,28 @@ components:
     defaultRepository: oci://registry.invalid/charts
     defaultChart: postgresql
     defaultVersion: 18.5.15
+    defaultNamespace: postgres
+- name: provisioned
+  displayName: Provisioned infrastructure provider
+  class: core
+  valueOverrideKeys:
+  - provisioned
+  ownsCRDs: true
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: cluster-api-provider-provisioned
+    defaultVersion: 0.1.0
+    defaultNamespace: provisioned-system
+- name: seed-postgres
+  displayName: Seed PostgreSQL
+  class: core
+  valueOverrideKeys:
+  - seed-postgres
+  ownsCRDs: false
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: postgresql
+    defaultVersion: 0.1.2
     defaultNamespace: postgres
 - name: spire
   displayName: spire

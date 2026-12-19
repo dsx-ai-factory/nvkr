@@ -55,11 +55,12 @@
     {"definition": "diagnostics/ubuntu24/definition-github-fde-arm64.yaml", "environment": "github-ubuntu24-arm64.yaml"},
     {"definition": "diagnostics/ubuntu24/definition-github-image-amd64.yaml", "environment": "github-ubuntu24-amd64.yaml"},
     {"definition": "diagnostics/ubuntu24/definition-github-image-arm64.yaml", "environment": "github-ubuntu24-arm64.yaml"},
-    {"definition": "management-clusters/site-capnico-local-arm64.json", "environment": "local-management-arm64.json"},
+    {"definition": "management-clusters/management-local-arm64.json", "environment": "local-management-arm64.json"},
     {"definition": "nvke/core.yaml", "environment": "github-nvke-core.yaml"},
     {"definition": "nvke/definition.yaml", "environment": "github-release.yaml"},
     {"definition": "nvke/disks-ubuntu24.yaml", "environment": "github-nvke-disks-ubuntu24.yaml"},
     {"definition": "nvke/disks.yaml", "environment": "github-nvke-disks.yaml"},
+    {"definition": "nvke/management.yaml", "environment": "github-nvke.yaml"},
     {"definition": "nvke/services.yaml", "environment": "github-nvke-services.yaml"}
   ]
 }

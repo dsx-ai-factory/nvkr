@@ -16,13 +16,13 @@ For example, from this directory:
 GOTOOLCHAIN=local go mod download
 GOTOOLCHAIN=local GOPROXY=off go run . \
   --nvke-source /path/to/nvke-git-repository \
-  --nvke-commit 676e67942b206f4ab4fff02ca8f7a3a5d215850a \
+  --nvke-commit dadd39df3fee99ce9ddd20a119b1a4e040c0968c \
   --publication /path/to/primary-boot-description.json \
   --metadata /path/to/proposed-disk-metadata.json > candidate.yaml
 ```
 
 The source can be a normal or bare Git repository containing the `nvke-controller`
-commit in the adjacent `../pins.lock.yaml` (currently NVKE v0.25.0-rc.5 at `676e6794`).
+commit in the adjacent `../pins.lock.yaml` (currently NVKE v0.25.0-rc.6 at `dadd39df`).
 The program always reads that catalog pin; optional `--nvke-commit` must match it.
 When invoking a compiled binary from another directory, set `--catalog-dir` to this
 directory, which owns the template and adjacent catalog pin file.

@@ -3,10 +3,12 @@
 The authored [workflow](../.github/workflows/nvkr-nightly.yml) runs daily at
 03:17 UTC in `dsx-ai-factory/nvkr` and supports ordinary manual branch dispatch.
 Forks can dispatch their branches manually; scheduled jobs run only upstream.
-One public `ubuntu-24.04` AMD64 job builds and tests together, without NVIDIA
-runners, repository secrets, signing permissions or registry writes.
+Both triggers run `make nightly-preflight` on native Linux AMD64 and ARM64
+with the catalog pins. A separate AMD64 job builds and tests NVKE `main`.
+All jobs use public GitHub-hosted runners without repository secrets, signing
+permissions or registry writes.
 
-The job checks out the selected NVKR commit and resolves NVKE `main` once.
+The end-to-end job checks out the selected NVKR commit and resolves NVKE `main` once.
 The existing `TestEndToEnd` Go test uses that exact source revision to build fresh
 local Runs, bootstrap a real site-controller KVM VM through kind/Lima, and test
 one tenant control-plane node and one worker. Acceptance requires actual host
@@ -50,6 +52,11 @@ committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
 has its separate maintenance owner, including its post-squash canonical-main re-pin.
 
+The AMD64 KVM selection uses the maintained image-inputs producer. It builds the
+`nvke-os` publisher binary, passes the frozen NVKE commit SHA as `--version`, and
+consumes the node sysconfig, boot and identity package archives selected by the
+Definition.
+
 ## Reproduce build preparation
 
 On native Linux AMD64 or ARM64, run `make nightly-preflight` from the repository
@@ -74,36 +81,22 @@ env -u DOCKER_CONTEXT DOCKER_HOST=unix:///var/run/docker.sock docker image rm lo
 
 `make clean` does not remove either.
 
-The [merge gate](../.github/workflows/merge-gate.yaml) checks both architectures
-on manual runs and on pull requests that change the native NVIDIA demo Definitions,
-local KVM Environments, their catalogs, the Packer bootstrap or `nvke-os-plan.jq`.
-The filter also covers the nightly configuration, all non-test demo package code,
-the Definition, build-graph, derived-output, lifecycle, material, Plan view and
-target packages, the factory code that compiles, validates and locally builds the Plan,
-the canonical, catalog, execution, IR, errors and held-file packages that the
-coverage check imports, Go version and module files, Makefile and both workflows.
-Markdown and `*_test.go` changes alone do not trigger the build, except the
-preflight test itself and its configuration helper (`nightly_preflight_test.go` and
-`e2e_test.go` in the demo package). Changes elsewhere, such as other `pkg/nvkr`
-packages the demo imports, are verified only by the nightly. Merge groups and
-pushes to `main` skip it. `make ci-check` includes it on Linux and reports a skip on macOS.
+Scheduled and manually dispatched nightly runs check both architectures
+independently of each other and of `TestEndToEnd`. A failure in one job does
+not cancel the others. Neither Merge Gate nor `make ci-check` runs preflight.
 
 Preparation usually took about three minutes in the December 2–15 hosted AMD64
 nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
 check the Buildx log for apt retries against `snapshot.ubuntu.com`. When the
-mirror is slow, retry later. On pull requests, the hosted `make nightly-preflight`
-step, including compilation, took 3 min 42 s and 4 min 28 s on AMD64 and 2 min 59 s
-and 3 min 27 s on ARM64 in [one run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49710204521)
-and [the next](https://github.com/dsx-ai-factory/nvkr/actions/runs/49726423829).
-In [a later run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49750351470) a slow
-mirror held the utility bootstrap for about 41 minutes on AMD64 and 46 on ARM64,
-and the step took 42 min 31 s
-on AMD64 and 46 min 45 s on ARM64. The gate waits for both jobs. The test has 80 minutes, including a minute to stop
+mirror is slow, retry later. In [one Merge Gate run on December 16](https://github.com/dsx-ai-factory/nvkr/actions/runs/49750351470),
+before preflight left the gate, a slow mirror held the utility bootstrap for
+about 41 minutes on AMD64 and 46 on ARM64.
+The standalone test has 80 minutes, including a minute to stop
 active work before the test binary exits. Preflight compiles both plans within
 that shared budget, even with a warm Buildx cache. The full nightly still limits
 each plan compilation to two minutes.
 
-On failure, the nightly job summary shows the last 200 phase and `NVKR-E-`
+On failure, each nightly job summary shows the last 200 phase and `NVKR-E-`
 lines from the public test log. Look for the phase before the error. The times
 below are approximate intervals between markers in the
 [December 12 AMD64 nightly](https://github.com/dsx-ai-factory/nvkr/actions/runs/48925377459),
@@ -145,8 +138,8 @@ gh run watch RUN_ID --repo YOUR_GITHUB_USERNAME/nvkr --exit-status
 ```
 
 The Actions UI also supports **NVKR nightly NVKE end-to-end tests → Run workflow**
-with the PR branch selected. No workflow inputs are required. This nightly
-intentionally freezes NVKE main once per cycle; it accepts no NVKE-ref override.
+with the PR branch selected. No workflow inputs are required. The end-to-end
+job freezes NVKE main once per cycle; it accepts no NVKE-ref override.
 The versioned catalog selections do not promise support for arbitrary
 older source revisions. Contributors with
 upstream write access can use `dsx-ai-factory/nvkr` instead of a fork.
@@ -250,10 +243,11 @@ the legacy published-artifact consumer. The maintained signed candidate is the c
 ## Dispatch a complete floating GPU-site candidate
 
 The generated `nvkr-run-nvke-nightly.yml` producer uses the complete
-[release composite](../inputs/definitions/nvke/nvke-release.composite.yaml), including its derived inventory, with its own
+[release composite](../inputs/definitions/nvke/nvke-release.composite.yaml), including
+its package-derived inventories and the seed and site bundles, with its own
 [Environment](../inputs/environments/github-nvke-nightly.yaml). On first dispatch
-it freezes main once for `dsx-ai-factory/nvke`, `dsx-ai-factory/ovn-kubernetes`,
-`dsx-ai-factory/cluster-api-provider-nico` and `NVIDIA/aicr`. Toolchains, acquired
+it freezes main once for from-source producers in `dsx-ai-factory/nvke`, `dsx-ai-factory/ovn-kubernetes`,
+`dsx-ai-factory/cluster-api-provider-nico` and `NVIDIA/aicr`. Released executable pins, including AICR, and acquired
 dependencies and the Rancher source remain pinned. Production retains its separate workflow and pins;
 future production releases publish below `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke`. References to any
 releases already published remain unchanged.
@@ -296,3 +290,43 @@ Retain candidate manifests and exact source/material objects for at least the 14
 input/handoff artifact lifetime; authenticated source mirrors may supply retained commits.
 The input snapshot does not archive upstream Git objects. Missing exact inputs fail closed.
 Generation does not create credentials, registry permissions, retention policies or runners.
+
+### Management bundle integration
+
+The release composite selects `management-seed-provisioned` and `management-site-capnico`
+alongside `aicr-inventory`. Both architecture-neutral bundles are produced on AMD64
+and reference complete two-platform image indexes. Their
+internal AICR runtime is built within the Run; AICR remains a separately pinned
+executable. ARM64 execution must retain its own result and evidence outside Release
+membership; the AMD64 result does not cover it. The management NKTP chart and its
+eight image outputs are required siblings, not substitutes for the site's other charts.
+
+Production and nightly select the same outputs and dependency closure. Inventories
+bind each lane's publication namespace. Recipes and configs travel as captured
+bytes in the existing compile snapshot; dispatch compilation checks binding names
+and kinds before builds. The pinned AICR resolver checks the selected component
+coverage, and fixed verification checks the bundle before import. A missing
+package, failed resolver or verification step, or incomplete evidence prevents
+the complete Release.
+
+The seed uses the provisioned provider and NVKE PostgreSQL 0.1.2. Nightly builds
+both charts from its frozen NVKE commit. The seed PostgreSQL image remains pinned;
+the packaging recipe rejects a different default image digest. The site keeps
+CAPNICo and Bitnami PostgreSQL.
+
+Management bundles are reference-only. They carry chart coordinates and versions and
+image-index references, not chart archives or container images. The operator supplies
+install-time values and credentials separately: Helm needs chart-registry read access,
+and node runtimes need image read access. Captured values may name Secrets, but must
+not contain Secret values. Overrides supplied at installation are not covered by the
+signed bundle. NVKE bootstrap integration and verified chart delivery are separate
+downstream work; resolving and verifying a bundle does not test an installation or
+authenticate the chart bytes later fetched by Helm using a version tag.
+
+Acceptance needs a local-publication Run followed by a hosted Run, with immutable
+references and explicit scope recorded against [ADR-34](adr/0034-management-cluster-bundle-inputs.md).
+Both native tool platforms must be exercised, and the resulting bundle and inventory
+members must be verified and pulled. A local `static-unqualified` result cannot
+establish the hosted `pipeline-attested` claim. The qualification-named policy does
+not enable the retired `qualified` lane. No management-cluster execution or
+installation evidence is recorded here.

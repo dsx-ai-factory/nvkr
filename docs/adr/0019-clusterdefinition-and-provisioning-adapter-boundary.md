@@ -134,14 +134,15 @@ No Plan, mapping file or producer workspace is required alongside the pinned pub
 Consumers own deployment-role mapping, installer formats, source compatibility and offline dependency
 completeness. NVKR admits an explicit named-output selection and the versioned AICR inventory encoding as
 a byte-changing packaging relationship. This inventory contains artifact facts, not topology, values or
-installation order. Management seed/site bundles are designed under
-[ADR-34](0034-management-cluster-bundle-inputs.md), not implemented. Product-owned deployment content lives
+installation order. Management seed/site bundle inputs follow
+[ADR-34](0034-management-cluster-bundle-inputs.md). Product-owned deployment content lives
 as AICR recipes and configs beside its NVKR producer catalog and is captured by content. AICR owns the schema,
 selection, binding composition, rendering and layout. NVKR's plan-time reader checks binding names and kinds
 only; selected-component coverage remains AICR's responsibility. These concerns do not become an NVKR-owned
 installation schema. Secret references may appear in values, but secret values never enter the bundle.
 Install-time overrides, credentials, chart archive verification and installation acceptance remain downstream.
-Seed PostgreSQL awaits NVKE's chart choice, including whether seed and site need different components.
+NVKE chose its local PostgreSQL chart 0.1.2 for the seed. It requires a separate component and
+inventory entry from the site's Bitnami chart (ADR-34 §8).
 Other inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 The description reports metadata inspection separately from the publisher's declared

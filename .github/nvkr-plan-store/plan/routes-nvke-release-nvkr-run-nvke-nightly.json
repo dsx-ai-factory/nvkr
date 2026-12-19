@@ -145,6 +145,61 @@
     "target": "output-local-path-provisioner-image-arm64"
   },
   {
+    "input": "package/publication-management-nktp",
+    "name": "output-management-nktp",
+    "target": "output-management-nktp"
+  },
+  {
+    "input": "package/publication-management-nktp-collector-image",
+    "name": "output-management-nktp-collector-image",
+    "target": "output-management-nktp-collector-image"
+  },
+  {
+    "input": "package/publication-management-nktp-kube-state-metrics-image",
+    "name": "output-management-nktp-kube-state-metrics-image",
+    "target": "output-management-nktp-kube-state-metrics-image"
+  },
+  {
+    "input": "package/publication-management-nktp-kubectl-image",
+    "name": "output-management-nktp-kubectl-image",
+    "target": "output-management-nktp-kubectl-image"
+  },
+  {
+    "input": "package/publication-management-nktp-lgtm-image",
+    "name": "output-management-nktp-lgtm-image",
+    "target": "output-management-nktp-lgtm-image"
+  },
+  {
+    "input": "package/publication-management-nktp-metrics-server-image",
+    "name": "output-management-nktp-metrics-server-image",
+    "target": "output-management-nktp-metrics-server-image"
+  },
+  {
+    "input": "package/publication-management-nktp-node-exporter-image",
+    "name": "output-management-nktp-node-exporter-image",
+    "target": "output-management-nktp-node-exporter-image"
+  },
+  {
+    "input": "package/publication-management-nktp-operator-image",
+    "name": "output-management-nktp-operator-image",
+    "target": "output-management-nktp-operator-image"
+  },
+  {
+    "input": "package/publication-management-nktp-target-allocator-image",
+    "name": "output-management-nktp-target-allocator-image",
+    "target": "output-management-nktp-target-allocator-image"
+  },
+  {
+    "input": "package/publication-management-seed-provisioned",
+    "name": "output-management-seed-provisioned",
+    "target": "output-management-seed-provisioned"
+  },
+  {
+    "input": "package/publication-management-site-capnico",
+    "name": "output-management-site-capnico",
+    "target": "output-management-site-capnico"
+  },
+  {
     "input": "package/publication-nico",
     "name": "output-nico",
     "target": "output-nico"
@@ -238,6 +293,16 @@
     "input": "package/publication-provisioned-provider-chart",
     "name": "output-provisioned-provider-chart",
     "target": "output-provisioned-provider-chart"
+  },
+  {
+    "input": "package/publication-seed-postgresql",
+    "name": "output-seed-postgresql",
+    "target": "output-seed-postgresql"
+  },
+  {
+    "input": "package/publication-seed-postgresql-image",
+    "name": "output-seed-postgresql-image",
+    "target": "output-seed-postgresql-image"
   },
   {
     "input": "package/publication-spiffe-csi-image",

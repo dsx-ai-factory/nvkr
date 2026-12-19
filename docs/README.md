@@ -51,7 +51,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 
 Example-specific inputs and commands live beside their Definitions: [three-output tutorial](examples/nvke-tutorial/README.md),
 [nine-output deploy example](examples/nvke-deploy/README.md),
-[NVKE release composite with 62 payloads plus its release inventory](../inputs/definitions/nvke/README.md),
+[76-output NVKE release composite and committed workflow](../inputs/definitions/nvke/README.md),
 and [OS-image routes](../inputs/definitions/diagnostics/README.md). The separate
 [Ubuntu 24 inputs](../inputs/definitions/diagnostics/ubuntu24/README.md) select build-only native plain and
 public-bootstrap FDE disk diagnostics; the sibling Ubuntu 24.04 disks family selects them for publication. The
@@ -158,8 +158,9 @@ bounded discovery are implemented and contract-tested. Push defaults on for the 
 production route to GHCR or registry.gitlab.com. Development and build-only GitHub Plans capture exports
 without signing or push jobs. Hosted keyless signing and push have no recorded external acceptance Run;
 the ADR's decision status remains proposed. NVKE's InstallManifest is proposed in
-[lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4), not yet in NVKE. Its `install-seed` and
-`install-site` bundles are not NVKR Release outputs, so a real maintained NVKE Release cannot fill it yet.
+[lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4), not yet in NVKE. The maintained
+Release Plans select `management-seed-provisioned` and `management-site-capnico`. Those outputs cannot
+substitute for the proposal's required `install-seed` and optional `install-site` bundles.
 
 [ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
 designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run
@@ -174,7 +175,8 @@ implemented.
 
 [ADR-36: Run and Release provenance description](adr/0036-run-and-release-provenance-description.md)
 proposes one way to look up the producer of a named output without reading the build Plan. Today local
-Runs write and check a test input record, validator binding still uses the Plan and Release planning reads SBOMs.
+Runs write and check a test input record, validator binding reads it through lifecycle's provenance
+description and Release planning reads SBOMs.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

@@ -31,7 +31,7 @@ var githubBootPublication = ExecuteGitHubBootPublication
 
 // expectedBucketOwner returns the owner the S3 session must assert. A literal
 // travels in the authenticated Plan; a reference is read from the one job
-// variable the generator bound for it and must be exactly twelve digits. The
+// environment entry the generator bound to its secret and must be exactly twelve digits. The
 // value is never echoed.
 func expectedBucketOwner(s3 *definition.S3ObjectStoreDestination, lookup func(string) string) (string, error) {
 	if s3.ExpectedBucketOwnerRef == "" {

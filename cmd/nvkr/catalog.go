@@ -35,9 +35,7 @@ func cmdCatalog() *cli.Command {
 				ArgsUsage: "<source>",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
-					// The workflow exception is tracked for removal in
-					// https://github.com/dsx-ai-factory/nvkr/issues/839; public projection
-					// removal still follows ADR-17's compatibility window.
+					// Retain this public projection for ADR-17's two-minor-release window.
 					&cli.BoolFlag{Name: "components", Usage: "include source-built fetch consumers of this source in the base registry"},
 				},
 				Action: func(c *cli.Context) error {
@@ -335,7 +333,10 @@ func cmdCatalog() *cli.Command {
 			leaf.Category = "read"
 		case "source-pin":
 			leaf.Hidden = true
-			deprecatedNames(leaf, map[string]string{"source-pin": "inspect --catalog <dir> --source <source>"})
+			deprecatedNames(leaf, map[string]string{
+				"source-pin":   "inspect --catalog <dir> --source <source>",
+				"--components": "catalog inspect --catalog <dir> --source <source> --components",
+			})
 			configureRequiredFlags(leaf)
 		case "pin", "pin-artifacts", "bump":
 			leaf.Category = "pin"
@@ -617,7 +618,7 @@ func inspectCatalogSource(c *cli.Context, source string, view runPresentation) e
 	var components []string
 	var projectedComponents *[]string
 	if c.Bool("components") {
-		components, err = loaded.SourceComponents(source)
+		components, err = loaded.SourceComponents(source) //nolint:staticcheck // Preserve the descriptive CLI projection during the compatibility window.
 		if err != nil {
 			return showCommandResult(c, view, display, err)
 		}
