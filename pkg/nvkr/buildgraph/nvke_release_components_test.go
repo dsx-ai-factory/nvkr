@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"sigs.k8s.io/yaml"
@@ -20,10 +21,7 @@ import (
 // for CAPNICo, profiles or customer catalogs. Producers use generic routes.
 func TestMaintainedNVKEAdditionalReleaseComponents(t *testing.T) {
 	const root = "../../../inputs/definitions/nvke"
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join(root, "../../catalogs/nvke")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cat := nvkefixture.Catalog(t)
 	authored, err := definition.LoadDefinition(t.Context(), filepath.Join(root, "definition.yaml"))
 	if err != nil {
 		t.Fatal(err)

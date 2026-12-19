@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -164,10 +165,7 @@ func TestNVKEOVNForkLocalDiskSelection(t *testing.T) {
 	}, fixtureRuntimeProducers(resolved)); err != nil {
 		t.Fatal(err)
 	}
-	profiles, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	profiles := nvkefixture.Catalog(t)
 	profile := profiles.Components["nvke-local-profiles-nvidia"]
 	raw, err := os.ReadFile("../../../inputs/catalogs/nvke/patches/local-profile.patch")
 	if err != nil {

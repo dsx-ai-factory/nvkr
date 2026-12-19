@@ -33,7 +33,7 @@ var groups = []group{
 	{"factory", "pkg/nvkr/factory", 12},
 	{"lifecycle", "pkg/nvkr/lifecycle", 2},
 	{"qualification", "pkg/nvkr/qualification", 2},
-	{"cli", "cmd/nvkr", 2},
+	{"cli", "cmd/nvkr", 3},
 	{"packages", "", 5},
 }
 var testName = regexp.MustCompile(`^(Test|Example|Fuzz)[\pL\pN_]*$`)
@@ -254,8 +254,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if count == 0 || *index < 0 || *index >= count {
 		return nerrors.New(nerrors.CodeUsage, "--group and an in-range --index are required")
 	}
+	// Ordinary tests may fetch local fixtures, but a missing Git URL rewrite
+	// must fail immediately instead of starting a network transfer.
+	env := append(os.Environ(), "GIT_ALLOW_PROTOCOL=file")
 	capture := func(argv []string, limit time.Duration, emit bool) (string, error) {
-		return captured(ctx, argv, "", nil, limit, emit, 32*1024*1024, stdout, stderr)
+		return captured(ctx, argv, "", env, limit, emit, 32*1024*1024, stdout, stderr)
 	}
 	module, err := capture([]string{"go", "list", "-m"}, 5*time.Minute, false)
 	if err != nil {

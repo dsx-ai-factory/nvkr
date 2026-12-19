@@ -17,6 +17,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -26,17 +27,14 @@ import (
 // Apply the authenticated patch with Git, not a second patch interpreter.
 // The overlay adds local profile data without modifying upstream NVKE files.
 func laptopProfilesPatchedFixture(t *testing.T) string {
-	return laptopProfilesPatchedFixtureCatalog(t, "nvke-local-profiles-nvidia")
+	cat := nvkefixture.Catalog(t)
+	return laptopProfilesPatchedFixtureCatalog(t, cat.Components["nvke-local-profiles-nvidia"])
 }
 
-func laptopProfilesPatchedFixtureCatalog(t *testing.T, catalogName string) string {
+func laptopProfilesPatchedFixtureCatalog(t *testing.T, component catalog.Component) string {
 	t.Helper()
 	root := t.TempDir()
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/nvke")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	patches := cat.Components[catalogName].Patches
+	patches := component.Patches
 	if len(patches) != 1 {
 		t.Fatal("expected one authenticated profile patch")
 	}
@@ -255,8 +253,7 @@ func TestLaptopProfilesLocalAPTProjection(t *testing.T) {
 }
 
 func TestLaptopProfilesRejectTamperedPatch(t *testing.T) {
-	source := filepath.Join("..", "..", "..", "inputs/catalogs/nvke")
-	dir := copyMaintainedCatalogFixture(t, source)
+	dir := filepath.Join(nvkefixture.Root(t), "inputs/catalogs/nvke")
 	patch := filepath.Join(dir, "patches/local-profile.patch")
 	data, err := os.ReadFile(patch)
 	if err != nil {
@@ -271,8 +268,9 @@ func TestLaptopProfilesRejectTamperedPatch(t *testing.T) {
 
 // Execute the authored staging command; BuildKit itself is an external gate.
 func TestLaptopProfilesImageContext(t *testing.T) {
+	cat := nvkefixture.Catalog(t)
 	for _, catalogName := range []string{"nvke-local-profiles-nvidia", "nvke-local-profiles-upstream"} {
-		t.Run(catalogName, func(t *testing.T) { testLaptopProfilesImageContext(t, catalogName) })
+		t.Run(catalogName, func(t *testing.T) { testLaptopProfilesImageContext(t, cat.Components[catalogName]) })
 	}
 }
 
@@ -290,13 +288,9 @@ COPY profiles/ /profiles/
 COPY runbooks/ /profiles/runbooks/
 `
 
-func testLaptopProfilesImageContext(t *testing.T, catalogName string) {
+func testLaptopProfilesImageContext(t *testing.T, component catalog.Component) {
 	t.Helper()
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/nvke")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := cat.Components[catalogName].BuildCommand
+	command := component.BuildCommand
 	for _, tc := range []struct {
 		name          string
 		missing       string
@@ -314,7 +308,7 @@ func testLaptopProfilesImageContext(t *testing.T, catalogName string) {
 		{"Dockerfile symlink", "", laptopProfilesDockerfile, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fixture := laptopProfilesPatchedFixtureCatalog(t, catalogName)
+			fixture := laptopProfilesPatchedFixtureCatalog(t, component)
 			files := []string{
 				"controller/test/fixtures/runbooks/fixture.yaml",
 				"controller/test/fixtures/profiles/configProfiles/nico-vms-cp.yaml",
@@ -417,11 +411,7 @@ func testLaptopProfilesImageContext(t *testing.T, catalogName string) {
 }
 
 func TestLaptopProfilesDockerfileAdmissionChangesBuildIdentity(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(root)
+	t.Chdir(nvkefixture.Root(t))
 	path := filepath.Join("inputs", "definitions", "diagnostics", "demo-arm64", "profiles.json")
 	envPath := "inputs/environments/local-arm64-tcg.json"
 	for _, catalogName := range []string{"nvke-local-profiles-nvidia", "nvke-local-profiles-upstream"} {
@@ -473,11 +463,7 @@ func TestLaptopProfilesDockerfileAdmissionChangesBuildIdentity(t *testing.T) {
 
 // This admits one diagnostic native image, not profile/disk compatibility.
 func TestLaptopProfilesArtifactContract(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(root)
+	t.Chdir(nvkefixture.Root(t))
 	path := filepath.Join("inputs", "definitions", "diagnostics", "demo-arm64", "profiles.json")
 	for _, tc := range []struct {
 		name     string

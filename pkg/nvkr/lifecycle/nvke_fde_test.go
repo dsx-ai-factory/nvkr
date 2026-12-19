@@ -4,11 +4,11 @@
 package lifecycle
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -17,11 +17,7 @@ import (
 )
 
 func TestNVKEFDEOnlyGeneratedSelection(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	const definition = "inputs/definitions/diagnostics/fde-amd64.yaml"
 	const environment = "inputs/environments/github-diagnostics.yaml"
 	plan, err := CompileFiles(t.Context(), definition, environment, "test (deadbeef)")
@@ -77,11 +73,7 @@ func TestNVKEFDEOnlyGeneratedSelection(t *testing.T) {
 }
 
 func TestNVKEIncludesBothNativeFDEImages(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	const definitionPath = "inputs/definitions/nvke/definition.yaml"
 	const environmentPath = "inputs/environments/github-release.yaml"
 	definition, err := LoadDefinition(t.Context(), definitionPath)

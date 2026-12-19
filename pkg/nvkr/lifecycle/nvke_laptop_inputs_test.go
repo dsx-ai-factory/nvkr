@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/testutil"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -353,7 +354,7 @@ func TestLaptopManagementDefinitionMembership(t *testing.T) {
 }
 
 func TestLaptopARM64OSExecutionClassAdmission(t *testing.T) {
-	t.Chdir("../../..")
+	t.Chdir(nvkefixture.Root(t))
 	definitionPath := "inputs/definitions/diagnostics/demo-arm64/os.json"
 	d, err := authored.LoadDefinition(t.Context(), definitionPath)
 	if err != nil {
@@ -398,7 +399,9 @@ func TestLaptopARM64OSExecutionClassAdmission(t *testing.T) {
 }
 
 func TestLaptopAMD64OSExecutionClassAdmission(t *testing.T) {
-	t.Chdir("../../..")
+	root := nvkefixture.Root(t)
+	nvkefixture.RebindNightly(t, root)
+	t.Chdir(root)
 	definitionPath := "inputs/definitions/demo/amd64-nvidia-local-kvm.json"
 	d, err := authored.LoadDefinition(t.Context(), definitionPath)
 	if err != nil {

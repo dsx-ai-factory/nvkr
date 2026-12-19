@@ -176,7 +176,9 @@ source pin, regenerate the dependent Plans and refresh the runtime Build Digests
 The catalog contract test checks the Dockerfile defaults and stages, build arguments, platform
 and OCI output. `TestRuntimeSourcePinMatchesCheckout` also compares the Dockerfile, Ubuntu-source
 helper and both locks byte-for-byte with the selected source commit and fails on drift. It uses local Git objects
-when available; shallow checkouts need public source access for a bounded fetch into test scratch.
+when available. In a shallow checkout missing the commit, run
+`NVKR_TEST_EXTENDED=1 go test -count=1 -run '^TestRuntimeSourcePinMatchesCheckout$' ./toolchains/nvkr-packer`
+from the repository root. Only that extended check fetches the revision into test scratch.
 Review the source diff at the selected commit before accepting the generated identities.
 The former scheduled native-image refresh is retired. Dependency and vulnerability review must
 continue through normal source-lock maintenance: review Go, upstream tool archives and Ubuntu

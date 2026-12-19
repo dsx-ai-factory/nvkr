@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -29,11 +30,7 @@ import (
 // These tests cover the supplied Ubuntu 24 inputs and generic compilation. They
 // do not establish an image bake, guest ABI compatibility, boot or qualification.
 func TestNVKEUbuntu24NativeDiskSelections(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	identities := make(map[string]bool)
 	for _, tc := range []struct {
 		arch, installer, patched, plain, isoURL, isoDigest string
@@ -236,11 +233,7 @@ func nvkeUbuntu24Plans(t *testing.T, definitionPath, arch string) (*factory.Plan
 }
 
 func TestNVKEUbuntu24LocalDiskSelections(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	overlay, err := catalog.LoadOverlayContext(t.Context(), "inputs/catalogs/node-images/variants/ubuntu24.json")
 	if err != nil {
 		t.Fatal(err)

@@ -506,11 +506,15 @@ runners are the default, with ADR-18's explicitly admitted native ARC disk route
 ## Test timing and cache use
 
 Use `make test GO_TEST_FLAGS="-json -count=1"` to capture uncached ordinary test events. CI runs the same
-ordinary suite in twenty-three shards: twelve divide factory tests; two each divide lifecycle, qualification,
-and CLI tests; and five divide the remaining packages. Heavy-package selections come from Go's compiled test inventory, including
+ordinary suite in twenty-four shards: twelve for factory, three for CLI, two each for lifecycle and
+qualification, and five for the remaining packages. Heavy-package selections come from Go's compiled test inventory, including
 examples and fuzz seeds; all other packages run whole. New packages and tests are assigned automatically.
 Each test runs in one shard, and the gate requires every shard plus the independent static, lint and
 vulnerability checks to succeed. `make test` and `make check` retain the complete local suite.
+
+The sharder sets `GIT_ALLOW_PROTOCOL=file`. NVKE compiler tests derive chart pins from a local
+Git fixture. Run `NVKR_TEST_EXTENDED=1 go test -count=1 ./pkg/nvkr/lifecycle/inputcontract`
+to compile the same input pairs against the locked upstream commits.
 
 Reproduce a shard with `make test-shard TEST_SHARD_GROUP=factory TEST_SHARD_INDEX=0`; group/index values
 match the workflow matrix. CI retains each shard's event stream for seven days and summarizes slow
