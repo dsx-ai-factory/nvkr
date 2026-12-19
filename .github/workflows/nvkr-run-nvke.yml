@@ -12,8 +12,8 @@ concurrency:
   group: nvkr-run-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  build-runner-arc-amd64-kvm:
-    name: 'Prepare NVKR runner (arc-amd64-kvm)'
+  build-runner-ubuntu-24-04:
+    name: 'Prepare NVKR runner (ubuntu-24.04)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 15
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
@@ -39,13 +39,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: 'false'
-      - name: Prepare NVKR runner (arc-amd64-kvm)
+      - name: Prepare NVKR runner (ubuntu-24.04)
         uses: ./.github/nvkr-run-nvke/actions/bootstrap-linux-amd64
         with:
-          runner-artifact: 'nvkr-exec-arc-amd64-kvm'
+          runner-artifact: 'nvkr-exec-ubuntu-24-04'
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-  build-runner-arc-arm64-kvm:
-    name: 'Prepare NVKR runner (arc-arm64-kvm)'
+        id: nvkr-runner
+    outputs:
+      runner-pin: ${{ steps.nvkr-runner.outputs.runner-pin }}
+  build-runner-ubuntu-24-04-arm:
+    name: 'Prepare NVKR runner (ubuntu-24.04-arm)'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 15
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
@@ -56,42 +59,19 @@ jobs:
           set -eu
           if [ "$(uname -s)/$(uname -m)" != Linux/aarch64 ]; then printf 'NVKR-E-ENGINE-CAPABILITY: expected native linux/arm64 runner\n' >&2; exit 29; fi
       - *checkout-workflow-source
-      - name: Prepare NVKR runner (arc-arm64-kvm)
-        uses: ./.github/nvkr-run-nvke/actions/bootstrap-linux-arm64
-        with:
-          runner-artifact: 'nvkr-exec-arc-arm64-kvm'
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-  build-runner-ubuntu-24-04:
-    name: 'Prepare NVKR runner (ubuntu-24.04)'
-    runs-on: 'ubuntu-24.04'
-    timeout-minutes: 15
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    steps:
-      - *check-native-linux-amd64
-      - *checkout-workflow-source
-      - name: Prepare NVKR runner (ubuntu-24.04)
-        uses: ./.github/nvkr-run-nvke/actions/bootstrap-linux-amd64
-        with:
-          runner-artifact: 'nvkr-exec-ubuntu-24-04'
-          nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
-  build-runner-ubuntu-24-04-arm:
-    name: 'Prepare NVKR runner (ubuntu-24.04-arm)'
-    runs-on: 'ubuntu-24.04-arm'
-    timeout-minutes: 15
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    steps:
-      - *check-native-linux-arm64
-      - *checkout-workflow-source
       - name: Prepare NVKR runner (ubuntu-24.04-arm)
         uses: ./.github/nvkr-run-nvke/actions/bootstrap-linux-arm64
         with:
           runner-artifact: 'nvkr-exec-ubuntu-24-04-arm'
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        id: nvkr-runner
+    outputs:
+      runner-pin: ${{ steps.nvkr-runner.outputs.runner-pin }}
   preflight-images-arc-amd64-kvm:
     name: 'Observe image reader availability (arc-amd64-kvm)'
     runs-on: 'arc-amd64-kvm'
     timeout-minutes: 15
-    needs: [build-runner-arc-amd64-kvm, build-runner-arc-arm64-kvm, build-runner-ubuntu-24-04, build-runner-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, build-runner-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -101,17 +81,16 @@ jobs:
         uses: ./.github/nvkr-run-nvke/actions/jobs/preflight-images-arc-amd64-kvm/part-1
         with:
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+        env:
+          NVKR_RUNNER_PIN: ${{ needs['build-runner-ubuntu-24-04'].outputs.runner-pin }}
       - name: Observe exact image manifests
         timeout-minutes: 3
         run: ./nvkr-exec factory github preflight-images --plan .github/nvkr-run-nvke/plan.json --runner arc-amd64-kvm
-    permissions:
-      actions: read
-      contents: read
   preflight-images-arc-arm64-kvm:
     name: 'Observe image reader availability (arc-arm64-kvm)'
     runs-on: 'arc-arm64-kvm'
     timeout-minutes: 15
-    needs: [build-runner-arc-amd64-kvm, build-runner-arc-arm64-kvm, build-runner-ubuntu-24-04, build-runner-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, build-runner-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -121,17 +100,16 @@ jobs:
         uses: ./.github/nvkr-run-nvke/actions/jobs/preflight-images-arc-arm64-kvm/part-1
         with:
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+        env:
+          NVKR_RUNNER_PIN: ${{ needs['build-runner-ubuntu-24-04-arm'].outputs.runner-pin }}
       - name: Observe exact image manifests
         timeout-minutes: 3
         run: ./nvkr-exec factory github preflight-images --plan .github/nvkr-run-nvke/plan.json --runner arc-arm64-kvm
-    permissions:
-      actions: read
-      contents: read
   preflight-images-ubuntu-24-04:
     name: 'Observe image reader availability (ubuntu-24.04)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 15
-    needs: [build-runner-arc-amd64-kvm, build-runner-arc-arm64-kvm, build-runner-ubuntu-24-04, build-runner-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, build-runner-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -140,17 +118,16 @@ jobs:
         uses: ./.github/nvkr-run-nvke/actions/jobs/preflight-images-ubuntu-24-04/part-1
         with:
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+        env:
+          NVKR_RUNNER_PIN: ${{ needs['build-runner-ubuntu-24-04'].outputs.runner-pin }}
       - name: Observe exact image manifests
         timeout-minutes: 3
         run: ./nvkr-exec factory github preflight-images --plan .github/nvkr-run-nvke/plan.json --runner ubuntu-24.04
-    permissions:
-      actions: read
-      contents: read
   preflight-images-ubuntu-24-04-arm:
     name: 'Observe image reader availability (ubuntu-24.04-arm)'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 15
-    needs: [build-runner-arc-amd64-kvm, build-runner-arc-arm64-kvm, build-runner-ubuntu-24-04, build-runner-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, build-runner-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -159,17 +136,16 @@ jobs:
         uses: ./.github/nvkr-run-nvke/actions/jobs/preflight-images-ubuntu-24-04-arm/part-1
         with:
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+        env:
+          NVKR_RUNNER_PIN: ${{ needs['build-runner-ubuntu-24-04-arm'].outputs.runner-pin }}
       - name: Observe exact image manifests
         timeout-minutes: 3
         run: ./nvkr-exec factory github preflight-images --plan .github/nvkr-run-nvke/plan.json --runner ubuntu-24.04-arm
-    permissions:
-      actions: read
-      contents: read
   nvkr-aicr-nvke-gb200-ubuntu-training-kube-cf2a271b834f:
     name: 'Fetch pinned source for aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm (aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm)'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04-arm, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: &steps-ubuntu-24-04-arm-node
       - *check-native-linux-arm64
@@ -181,6 +157,8 @@ jobs:
         with:
           runner-artifact: 'nvkr-exec-ubuntu-24-04-arm'
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+        env:
+          NVKR_RUNNER_PIN: ${{ needs['build-runner-ubuntu-24-04-arm'].outputs.runner-pin }}
       - &operation-execute-node-part-1
         name: execute node part-1
         uses: ./.github/nvkr-run-nvke/actions/shared/execute-node
@@ -195,7 +173,7 @@ jobs:
     name: 'Build and prepare aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 300
-    needs: [nvkr-aicr-nvke-gb200-ubuntu-training-kube-cf2a271b834f, nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-aicr-nvke-gb200-ubuntu-training-kube-cf2a271b834f, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -237,7 +215,7 @@ jobs:
     name: 'Build and prepare aicr-nvke-gb200-ubuntu-training-kubeflow-flux'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 360
-    needs: [nvkr-aicr-nvke-gb200-ubuntu-training-kube-cf2a271b834f, nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-aicr-nvke-gb200-ubuntu-training-kube-cf2a271b834f, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -262,7 +240,7 @@ jobs:
     name: 'Build and prepare aicr-nvke-gb200-ubuntu-training-kubeflow-helm'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 360
-    needs: [nvkr-aicr-nvke-gb200-ubuntu-training-kube-cf2a271b834f, nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-aicr-nvke-gb200-ubuntu-training-kube-cf2a271b834f, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -281,7 +259,7 @@ jobs:
     name: 'Acquire and prepare capi-controller-image-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -299,7 +277,7 @@ jobs:
     name: 'Acquire and prepare capi-controller-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -311,6 +289,8 @@ jobs:
         with:
           runner-artifact: 'nvkr-exec-ubuntu-24-04'
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+        env:
+          NVKR_RUNNER_PIN: ${{ needs['build-runner-ubuntu-24-04'].outputs.runner-pin }}
       - *operation-execute-node-part-1
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
@@ -323,7 +303,7 @@ jobs:
     name: 'Acquire and prepare capi-kubeadm-bootstrap-image-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -341,7 +321,7 @@ jobs:
     name: 'Acquire and prepare capi-kubeadm-bootstrap-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -359,7 +339,7 @@ jobs:
     name: 'Acquire and prepare capi-kubeadm-control-plane-image-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -377,7 +357,7 @@ jobs:
     name: 'Acquire and prepare capi-kubeadm-control-plane-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -395,7 +375,7 @@ jobs:
     name: 'Fetch pinned source for capnico-chart (capnico-chart)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: &steps-ubuntu-24-04-node
       - *check-native-linux-amd64
@@ -409,7 +389,7 @@ jobs:
     name: 'Fetch pinned source for capnico-controller (capnico-controller/linux/amd64)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [nvkr-capnico-chart-fetch-capnico-chart]
+    needs: [build-runner-ubuntu-24-04, nvkr-capnico-chart-fetch-capnico-chart]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -419,7 +399,7 @@ jobs:
     name: 'Build and prepare capnico-controller/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-capnico-controller-linux-amd64-fetch-d7e509f127ef, nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-capnico-controller-linux-amd64-fetch-d7e509f127ef, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -435,7 +415,7 @@ jobs:
     name: 'Build and prepare capnico-controller/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 240
-    needs: [nvkr-capnico-chart-fetch-capnico-chart, nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-capnico-chart-fetch-capnico-chart, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -452,7 +432,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-acmesolver-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -468,7 +448,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-acmesolver-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -484,7 +464,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-cainjector-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -500,7 +480,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-cainjector-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -516,7 +496,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-controller-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -532,7 +512,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-controller-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -548,7 +528,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-startupapicheck-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -564,7 +544,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-startupapicheck-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -580,7 +560,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-webhook-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -596,7 +576,7 @@ jobs:
     name: 'Acquire and prepare cert-manager-webhook-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -612,7 +592,7 @@ jobs:
     name: 'Acquire and prepare cert-manager'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -630,7 +610,7 @@ jobs:
     name: 'Fetch pinned source for cluster-api-provider-provisioned (cluster-api-provider-provisioned/linux/amd64)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -640,7 +620,7 @@ jobs:
     name: 'Build and prepare cluster-api-provider-provisioned/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -656,7 +636,7 @@ jobs:
     name: 'Fetch pinned source for cluster-api-provider-provisioned (cluster-api-provider-provisioned/linux/arm64)'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 60
-    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-arm-node
     permissions:
@@ -666,7 +646,7 @@ jobs:
     name: 'Build and prepare cluster-api-provider-provisioned/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -682,7 +662,7 @@ jobs:
     name: 'Build and prepare controller-chart'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -699,7 +679,7 @@ jobs:
     name: 'Build and prepare controller-profiles/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -716,7 +696,7 @@ jobs:
     name: 'Build and prepare controller-profiles/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 240
-    needs: [nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -733,7 +713,7 @@ jobs:
     name: 'Acquire and prepare csi-node-driver-registrar-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -749,7 +729,7 @@ jobs:
     name: 'Acquire and prepare csi-node-driver-registrar-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -765,7 +745,7 @@ jobs:
     name: 'Fetch pinned source for capnico-chart-runtime (internal/capnico-chart-runtime)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [nvkr-capnico-controller-linux-amd64-fetch-d7e509f127ef]
+    needs: [build-runner-ubuntu-24-04, nvkr-capnico-controller-linux-amd64-fetch-d7e509f127ef]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -775,7 +755,7 @@ jobs:
     name: 'Build capnico-chart-runtime and execute consumers on linux/amd64 (part 1)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-internal-capnico-chart-runtime-fetch-2168db12529f, nvkr-tool-syft-module-tags, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-capnico-chart-runtime-fetch-2168db12529f, nvkr-tool-syft-module-tags, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs['preflight-images-arc-amd64-kvm'].result == 'success' && needs['preflight-images-arc-arm64-kvm'].result == 'success' && needs['preflight-images-ubuntu-24-04'].result == 'success' && needs['preflight-images-ubuntu-24-04-arm'].result == 'success' }}
     steps:
       - *check-native-linux-amd64
@@ -822,7 +802,7 @@ jobs:
     name: 'Fetch pinned source for management-aicr-runtime (internal/management-runtime)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -832,7 +812,7 @@ jobs:
     name: 'Build management-runtime and execute consumers on linux/amd64 (part 2)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-internal-management-runtime-fetch-ma-159fafebea2b, nvkr-management-seed-provisioned-build-ma-29f88b1635e2, nvkr-management-site-capnico-build-manage-85db576b62d8, nvkr-tool-management-aicr, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-management-runtime-fetch-ma-159fafebea2b, nvkr-management-seed-provisioned-build-ma-29f88b1635e2, nvkr-management-site-capnico-build-manage-85db576b62d8, nvkr-tool-management-aicr, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs['preflight-images-arc-amd64-kvm'].result == 'success' && needs['preflight-images-arc-arm64-kvm'].result == 'success' && needs['preflight-images-ubuntu-24-04'].result == 'success' && needs['preflight-images-ubuntu-24-04-arm'].result == 'success' }}
     steps:
       - *check-native-linux-amd64
@@ -872,7 +852,7 @@ jobs:
     name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-fde-amd64-runtime)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -882,7 +862,7 @@ jobs:
     name: 'Build and package producer evidence for nvke-node-fde-amd64'
     runs-on: 'arc-amd64-kvm'
     timeout-minutes: 1374
-    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942, nvkr-process-nvke-node-fde-amd64-fetch-ds-7fe0692b9c45, nvkr-tool-syft-amd64]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942, nvkr-process-nvke-node-fde-amd64-fetch-ds-7fe0692b9c45, nvkr-tool-syft-amd64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -914,13 +894,7 @@ jobs:
           fi
           printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
       - *checkout-workflow-source
-      - &prepare-stage-nvkr-exec-arc-amd64-kvm
-        name: Prepare NVKR runner and job parameters
-        id: nvkr-context
-        uses: ./.github/nvkr-run-nvke/actions/shared/prepare-stage
-        with:
-          runner-artifact: 'nvkr-exec-arc-amd64-kvm'
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
       - *operation-prepare-inputs-part-1
       - name: 'Build and package producer evidence for nvke-node-fde-amd64'
         id: run-disk
@@ -1073,7 +1047,7 @@ jobs:
     name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-fde-arm64-runtime)'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 60
-    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-arm-node
     permissions:
@@ -1083,7 +1057,7 @@ jobs:
     name: 'Build and package producer evidence for nvke-node-fde-arm64'
     runs-on: 'arc-arm64-kvm'
     timeout-minutes: 1404
-    needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991, nvkr-process-nvke-node-fde-arm64-fetch-ds-e15b8b491f59, nvkr-tool-syft-arm64-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991, nvkr-process-nvke-node-fde-arm64-fetch-ds-e15b8b491f59, nvkr-tool-syft-arm64-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -1115,13 +1089,7 @@ jobs:
           fi
           printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
       - *checkout-workflow-source
-      - &prepare-stage-nvkr-exec-arc-arm64-kvm
-        name: Prepare NVKR runner and job parameters
-        id: nvkr-context
-        uses: ./.github/nvkr-run-nvke/actions/shared/prepare-stage
-        with:
-          runner-artifact: 'nvkr-exec-arc-arm64-kvm'
-          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
       - *operation-prepare-inputs-part-1
       - name: 'Build and package producer evidence for nvke-node-fde-arm64'
         id: run-disk
@@ -1169,7 +1137,7 @@ jobs:
     name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-fde-ubuntu24-amd64-runtime)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -1179,7 +1147,7 @@ jobs:
     name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-amd64'
     runs-on: 'arc-amd64-kvm'
     timeout-minutes: 1374
-    needs: [nvkr-internal-nvke-node-fde-ubuntu24-amd6-55677ef8592c, nvkr-process-nvke-node-fde-ubuntu24-amd64-7d1e81097d76, nvkr-tool-syft-amd64]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-nvke-node-fde-ubuntu24-amd6-55677ef8592c, nvkr-process-nvke-node-fde-ubuntu24-amd64-7d1e81097d76, nvkr-tool-syft-amd64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -1211,7 +1179,7 @@ jobs:
           fi
           printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
       - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-amd64-kvm
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
       - *operation-prepare-inputs-part-1
       - name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-amd64'
         id: run-disk
@@ -1259,7 +1227,7 @@ jobs:
     name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-fde-ubuntu24-arm64-runtime)'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 60
-    needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-arm-node
     permissions:
@@ -1269,7 +1237,7 @@ jobs:
     name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-arm64'
     runs-on: 'arc-arm64-kvm'
     timeout-minutes: 1404
-    needs: [nvkr-internal-nvke-node-fde-ubuntu24-arm6-0426b5143435, nvkr-process-nvke-node-fde-ubuntu24-arm64-b7b8ad870e78, nvkr-tool-syft-arm64-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-internal-nvke-node-fde-ubuntu24-arm6-0426b5143435, nvkr-process-nvke-node-fde-ubuntu24-arm64-b7b8ad870e78, nvkr-tool-syft-arm64-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -1301,7 +1269,7 @@ jobs:
           fi
           printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
       - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-arm64-kvm
+      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
       - *operation-prepare-inputs-part-1
       - name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-arm64'
         id: run-disk
@@ -1349,7 +1317,7 @@ jobs:
     name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-image-amd64-runtime)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -1359,7 +1327,7 @@ jobs:
     name: 'Build and package producer evidence for nvke-node-image-amd64'
     runs-on: 'arc-amd64-kvm'
     timeout-minutes: 1374
-    needs: [nvkr-internal-nvke-node-image-amd64-runti-195d518af3c6, nvkr-process-nvke-node-image-amd64-fetch-178313bcf525, nvkr-tool-syft-amd64]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-nvke-node-image-amd64-runti-195d518af3c6, nvkr-process-nvke-node-image-amd64-fetch-178313bcf525, nvkr-tool-syft-amd64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -1391,7 +1359,7 @@ jobs:
           fi
           printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
       - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-amd64-kvm
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
       - *operation-prepare-inputs-part-1
       - name: 'Build and package producer evidence for nvke-node-image-amd64'
         id: run-disk
@@ -1439,7 +1407,7 @@ jobs:
     name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-image-arm64-runtime)'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 60
-    needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-arm-node
     permissions:
@@ -1449,7 +1417,7 @@ jobs:
     name: 'Build and package producer evidence for nvke-node-image-arm64'
     runs-on: 'arc-arm64-kvm'
     timeout-minutes: 1404
-    needs: [nvkr-internal-nvke-node-image-arm64-runti-6ed83b0dd3ca, nvkr-process-nvke-node-image-arm64-fetch-539662c87d94, nvkr-tool-syft-arm64-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-internal-nvke-node-image-arm64-runti-6ed83b0dd3ca, nvkr-process-nvke-node-image-arm64-fetch-539662c87d94, nvkr-tool-syft-arm64-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -1481,7 +1449,7 @@ jobs:
           fi
           printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
       - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-arm64-kvm
+      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
       - *operation-prepare-inputs-part-1
       - name: 'Build and package producer evidence for nvke-node-image-arm64'
         id: run-disk
@@ -1529,7 +1497,7 @@ jobs:
     name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-image-ubuntu24-amd64-runtime)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -1539,7 +1507,7 @@ jobs:
     name: 'Build and package producer evidence for nvke-node-image-ubuntu24-amd64'
     runs-on: 'arc-amd64-kvm'
     timeout-minutes: 1374
-    needs: [nvkr-internal-nvke-node-image-ubuntu24-am-51705394d221, nvkr-process-nvke-node-image-ubuntu24-amd-7cb950c5656e, nvkr-tool-syft-amd64]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-nvke-node-image-ubuntu24-am-51705394d221, nvkr-process-nvke-node-image-ubuntu24-amd-7cb950c5656e, nvkr-tool-syft-amd64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -1571,7 +1539,7 @@ jobs:
           fi
           printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
       - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-amd64-kvm
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
       - *operation-prepare-inputs-part-1
       - name: 'Build and package producer evidence for nvke-node-image-ubuntu24-amd64'
         id: run-disk
@@ -1619,7 +1587,7 @@ jobs:
     name: 'Fetch pinned source for nvkr-packer-runtime (internal/nvke-node-image-ubuntu24-arm64-runtime)'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 60
-    needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-arm-node
     permissions:
@@ -1629,7 +1597,7 @@ jobs:
     name: 'Build and package producer evidence for nvke-node-image-ubuntu24-arm64'
     runs-on: 'arc-arm64-kvm'
     timeout-minutes: 1404
-    needs: [nvkr-internal-nvke-node-image-ubuntu24-ar-e4ce3133a417, nvkr-process-nvke-node-image-ubuntu24-arm-04bb6fe8ef79, nvkr-tool-syft-arm64-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-internal-nvke-node-image-ubuntu24-ar-e4ce3133a417, nvkr-process-nvke-node-image-ubuntu24-arm-04bb6fe8ef79, nvkr-tool-syft-arm64-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-arc'
     steps:
@@ -1661,7 +1629,7 @@ jobs:
           fi
           printf 'KVM access ready on ARC pod %s: %s\n' "${RUNNER_NAME:-unknown}" "$(stat -c 'uid=%u gid=%g mode=%a' /dev/kvm)"
       - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-arc-arm64-kvm
+      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
       - *operation-prepare-inputs-part-1
       - name: 'Build and package producer evidence for nvke-node-image-ubuntu24-arm64'
         id: run-disk
@@ -1709,7 +1677,7 @@ jobs:
     name: 'Fetch pinned source for provisioned-provider-chart-runtime (internal/provisioned-provider-chart-runtime)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -1719,7 +1687,7 @@ jobs:
     name: 'Build provisioned-provider-chart-runtime and execute consumers on linux/amd64 (part 3)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-seed-postgresql-fetch-seed-postgresql-chart, nvkr-tool-syft-module-tags, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, nvkr-seed-postgresql-fetch-seed-postgresql-chart, nvkr-tool-syft-module-tags, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs['preflight-images-arc-amd64-kvm'].result == 'success' && needs['preflight-images-arc-arm64-kvm'].result == 'success' && needs['preflight-images-ubuntu-24-04'].result == 'success' && needs['preflight-images-ubuntu-24-04-arm'].result == 'success' }}
     steps:
       - *check-native-linux-amd64
@@ -1742,7 +1710,7 @@ jobs:
     name: 'Acquire and prepare local-path-helper-image-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -1760,7 +1728,7 @@ jobs:
     name: 'Acquire and prepare local-path-helper-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -1778,7 +1746,7 @@ jobs:
     name: 'Fetch pinned source for local-path-provisioner-chart (local-path-provisioner-arm64)'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04-arm, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-arm-node
     permissions:
@@ -1788,7 +1756,7 @@ jobs:
     name: 'Build and prepare local-path-provisioner-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-local-path-provisioner-arm64-fetch-l-e2d85fefbdbb, nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-local-path-provisioner-arm64-fetch-l-e2d85fefbdbb, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -1804,7 +1772,7 @@ jobs:
     name: 'Acquire and prepare local-path-provisioner-image-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -1822,7 +1790,7 @@ jobs:
     name: 'Acquire and prepare local-path-provisioner-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -1840,7 +1808,7 @@ jobs:
     name: 'Build and prepare local-path-provisioner'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-local-path-provisioner-arm64-fetch-l-e2d85fefbdbb, nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-local-path-provisioner-arm64-fetch-l-e2d85fefbdbb, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -1857,7 +1825,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-collector-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -1873,7 +1841,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-collector-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -1889,7 +1857,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-kube-state-metrics-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -1905,7 +1873,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-kube-state-metrics-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -1921,7 +1889,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-kubectl-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -1937,7 +1905,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-kubectl-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -1953,7 +1921,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-lgtm-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -1969,7 +1937,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-lgtm-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -1985,7 +1953,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-metrics-server-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2001,7 +1969,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-metrics-server-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2017,7 +1985,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-node-exporter-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2033,7 +2001,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-node-exporter-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2049,7 +2017,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-operator-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2065,7 +2033,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-operator-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2081,7 +2049,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-target-allocator-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2097,7 +2065,7 @@ jobs:
     name: 'Acquire and prepare management-nktp-target-allocator-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2113,7 +2081,7 @@ jobs:
     name: 'Build and prepare management-nktp'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2132,7 +2100,7 @@ jobs:
     name: 'Build and prepare nico-core-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2149,7 +2117,7 @@ jobs:
     name: 'Build and prepare nico-core-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 240
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2166,7 +2134,7 @@ jobs:
     name: 'Build and prepare nico-flow-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2183,7 +2151,7 @@ jobs:
     name: 'Build and prepare nico-flow-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 240
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2200,7 +2168,7 @@ jobs:
     name: 'Build and prepare nico-flow'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2219,7 +2187,7 @@ jobs:
     name: 'Build and prepare nico-prereqs'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2238,7 +2206,7 @@ jobs:
     name: 'Build and prepare nico'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2257,7 +2225,7 @@ jobs:
     name: 'Build and prepare nvke-controller/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2274,7 +2242,7 @@ jobs:
     name: 'Build and prepare nvke-controller/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 240
-    needs: [nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2291,7 +2259,7 @@ jobs:
     name: 'Fetch pinned sources for nvke-node-fde-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2309,7 +2277,7 @@ jobs:
     name: 'Fetch pinned sources for nvke-node-fde-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 300
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-7fe0692b9c45]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-process-nvke-node-fde-amd64-fetch-ds-7fe0692b9c45]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2327,7 +2295,7 @@ jobs:
     name: 'Fetch pinned sources for nvke-node-fde-ubuntu24-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-7fe0692b9c45]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nvke-node-fde-amd64-fetch-ds-7fe0692b9c45]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2346,7 +2314,7 @@ jobs:
     name: 'Fetch pinned sources for nvke-node-fde-ubuntu24-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-e15b8b491f59]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-process-nvke-node-fde-arm64-fetch-ds-e15b8b491f59]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2365,7 +2333,7 @@ jobs:
     name: 'Fetch pinned sources for nvke-node-image-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-process-nvke-node-fde-amd64-fetch-ds-7fe0692b9c45]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nvke-node-fde-amd64-fetch-ds-7fe0692b9c45]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2383,7 +2351,7 @@ jobs:
     name: 'Fetch pinned sources for nvke-node-image-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 300
-    needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-e15b8b491f59]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-process-nvke-node-fde-arm64-fetch-ds-e15b8b491f59]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2401,7 +2369,7 @@ jobs:
     name: 'Fetch pinned sources for nvke-node-image-ubuntu24-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-ubuntu24-amd64-7d1e81097d76]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nvke-node-fde-ubuntu24-amd64-7d1e81097d76]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2420,7 +2388,7 @@ jobs:
     name: 'Fetch pinned sources for nvke-node-image-ubuntu24-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 360
-    needs: [nvkr-process-nvke-node-fde-ubuntu24-arm64-b7b8ad870e78]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-process-nvke-node-fde-ubuntu24-arm64-b7b8ad870e78]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2439,7 +2407,7 @@ jobs:
     name: 'Build and prepare nvkectl/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2456,7 +2424,7 @@ jobs:
     name: 'Build and prepare nvkectl/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 240
-    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2473,7 +2441,7 @@ jobs:
     name: 'Acquire and prepare operator-tools/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2490,7 +2458,7 @@ jobs:
     name: 'Acquire and prepare operator-tools/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 240
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2507,7 +2475,7 @@ jobs:
     name: 'Verify and package outputs with Helm image binding: local-path-provisioner, publication-local-path-provisioner'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-local-path-helper-image-pull-88d610813b7e, nvkr-process-local-path-provisioner-fetch-7b3d66c673de, nvkr-process-local-path-provisioner-image-e7b7f89ebfe0]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-local-path-helper-image-pull-88d610813b7e, nvkr-process-local-path-provisioner-fetch-7b3d66c673de, nvkr-process-local-path-provisioner-image-e7b7f89ebfe0]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: &steps-ubuntu-24-04-two-nodes
       - *check-native-linux-amd64
@@ -2522,7 +2490,7 @@ jobs:
     name: 'Verify and package outputs with Helm image binding: local-path-provisioner-arm64, publication-local-path-provisioner-arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 120
-    needs: [nvkr-process-local-path-helper-image-arm6-ee133d2fe086, nvkr-process-local-path-provisioner-arm64-2d1824d3a217, nvkr-process-local-path-provisioner-image-cb6b563d128f]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-process-local-path-helper-image-arm6-ee133d2fe086, nvkr-process-local-path-provisioner-arm64-2d1824d3a217, nvkr-process-local-path-provisioner-image-cb6b563d128f]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2537,7 +2505,7 @@ jobs:
     name: 'Acquire and prepare postgresql-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2553,7 +2521,7 @@ jobs:
     name: 'Acquire and prepare postgresql-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2569,7 +2537,7 @@ jobs:
     name: 'Acquire and prepare postgresql'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2587,7 +2555,7 @@ jobs:
     name: 'Fetch pinned source for cluster-api-provider-provisioned-chart (provisioned-provider-chart)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [nvkr-internal-provisioned-provider-chart-c21d73c517ac]
+    needs: [build-runner-ubuntu-24-04, nvkr-internal-provisioned-provider-chart-c21d73c517ac]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -2597,7 +2565,7 @@ jobs:
     name: 'Acquire and prepare seed-postgresql-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2613,7 +2581,7 @@ jobs:
     name: 'Acquire and prepare seed-postgresql-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2629,7 +2597,7 @@ jobs:
     name: 'Fetch pinned source for seed-postgresql-chart (seed-postgresql)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [nvkr-provisioned-provider-chart-fetch-clu-f5fdb39e7568]
+    needs: [build-runner-ubuntu-24-04, nvkr-provisioned-provider-chart-fetch-clu-f5fdb39e7568]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -2639,7 +2607,7 @@ jobs:
     name: 'Acquire and prepare spiffe-csi-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2655,7 +2623,7 @@ jobs:
     name: 'Acquire and prepare spiffe-csi-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2671,7 +2639,7 @@ jobs:
     name: 'Acquire and prepare spire-agent-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2687,7 +2655,7 @@ jobs:
     name: 'Acquire and prepare spire-agent-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2703,7 +2671,7 @@ jobs:
     name: 'Acquire and prepare spire-bash-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2719,7 +2687,7 @@ jobs:
     name: 'Acquire and prepare spire-bash-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2735,7 +2703,7 @@ jobs:
     name: 'Acquire and prepare spire-controller-manager-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2751,7 +2719,7 @@ jobs:
     name: 'Acquire and prepare spire-controller-manager-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2767,7 +2735,7 @@ jobs:
     name: 'Acquire and prepare spire-crds'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2785,7 +2753,7 @@ jobs:
     name: 'Acquire and prepare spire-oidc-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2801,7 +2769,7 @@ jobs:
     name: 'Acquire and prepare spire-oidc-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2817,7 +2785,7 @@ jobs:
     name: 'Acquire and prepare spire-server-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2833,7 +2801,7 @@ jobs:
     name: 'Acquire and prepare spire-server-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2849,7 +2817,7 @@ jobs:
     name: 'Acquire and prepare spire-test-busybox-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2865,7 +2833,7 @@ jobs:
     name: 'Acquire and prepare spire-test-busybox-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2881,7 +2849,7 @@ jobs:
     name: 'Acquire and prepare spire-test-step-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2897,7 +2865,7 @@ jobs:
     name: 'Acquire and prepare spire-test-step-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2913,7 +2881,7 @@ jobs:
     name: 'Acquire and prepare spire-test-toolkit-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2929,7 +2897,7 @@ jobs:
     name: 'Acquire and prepare spire-test-toolkit-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2945,7 +2913,7 @@ jobs:
     name: 'Acquire and prepare spire-tpm-server-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2961,7 +2929,7 @@ jobs:
     name: 'Acquire and prepare spire-tpm-server-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -2977,7 +2945,7 @@ jobs:
     name: 'Acquire and prepare spire'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -2995,7 +2963,7 @@ jobs:
     name: 'Acquire and prepare temporal-admin-tools-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -3011,7 +2979,7 @@ jobs:
     name: 'Acquire and prepare temporal-admin-tools-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -3027,7 +2995,7 @@ jobs:
     name: 'Acquire and prepare temporal-server-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -3043,7 +3011,7 @@ jobs:
     name: 'Acquire and prepare temporal-server-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -3059,7 +3027,7 @@ jobs:
     name: 'Acquire and prepare temporal-ui-image/linux/amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -3075,7 +3043,7 @@ jobs:
     name: 'Acquire and prepare temporal-ui-image/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 180
-    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-tool-syft-module-tags-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-arm64
@@ -3091,7 +3059,7 @@ jobs:
     name: 'Acquire and prepare temporal'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-tool-syft-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-tool-syft-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -3109,7 +3077,7 @@ jobs:
     name: 'Acquire pinned cosign-module-tags'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -3119,7 +3087,7 @@ jobs:
     name: 'Acquire pinned management-aicr'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -3129,7 +3097,7 @@ jobs:
     name: 'Acquire pinned syft-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -3139,7 +3107,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvke-node-fde-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-fde-amd64, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-disk-nvke-node-fde-amd64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3182,7 +3150,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvke-node-fde-ubuntu24-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-fde-ubuntu24-amd64, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-disk-nvke-node-fde-ubuntu24-amd64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3201,7 +3169,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvke-node-image-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-image-amd64, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-disk-nvke-node-image-amd64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3220,7 +3188,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvke-node-image-ubuntu24-amd64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-image-ubuntu24-amd64, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-disk-nvke-node-image-ubuntu24-amd64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3239,7 +3207,7 @@ jobs:
     name: 'Acquire pinned syft-arm64/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04-arm, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-arm-node
     permissions:
@@ -3249,7 +3217,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvke-node-fde-arm64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-fde-arm64, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-disk-nvke-node-fde-arm64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3268,7 +3236,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvke-node-fde-ubuntu24-arm64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-fde-ubuntu24-arm64, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-disk-nvke-node-fde-ubuntu24-arm64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3287,7 +3255,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvke-node-image-arm64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-image-arm64, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-disk-nvke-node-image-arm64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3306,7 +3274,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvke-node-image-ubuntu24-arm64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-disk-nvke-node-image-ubuntu24-arm64, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-disk-nvke-node-image-ubuntu24-arm64, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3325,7 +3293,7 @@ jobs:
     name: 'Acquire pinned syft-module-tags'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -3335,7 +3303,7 @@ jobs:
     name: 'Verify and package outputs: capnico-chart, publication-capnico-chart'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-runtime-linux-amd64-part-1, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, nvkr-runtime-linux-amd64-part-1, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs['preflight-images-arc-amd64-kvm'].result == 'success' && needs['preflight-images-arc-arm64-kvm'].result == 'success' && needs['preflight-images-ubuntu-24-04'].result == 'success' && needs['preflight-images-ubuntu-24-04-arm'].result == 'success' }}
     steps:
       - *check-native-linux-amd64
@@ -3352,7 +3320,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-capnico-chart'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-capnico-chart-terminal-obser-3fb9a37de9ee, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-capnico-chart-terminal-obser-3fb9a37de9ee, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3371,7 +3339,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-cert-manager'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3390,7 +3358,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-local-path-provisioner'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-local-path-provision-123346265e26, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-local-path-provision-123346265e26, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3409,7 +3377,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-nktp'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-management-nktp-fetch-manage-02d5b4e95394, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-nktp-fetch-manage-02d5b4e95394, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3428,7 +3396,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nico'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-nico-fetch-nico-chart-nico-b-4bb0dafd905e, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nico-fetch-nico-chart-nico-b-4bb0dafd905e, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3447,7 +3415,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nico-flow'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-nico-flow-fetch-nico-flow-ch-56dae6afa2b0, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nico-flow-fetch-nico-flow-ch-56dae6afa2b0, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3466,7 +3434,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nico-prereqs'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-nico-prereqs-fetch-nico-prer-f8cc996cdafb, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nico-prereqs-fetch-nico-prer-f8cc996cdafb, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3485,7 +3453,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-postgresql'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-postgresql-pull-postgresql-c-d1405b5f9a79, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-postgresql-pull-postgresql-c-d1405b5f9a79, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3504,7 +3472,7 @@ jobs:
     name: 'Verify artifacts and generate SBOMs: provisioned-provider-chart'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-runtime-linux-amd64-part-3, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, nvkr-runtime-linux-amd64-part-3, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs['preflight-images-arc-amd64-kvm'].result == 'success' && needs['preflight-images-arc-arm64-kvm'].result == 'success' && needs['preflight-images-ubuntu-24-04'].result == 'success' && needs['preflight-images-ubuntu-24-04-arm'].result == 'success' }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3514,7 +3482,7 @@ jobs:
     name: 'Publish and verify images: output-capi-controller-image, output-capi-kubeadm-bootstrap-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-process-capi-controller-image-pull-c-2451b8875be5, nvkr-process-capi-kubeadm-bootstrap-image-d042c444642a, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-capi-controller-image-pull-c-2451b8875be5, nvkr-process-capi-kubeadm-bootstrap-image-d042c444642a, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3543,7 +3511,7 @@ jobs:
     name: 'Publish and verify images: output-capi-kubeadm-bootstrap-image, output-capi-kubeadm-control-plane-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-process-attest-sboms-output-capi-con-210011b0b1fe, nvkr-process-capi-kubeadm-control-plane-i-ddad2ab73e3e]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-attest-sboms-output-capi-con-210011b0b1fe, nvkr-process-capi-kubeadm-control-plane-i-ddad2ab73e3e]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3604,7 +3572,7 @@ jobs:
     name: 'Publish and verify images: output-local-path-helper-image, output-local-path-provisioner-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-process-local-path-helper-image-pull-88d610813b7e, nvkr-process-local-path-provisioner-image-e7b7f89ebfe0, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-local-path-helper-image-pull-88d610813b7e, nvkr-process-local-path-provisioner-image-e7b7f89ebfe0, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3625,7 +3593,7 @@ jobs:
     name: 'Publish and verify images: output-capi-controller-image-arm64, output-local-path-provisioner-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-process-attest-sboms-output-local-pa-2e5b4288b007, nvkr-process-capi-controller-image-arm64-7b5dfbda4bd3]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-attest-sboms-output-local-pa-2e5b4288b007, nvkr-process-capi-controller-image-arm64-7b5dfbda4bd3]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3646,7 +3614,7 @@ jobs:
     name: 'Verify and package outputs: publication-seed-postgresql, seed-postgresql'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-runtime-linux-amd64-part-3, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, nvkr-runtime-linux-amd64-part-3, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs['preflight-images-arc-amd64-kvm'].result == 'success' && needs['preflight-images-arc-arm64-kvm'].result == 'success' && needs['preflight-images-ubuntu-24-04'].result == 'success' && needs['preflight-images-ubuntu-24-04-arm'].result == 'success' }}
     steps:
       - *check-native-linux-amd64
@@ -3663,7 +3631,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-seed-postgresql'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-seed-postgresql-terminal-obs-d14b3d1bcdff, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-seed-postgresql-terminal-obs-d14b3d1bcdff, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3682,7 +3650,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-crds'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3701,7 +3669,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3720,7 +3688,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-temporal'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-temporal-pull-temporal-chart-054215f9d85b, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-temporal-pull-temporal-chart-054215f9d85b, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -3739,7 +3707,7 @@ jobs:
     name: 'Acquire pinned syft-module-tags/linux/arm64'
     runs-on: 'ubuntu-24.04-arm'
     timeout-minutes: 60
-    needs: [preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04-arm, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-arm-node
     permissions:
@@ -3749,7 +3717,7 @@ jobs:
     name: 'Verify and package outputs: capnico-controller, publication-capnico-controller'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-capnico-controller-linux-amd-2a462bdf52a9, nvkr-process-capnico-controller-linux-arm-ae87ca23780c]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-capnico-controller-linux-amd-2a462bdf52a9, nvkr-process-capnico-controller-linux-arm-ae87ca23780c]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3759,7 +3727,7 @@ jobs:
     name: 'Verify and package outputs: cert-manager-acmesolver-image, publication-cert-manager-acmesolver-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-cert-manager-acmesolver-imag-9c7759b953f9, nvkr-process-cert-manager-acmesolver-imag-d31c8b02cfd0]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-cert-manager-acmesolver-imag-9c7759b953f9, nvkr-process-cert-manager-acmesolver-imag-d31c8b02cfd0]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3769,7 +3737,7 @@ jobs:
     name: 'Verify and package outputs: cert-manager-cainjector-image, publication-cert-manager-cainjector-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-cert-manager-cainjector-imag-11301e7eda33, nvkr-process-cert-manager-cainjector-imag-62fbdac7d0dc]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-cert-manager-cainjector-imag-11301e7eda33, nvkr-process-cert-manager-cainjector-imag-62fbdac7d0dc]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3779,7 +3747,7 @@ jobs:
     name: 'Verify and package outputs: cert-manager-controller-image, publication-cert-manager-controller-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-cert-manager-controller-imag-455c1215de64, nvkr-process-cert-manager-controller-imag-8be13631085c]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-cert-manager-controller-imag-455c1215de64, nvkr-process-cert-manager-controller-imag-8be13631085c]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3789,7 +3757,7 @@ jobs:
     name: 'Verify and package outputs: cert-manager-startupapicheck-image, publication-cert-manager-startupapicheck-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-cert-manager-startupapicheck-792310f125cd, nvkr-process-cert-manager-startupapicheck-d35440cd8768]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-cert-manager-startupapicheck-792310f125cd, nvkr-process-cert-manager-startupapicheck-d35440cd8768]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3799,7 +3767,7 @@ jobs:
     name: 'Verify and package outputs: cert-manager-webhook-image, publication-cert-manager-webhook-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-cert-manager-webhook-image-l-267bc5913a69, nvkr-process-cert-manager-webhook-image-l-75853f6f2b73]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-cert-manager-webhook-image-l-267bc5913a69, nvkr-process-cert-manager-webhook-image-l-75853f6f2b73]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3809,7 +3777,7 @@ jobs:
     name: 'Verify and package outputs: cluster-api-provider-provisioned, publication-cluster-api-provider-provisioned'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-cluster-api-provider-provisi-c318d75c1ef3, nvkr-process-cluster-api-provider-provisi-fceca324467e]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-cluster-api-provider-provisi-c318d75c1ef3, nvkr-process-cluster-api-provider-provisi-fceca324467e]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3819,7 +3787,7 @@ jobs:
     name: 'Verify and package outputs: controller-profiles, publication-controller-profiles'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-controller-profiles-linux-am-0594064517bf, nvkr-process-controller-profiles-linux-ar-337ab3a17e54]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-controller-profiles-linux-am-0594064517bf, nvkr-process-controller-profiles-linux-ar-337ab3a17e54]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3829,7 +3797,7 @@ jobs:
     name: 'Verify and package outputs: csi-node-driver-registrar-image, publication-csi-node-driver-registrar-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-csi-node-driver-registrar-im-5b813df27346, nvkr-process-csi-node-driver-registrar-im-a713af2c1e08]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-csi-node-driver-registrar-im-5b813df27346, nvkr-process-csi-node-driver-registrar-im-a713af2c1e08]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3839,7 +3807,7 @@ jobs:
     name: 'Verify and package outputs: management-nktp-collector-image, publication-management-nktp-collector-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-management-nktp-collector-im-7eceb195d2cd, nvkr-process-management-nktp-collector-im-fad9bfd85a3d]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-nktp-collector-im-7eceb195d2cd, nvkr-process-management-nktp-collector-im-fad9bfd85a3d]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3849,7 +3817,7 @@ jobs:
     name: 'Verify and package outputs: management-nktp-kube-state-metrics-image, publication-management-nktp-kube-state-metrics-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-management-nktp-kube-state-m-9e2fa2b0af7b, nvkr-process-management-nktp-kube-state-m-e2f939eaff27]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-nktp-kube-state-m-9e2fa2b0af7b, nvkr-process-management-nktp-kube-state-m-e2f939eaff27]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3859,7 +3827,7 @@ jobs:
     name: 'Verify and package outputs: management-nktp-kubectl-image, publication-management-nktp-kubectl-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-management-nktp-kubectl-imag-17c1ed5da344, nvkr-process-management-nktp-kubectl-imag-38a62e81dd4e]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-nktp-kubectl-imag-17c1ed5da344, nvkr-process-management-nktp-kubectl-imag-38a62e81dd4e]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3869,7 +3837,7 @@ jobs:
     name: 'Verify and package outputs: management-nktp-lgtm-image, publication-management-nktp-lgtm-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-management-nktp-lgtm-image-l-2b4c0efaf1e3, nvkr-process-management-nktp-lgtm-image-l-758a0565b647]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-nktp-lgtm-image-l-2b4c0efaf1e3, nvkr-process-management-nktp-lgtm-image-l-758a0565b647]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3879,7 +3847,7 @@ jobs:
     name: 'Verify and package outputs: management-nktp-metrics-server-image, publication-management-nktp-metrics-server-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-management-nktp-metrics-serv-1e4a51da4219, nvkr-process-management-nktp-metrics-serv-a499ef65d81e]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-nktp-metrics-serv-1e4a51da4219, nvkr-process-management-nktp-metrics-serv-a499ef65d81e]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3889,7 +3857,7 @@ jobs:
     name: 'Verify and package outputs: management-nktp-node-exporter-image, publication-management-nktp-node-exporter-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-management-nktp-node-exporte-c16e5477c215, nvkr-process-management-nktp-node-exporte-e413ef83be00]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-nktp-node-exporte-c16e5477c215, nvkr-process-management-nktp-node-exporte-e413ef83be00]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3899,7 +3867,7 @@ jobs:
     name: 'Verify and package outputs: management-nktp-operator-image, publication-management-nktp-operator-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-management-nktp-operator-ima-31d391c1d355, nvkr-process-management-nktp-operator-ima-76fc033a9bff]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-nktp-operator-ima-31d391c1d355, nvkr-process-management-nktp-operator-ima-76fc033a9bff]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3909,7 +3877,7 @@ jobs:
     name: 'Verify and package outputs: management-nktp-target-allocator-image, publication-management-nktp-target-allocator-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-management-nktp-target-alloc-90390fed53b7, nvkr-process-management-nktp-target-alloc-d4b021a496e1]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-nktp-target-alloc-90390fed53b7, nvkr-process-management-nktp-target-alloc-d4b021a496e1]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3919,7 +3887,7 @@ jobs:
     name: 'Verify and package outputs: nico-core-image, publication-nico-core-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-nico-core-image-linux-amd64-1b1247791aab, nvkr-process-nico-core-image-linux-arm64-c72a220a6135]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nico-core-image-linux-amd64-1b1247791aab, nvkr-process-nico-core-image-linux-arm64-c72a220a6135]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3929,7 +3897,7 @@ jobs:
     name: 'Verify and package outputs: nico-flow-image, publication-nico-flow-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-nico-flow-image-linux-amd64-3c6227ad8672, nvkr-process-nico-flow-image-linux-arm64-d4917d8e7155]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nico-flow-image-linux-amd64-3c6227ad8672, nvkr-process-nico-flow-image-linux-arm64-d4917d8e7155]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3939,7 +3907,7 @@ jobs:
     name: 'Verify and package outputs: nvke-controller, publication-nvke-controller'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-nvke-controller-linux-amd64-b158142d479a, nvkr-process-nvke-controller-linux-arm64-1d0d8d62a607]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nvke-controller-linux-amd64-b158142d479a, nvkr-process-nvke-controller-linux-arm64-1d0d8d62a607]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3949,7 +3917,7 @@ jobs:
     name: 'Verify and package outputs with Helm image binding: controller-chart, publication-controller-chart'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-controller-chart-fetch-nvke-80a1df89e6ae, nvkr-process-package-nvke-controller-pack-0055177c76e7]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-controller-chart-fetch-nvke-80a1df89e6ae, nvkr-process-package-nvke-controller-pack-0055177c76e7]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3959,7 +3927,7 @@ jobs:
     name: 'Build and prepare aicr-inventory'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 300
-    needs: [nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-postgresql-pull-postgresql-c-d1405b5f9a79, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-postgresql-pull-postgresql-c-d1405b5f9a79, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *check-native-linux-amd64
@@ -3977,7 +3945,7 @@ jobs:
     name: 'Verify and package outputs: nvkectl, publication-nvkectl'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-nvkectl-linux-amd64-fetch-nv-801a4fb8f24b, nvkr-process-nvkectl-linux-arm64-fetch-nv-2f2d9e63c31a]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-nvkectl-linux-amd64-fetch-nv-801a4fb8f24b, nvkr-process-nvkectl-linux-arm64-fetch-nv-2f2d9e63c31a]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3987,7 +3955,7 @@ jobs:
     name: 'Verify and package outputs: operator-tools, publication-operator-tools'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-operator-tools-linux-amd64-p-d3af3a3c7034, nvkr-process-operator-tools-linux-arm64-p-3526201902dc]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-operator-tools-linux-amd64-p-d3af3a3c7034, nvkr-process-operator-tools-linux-arm64-p-3526201902dc]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -3997,7 +3965,7 @@ jobs:
     name: 'Verify and package outputs with Helm image binding: provisioned-provider-chart, publication-provisioned-provider-chart'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-package-cluster-api-provider-0b87890035a6, nvkr-process-provisioned-provider-chart-t-d2b4f8a1dbdd]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-cluster-api-provider-0b87890035a6, nvkr-process-provisioned-provider-chart-t-d2b4f8a1dbdd]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4007,7 +3975,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-aicr-inventory'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-aicr-inventory-build-aicr-in-7e5cfbf60969, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-aicr-inventory-build-aicr-in-7e5cfbf60969, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4026,7 +3994,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-aicr-nvke-gb200-ubuntu-train-6c55322f7762, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-aicr-nvke-gb200-ubuntu-train-6c55322f7762, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4045,7 +4013,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-aicr-nvke-gb200-ubuntu-training-kubeflow-flux'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-aicr-nvke-gb200-ubuntu-train-8a15a7128060, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-aicr-nvke-gb200-ubuntu-train-8a15a7128060, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4064,7 +4032,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-aicr-nvke-gb200-ubuntu-training-kubeflow-helm'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-aicr-nvke-gb200-ubuntu-train-ae5a6b7e9d75, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-aicr-nvke-gb200-ubuntu-train-ae5a6b7e9d75, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4083,7 +4051,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-capnico-controller'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4102,7 +4070,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-cert-manager-acmesolver-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-cert-manager-acmesol-5ff23b75a511, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-cert-manager-acmesol-5ff23b75a511, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4121,7 +4089,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-cert-manager-cainjector-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4140,7 +4108,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-cert-manager-controller-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-cert-manager-control-1bf1fb1e8eca, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-cert-manager-control-1bf1fb1e8eca, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4159,7 +4127,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-cert-manager-startupapicheck-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4178,7 +4146,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-cert-manager-webhook-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-cert-manager-webhook-c2d07c5cbec4, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-cert-manager-webhook-c2d07c5cbec4, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4197,7 +4165,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-cluster-api-provider-provisioned'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-cluster-api-provider-0b87890035a6, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-cluster-api-provider-0b87890035a6, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4216,7 +4184,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-controller-chart'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4235,7 +4203,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-controller-profiles'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-controller-profiles-1771df7d565d, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-controller-profiles-1771df7d565d, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4254,7 +4222,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-csi-node-driver-registrar-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-csi-node-driver-regi-8bb527b31f0b, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-csi-node-driver-regi-8bb527b31f0b, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4273,7 +4241,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-local-path-provisioner-arm64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-local-path-provision-bba011a459b5, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-local-path-provision-bba011a459b5, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4292,7 +4260,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-nktp-collector-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-management-nktp-coll-ba0c6a055792, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-management-nktp-coll-ba0c6a055792, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4311,7 +4279,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-nktp-kube-state-metrics-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-management-nktp-kube-02f2441cea27, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-management-nktp-kube-02f2441cea27, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4330,7 +4298,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-nktp-kubectl-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-management-nktp-kube-c6972b15e263, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-management-nktp-kube-c6972b15e263, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4349,7 +4317,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-nktp-lgtm-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-management-nktp-lgtm-413bd32dae0e, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-management-nktp-lgtm-413bd32dae0e, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4368,7 +4336,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-nktp-metrics-server-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-management-nktp-metr-b7f5cb1bdddd, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-management-nktp-metr-b7f5cb1bdddd, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4387,7 +4355,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-nktp-node-exporter-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-management-nktp-node-cf1cf46a8a4c, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-management-nktp-node-cf1cf46a8a4c, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4406,7 +4374,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-nktp-operator-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-management-nktp-oper-f3729a59dc99, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-management-nktp-oper-f3729a59dc99, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4425,7 +4393,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-nktp-target-allocator-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-management-nktp-targ-b1e4569390dc, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-management-nktp-targ-b1e4569390dc, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4444,7 +4412,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nico-core-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-nico-core-image-pack-510edf9d1018, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-nico-core-image-pack-510edf9d1018, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4463,7 +4431,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nico-flow-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-nico-flow-image-pack-c8817c2ac1af, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-nico-flow-image-pack-c8817c2ac1af, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4482,7 +4450,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvke-controller'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-nvke-controller-pack-0055177c76e7, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-nvke-controller-pack-0055177c76e7, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4501,7 +4469,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-nvkectl'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-nvkectl-package-publ-d92d26525571, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-nvkectl-package-publ-d92d26525571, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4520,7 +4488,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-operator-tools'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-operator-tools-packa-6d3bc9f81226, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-operator-tools-packa-6d3bc9f81226, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4539,7 +4507,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-provisioned-provider-chart'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-provisioned-provider-857435bca7fd, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-provisioned-provider-857435bca7fd, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4558,7 +4526,7 @@ jobs:
     name: 'Verify and package outputs: postgresql-image, publication-postgresql-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-postgresql-image-linux-amd64-c181bfd29e2a, nvkr-process-postgresql-image-linux-arm64-2ffee9858b11]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-postgresql-image-linux-amd64-c181bfd29e2a, nvkr-process-postgresql-image-linux-arm64-2ffee9858b11]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4568,7 +4536,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-postgresql-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4587,7 +4555,7 @@ jobs:
     name: 'Publish and verify images: output-capi-kubeadm-bootstrap-image-arm64, output-capi-kubeadm-control-plane-image-arm64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-process-capi-kubeadm-bootstrap-image-8aa2795ece39, nvkr-process-capi-kubeadm-control-plane-i-d24ae27786c0, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-capi-kubeadm-bootstrap-image-8aa2795ece39, nvkr-process-capi-kubeadm-control-plane-i-d24ae27786c0, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4608,7 +4576,7 @@ jobs:
     name: 'Publish and verify images: output-capi-kubeadm-control-plane-image-arm64, output-local-path-helper-image-arm64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 360
-    needs: [nvkr-process-attest-sboms-output-capi-kub-826c7355df5a, nvkr-process-local-path-helper-image-arm6-ee133d2fe086]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-attest-sboms-output-capi-kub-826c7355df5a, nvkr-process-local-path-helper-image-arm6-ee133d2fe086]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4629,7 +4597,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-local-path-provisioner-image-arm64'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-local-path-provisioner-image-cb6b563d128f, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-local-path-provisioner-image-cb6b563d128f, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4648,7 +4616,7 @@ jobs:
     name: 'Verify and package outputs: publication-seed-postgresql-image, seed-postgresql-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-seed-postgresql-image-linux-8eccaddb2988, nvkr-process-seed-postgresql-image-linux-e58e7d43cfcd]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-seed-postgresql-image-linux-8eccaddb2988, nvkr-process-seed-postgresql-image-linux-e58e7d43cfcd]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4658,7 +4626,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-seed-postgresql-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-seed-postgresql-imag-8159e1a2ae86, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-seed-postgresql-imag-8159e1a2ae86, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4677,7 +4645,7 @@ jobs:
     name: 'Verify and package outputs: publication-spiffe-csi-image, spiffe-csi-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spiffe-csi-image-linux-amd64-5589a07f5777, nvkr-process-spiffe-csi-image-linux-arm64-35b1dbae732e]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spiffe-csi-image-linux-amd64-5589a07f5777, nvkr-process-spiffe-csi-image-linux-arm64-35b1dbae732e]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4687,7 +4655,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spiffe-csi-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4706,7 +4674,7 @@ jobs:
     name: 'Verify and package outputs: publication-spire-agent-image, spire-agent-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spire-agent-image-linux-amd6-90b0cb57b57a, nvkr-process-spire-agent-image-linux-arm6-837dce2dbc60]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-agent-image-linux-amd6-90b0cb57b57a, nvkr-process-spire-agent-image-linux-arm6-837dce2dbc60]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4716,7 +4684,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-agent-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4735,7 +4703,7 @@ jobs:
     name: 'Verify and package outputs: publication-spire-bash-image, spire-bash-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spire-bash-image-linux-amd64-e0c29c1dae47, nvkr-process-spire-bash-image-linux-arm64-7160df5aece4]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-bash-image-linux-amd64-e0c29c1dae47, nvkr-process-spire-bash-image-linux-arm64-7160df5aece4]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4745,7 +4713,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-bash-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4764,7 +4732,7 @@ jobs:
     name: 'Verify and package outputs: publication-spire-controller-manager-image, spire-controller-manager-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spire-controller-manager-ima-b8f17bb16ffc, nvkr-process-spire-controller-manager-ima-f96752d22e48]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-controller-manager-ima-b8f17bb16ffc, nvkr-process-spire-controller-manager-ima-f96752d22e48]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4774,7 +4742,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-controller-manager-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spire-controller-man-1df5fbebfd85, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spire-controller-man-1df5fbebfd85, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4793,7 +4761,7 @@ jobs:
     name: 'Verify and package outputs: publication-spire-oidc-image, spire-oidc-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spire-oidc-image-linux-amd64-c02891b30af8, nvkr-process-spire-oidc-image-linux-arm64-05affc163fe8]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-oidc-image-linux-amd64-c02891b30af8, nvkr-process-spire-oidc-image-linux-arm64-05affc163fe8]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4803,7 +4771,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-oidc-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spire-oidc-image-pac-6fd6ce7d56a2, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spire-oidc-image-pac-6fd6ce7d56a2, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4822,7 +4790,7 @@ jobs:
     name: 'Verify and package outputs: publication-spire-server-image, spire-server-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spire-server-image-linux-amd-af6397b4c798, nvkr-process-spire-server-image-linux-arm-1205db8bb12d]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-server-image-linux-amd-af6397b4c798, nvkr-process-spire-server-image-linux-arm-1205db8bb12d]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4832,7 +4800,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-server-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spire-server-image-p-773262aacb90, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spire-server-image-p-773262aacb90, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4851,7 +4819,7 @@ jobs:
     name: 'Verify and package outputs: publication-spire-test-busybox-image, spire-test-busybox-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spire-test-busybox-image-lin-3af53bc445ef, nvkr-process-spire-test-busybox-image-lin-e47f636a6849]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-test-busybox-image-lin-3af53bc445ef, nvkr-process-spire-test-busybox-image-lin-e47f636a6849]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4861,7 +4829,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-test-busybox-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4880,7 +4848,7 @@ jobs:
     name: 'Verify and package outputs: publication-spire-test-step-image, spire-test-step-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spire-test-step-image-linux-0431143b8fae, nvkr-process-spire-test-step-image-linux-e226c7aee1bf]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-test-step-image-linux-0431143b8fae, nvkr-process-spire-test-step-image-linux-e226c7aee1bf]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4890,7 +4858,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-test-step-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4909,7 +4877,7 @@ jobs:
     name: 'Verify and package outputs: publication-spire-test-toolkit-image, spire-test-toolkit-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spire-test-toolkit-image-lin-a7b8e1427d5f, nvkr-process-spire-test-toolkit-image-lin-c0a73f3592c6]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-test-toolkit-image-lin-a7b8e1427d5f, nvkr-process-spire-test-toolkit-image-lin-c0a73f3592c6]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4919,7 +4887,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-test-toolkit-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4938,7 +4906,7 @@ jobs:
     name: 'Verify and package outputs: publication-spire-tpm-server-image, spire-tpm-server-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-spire-tpm-server-image-linux-83c8aa777a2d, nvkr-process-spire-tpm-server-image-linux-d89b893da8f0]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-spire-tpm-server-image-linux-83c8aa777a2d, nvkr-process-spire-tpm-server-image-linux-d89b893da8f0]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4948,7 +4916,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-spire-tpm-server-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-spire-tpm-server-ima-a3fe05dbe6ad, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-spire-tpm-server-ima-a3fe05dbe6ad, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4967,7 +4935,7 @@ jobs:
     name: 'Verify and package outputs: publication-temporal-admin-tools-image, temporal-admin-tools-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-temporal-admin-tools-image-l-2fa4972c8ced, nvkr-process-temporal-admin-tools-image-l-74c1567f2f5c]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-temporal-admin-tools-image-l-2fa4972c8ced, nvkr-process-temporal-admin-tools-image-l-74c1567f2f5c]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -4977,7 +4945,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-temporal-admin-tools-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -4996,7 +4964,7 @@ jobs:
     name: 'Verify and package outputs: publication-temporal-server-image, temporal-server-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-temporal-server-image-linux-30be41db4d4b, nvkr-process-temporal-server-image-linux-df9103776ce5]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-temporal-server-image-linux-30be41db4d4b, nvkr-process-temporal-server-image-linux-df9103776ce5]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -5006,7 +4974,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-temporal-server-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -5025,7 +4993,7 @@ jobs:
     name: 'Verify and package outputs: publication-temporal-ui-image, temporal-ui-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 120
-    needs: [nvkr-process-temporal-ui-image-linux-amd6-123eea47c7b8, nvkr-process-temporal-ui-image-linux-arm6-3cbc7fd41b80]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-temporal-ui-image-linux-amd6-123eea47c7b8, nvkr-process-temporal-ui-image-linux-arm6-3cbc7fd41b80]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-two-nodes
     permissions:
@@ -5035,7 +5003,7 @@ jobs:
     name: 'Build management-inventory (management-seed-provisioned)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [nvkr-process-capnico-chart-terminal-obser-3fb9a37de9ee, nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-process-management-nktp-fetch-manage-02d5b4e95394, nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-process-package-cert-manager-acmesol-5ff23b75a511, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-cert-manager-control-1bf1fb1e8eca, nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-process-package-cert-manager-webhook-c2d07c5cbec4, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-package-controller-profiles-1771df7d565d, nvkr-process-package-csi-node-driver-regi-8bb527b31f0b, nvkr-process-package-management-nktp-coll-ba0c6a055792, nvkr-process-package-management-nktp-kube-02f2441cea27, nvkr-process-package-management-nktp-kube-c6972b15e263, nvkr-process-package-management-nktp-lgtm-413bd32dae0e, nvkr-process-package-management-nktp-metr-b7f5cb1bdddd, nvkr-process-package-management-nktp-node-cf1cf46a8a4c, nvkr-process-package-management-nktp-oper-f3729a59dc99, nvkr-process-package-management-nktp-targ-b1e4569390dc, nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-process-package-provisioned-provider-857435bca7fd, nvkr-process-package-seed-postgresql-imag-8159e1a2ae86, nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-process-package-spire-controller-man-1df5fbebfd85, nvkr-process-package-spire-oidc-image-pac-6fd6ce7d56a2, nvkr-process-package-spire-server-image-p-773262aacb90, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-process-package-spire-tpm-server-ima-a3fe05dbe6ad, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-process-postgresql-pull-postgresql-c-d1405b5f9a79, nvkr-process-seed-postgresql-terminal-obs-d14b3d1bcdff, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-capnico-chart-terminal-obser-3fb9a37de9ee, nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-process-management-nktp-fetch-manage-02d5b4e95394, nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-process-package-cert-manager-acmesol-5ff23b75a511, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-cert-manager-control-1bf1fb1e8eca, nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-process-package-cert-manager-webhook-c2d07c5cbec4, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-package-controller-profiles-1771df7d565d, nvkr-process-package-csi-node-driver-regi-8bb527b31f0b, nvkr-process-package-management-nktp-coll-ba0c6a055792, nvkr-process-package-management-nktp-kube-02f2441cea27, nvkr-process-package-management-nktp-kube-c6972b15e263, nvkr-process-package-management-nktp-lgtm-413bd32dae0e, nvkr-process-package-management-nktp-metr-b7f5cb1bdddd, nvkr-process-package-management-nktp-node-cf1cf46a8a4c, nvkr-process-package-management-nktp-oper-f3729a59dc99, nvkr-process-package-management-nktp-targ-b1e4569390dc, nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-process-package-provisioned-provider-857435bca7fd, nvkr-process-package-seed-postgresql-imag-8159e1a2ae86, nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-process-package-spire-controller-man-1df5fbebfd85, nvkr-process-package-spire-oidc-image-pac-6fd6ce7d56a2, nvkr-process-package-spire-server-image-p-773262aacb90, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-process-package-spire-tpm-server-ima-a3fe05dbe6ad, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-process-postgresql-pull-postgresql-c-d1405b5f9a79, nvkr-process-seed-postgresql-terminal-obs-d14b3d1bcdff, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -5045,7 +5013,7 @@ jobs:
     name: 'Verify and package outputs: management-seed-provisioned, publication-management-seed-provisioned'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-runtime-linux-amd64-part-2, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, nvkr-runtime-linux-amd64-part-2, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs['preflight-images-arc-amd64-kvm'].result == 'success' && needs['preflight-images-arc-arm64-kvm'].result == 'success' && needs['preflight-images-ubuntu-24-04'].result == 'success' && needs['preflight-images-ubuntu-24-04-arm'].result == 'success' }}
     steps:
       - *check-native-linux-amd64
@@ -5062,7 +5030,7 @@ jobs:
     name: 'Build management-inventory (management-site-capnico)'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 60
-    needs: [nvkr-process-capnico-chart-terminal-obser-3fb9a37de9ee, nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-process-management-nktp-fetch-manage-02d5b4e95394, nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-process-package-cert-manager-acmesol-5ff23b75a511, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-cert-manager-control-1bf1fb1e8eca, nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-process-package-cert-manager-webhook-c2d07c5cbec4, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-package-controller-profiles-1771df7d565d, nvkr-process-package-csi-node-driver-regi-8bb527b31f0b, nvkr-process-package-management-nktp-coll-ba0c6a055792, nvkr-process-package-management-nktp-kube-02f2441cea27, nvkr-process-package-management-nktp-kube-c6972b15e263, nvkr-process-package-management-nktp-lgtm-413bd32dae0e, nvkr-process-package-management-nktp-metr-b7f5cb1bdddd, nvkr-process-package-management-nktp-node-cf1cf46a8a4c, nvkr-process-package-management-nktp-oper-f3729a59dc99, nvkr-process-package-management-nktp-targ-b1e4569390dc, nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-process-package-provisioned-provider-857435bca7fd, nvkr-process-package-seed-postgresql-imag-8159e1a2ae86, nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-process-package-spire-controller-man-1df5fbebfd85, nvkr-process-package-spire-oidc-image-pac-6fd6ce7d56a2, nvkr-process-package-spire-server-image-p-773262aacb90, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-process-package-spire-tpm-server-ima-a3fe05dbe6ad, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-process-postgresql-pull-postgresql-c-d1405b5f9a79, nvkr-process-seed-postgresql-terminal-obs-d14b3d1bcdff, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-capnico-chart-terminal-obser-3fb9a37de9ee, nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-process-management-nktp-fetch-manage-02d5b4e95394, nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-process-package-cert-manager-acmesol-5ff23b75a511, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-cert-manager-control-1bf1fb1e8eca, nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-process-package-cert-manager-webhook-c2d07c5cbec4, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-package-controller-profiles-1771df7d565d, nvkr-process-package-csi-node-driver-regi-8bb527b31f0b, nvkr-process-package-management-nktp-coll-ba0c6a055792, nvkr-process-package-management-nktp-kube-02f2441cea27, nvkr-process-package-management-nktp-kube-c6972b15e263, nvkr-process-package-management-nktp-lgtm-413bd32dae0e, nvkr-process-package-management-nktp-metr-b7f5cb1bdddd, nvkr-process-package-management-nktp-node-cf1cf46a8a4c, nvkr-process-package-management-nktp-oper-f3729a59dc99, nvkr-process-package-management-nktp-targ-b1e4569390dc, nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-process-package-provisioned-provider-857435bca7fd, nvkr-process-package-seed-postgresql-imag-8159e1a2ae86, nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-process-package-spire-controller-man-1df5fbebfd85, nvkr-process-package-spire-oidc-image-pac-6fd6ce7d56a2, nvkr-process-package-spire-server-image-p-773262aacb90, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-process-package-spire-tpm-server-ima-a3fe05dbe6ad, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-process-postgresql-pull-postgresql-c-d1405b5f9a79, nvkr-process-seed-postgresql-terminal-obs-d14b3d1bcdff, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps: *steps-ubuntu-24-04-node
     permissions:
@@ -5072,7 +5040,7 @@ jobs:
     name: 'Verify and package outputs: management-site-capnico, publication-management-site-capnico'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-runtime-linux-amd64-part-2, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
+    needs: [build-runner-ubuntu-24-04, nvkr-runtime-linux-amd64-part-2, preflight-images-arc-amd64-kvm, preflight-images-arc-arm64-kvm, preflight-images-ubuntu-24-04, preflight-images-ubuntu-24-04-arm]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs['preflight-images-arc-amd64-kvm'].result == 'success' && needs['preflight-images-arc-arm64-kvm'].result == 'success' && needs['preflight-images-ubuntu-24-04'].result == 'success' && needs['preflight-images-ubuntu-24-04-arm'].result == 'success' }}
     steps:
       - *check-native-linux-amd64
@@ -5089,7 +5057,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-seed-provisioned'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-management-seed-provisioned-e36c7ce2f70d, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-seed-provisioned-e36c7ce2f70d, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -5108,7 +5076,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-management-site-capnico'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-management-site-capnico-term-a070e68473e6, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-management-site-capnico-term-a070e68473e6, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -5127,7 +5095,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-temporal-ui-image'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-tool-cosign-module-tags]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -5146,7 +5114,7 @@ jobs:
     name: 'Assemble, publish, sign and verify release'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-attest-sboms-output-aicr-inv-a373c6e21c34, nvkr-process-attest-sboms-output-aicr-nvk-21253a0aa17b, nvkr-process-attest-sboms-output-aicr-nvk-4cb36545db33, nvkr-process-attest-sboms-output-aicr-nvk-b9c99a8a62d9, nvkr-process-attest-sboms-output-capnico-3179c3a53204, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-cert-man-145e88f4c4e9, nvkr-process-attest-sboms-output-cert-man-674719c99ce6, nvkr-process-attest-sboms-output-cert-man-85e2b9e206b7, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-cert-man-d217422a8ef7, nvkr-process-attest-sboms-output-cert-man-e21ed14b3b29, nvkr-process-attest-sboms-output-cluster-0f08e4d1d2b1, nvkr-process-attest-sboms-output-controll-a838a306b212, nvkr-process-attest-sboms-output-controll-fbd4b2247bcf, nvkr-process-attest-sboms-output-csi-node-c1d6d7794703, nvkr-process-attest-sboms-output-local-pa-076932f39eb0, nvkr-process-attest-sboms-output-local-pa-676708a1ad07, nvkr-process-attest-sboms-output-local-pa-7cd55fb2cf05, nvkr-process-attest-sboms-output-manageme-14c4e1ceb97c, nvkr-process-attest-sboms-output-manageme-30770164da9a, nvkr-process-attest-sboms-output-manageme-3165a2ca1619, nvkr-process-attest-sboms-output-manageme-3497f8f2751a, nvkr-process-attest-sboms-output-manageme-4eee17c84a3a, nvkr-process-attest-sboms-output-manageme-a645451de786, nvkr-process-attest-sboms-output-manageme-b41cfea94c1b, nvkr-process-attest-sboms-output-manageme-c0d5c6e4249e, nvkr-process-attest-sboms-output-manageme-db46ef9e4219, nvkr-process-attest-sboms-output-manageme-def6d22ba6ab, nvkr-process-attest-sboms-output-manageme-ec4c63e968ec, nvkr-process-attest-sboms-output-nico-cor-573b7feb5cbc, nvkr-process-attest-sboms-output-nico-flo-1ddb8e482def, nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6, nvkr-process-attest-sboms-output-nico-pre-8dbd25e19698, nvkr-process-attest-sboms-output-nico-pub-a8e8b5cc068d, nvkr-process-attest-sboms-output-nvke-con-86fdfe2b96be, nvkr-process-attest-sboms-output-nvke-nod-1bc709ca4460, nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-6c5f57895380, nvkr-process-attest-sboms-output-nvke-nod-c77e5f67a080, nvkr-process-attest-sboms-output-nvke-nod-d860882864cf, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvke-nod-f91992abc2a0, nvkr-process-attest-sboms-output-nvkectl-85ff6a3a9b12, nvkr-process-attest-sboms-output-operator-2fd8456da854, nvkr-process-attest-sboms-output-postgres-69dd756da415, nvkr-process-attest-sboms-output-postgres-6a2db7baf6de, nvkr-process-attest-sboms-output-provisio-44c636268521, nvkr-process-attest-sboms-output-seed-pos-64bccd58b760, nvkr-process-attest-sboms-output-seed-pos-af6505dac539, nvkr-process-attest-sboms-output-spiffe-c-428ae4518b33, nvkr-process-attest-sboms-output-spire-ag-dfb26f54c9e7, nvkr-process-attest-sboms-output-spire-ba-0a23387d1b9d, nvkr-process-attest-sboms-output-spire-co-f24ec18705d2, nvkr-process-attest-sboms-output-spire-cr-3c298e3f69d6, nvkr-process-attest-sboms-output-spire-oi-139ce0805f21, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-attest-sboms-output-spire-se-9d1b0bc84ce8, nvkr-process-attest-sboms-output-spire-te-0820f17cb7a4, nvkr-process-attest-sboms-output-spire-te-b2cbfd580036, nvkr-process-attest-sboms-output-spire-te-f33bc95bfb25, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-2b42edeb4497, nvkr-process-attest-sboms-output-temporal-3db248c12d7d, nvkr-process-attest-sboms-output-temporal-50a38a9f05f0, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-sign-output-capi-kubeadm-con-66c9f80a89a5, nvkr-process-sign-output-local-path-provi-4812b64bcec3]
+    needs: [build-runner-ubuntu-24-04, nvkr-process-attest-sboms-output-aicr-inv-a373c6e21c34, nvkr-process-attest-sboms-output-aicr-nvk-21253a0aa17b, nvkr-process-attest-sboms-output-aicr-nvk-4cb36545db33, nvkr-process-attest-sboms-output-aicr-nvk-b9c99a8a62d9, nvkr-process-attest-sboms-output-capnico-3179c3a53204, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-cert-man-145e88f4c4e9, nvkr-process-attest-sboms-output-cert-man-674719c99ce6, nvkr-process-attest-sboms-output-cert-man-85e2b9e206b7, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-cert-man-d217422a8ef7, nvkr-process-attest-sboms-output-cert-man-e21ed14b3b29, nvkr-process-attest-sboms-output-cluster-0f08e4d1d2b1, nvkr-process-attest-sboms-output-controll-a838a306b212, nvkr-process-attest-sboms-output-controll-fbd4b2247bcf, nvkr-process-attest-sboms-output-csi-node-c1d6d7794703, nvkr-process-attest-sboms-output-local-pa-076932f39eb0, nvkr-process-attest-sboms-output-local-pa-676708a1ad07, nvkr-process-attest-sboms-output-local-pa-7cd55fb2cf05, nvkr-process-attest-sboms-output-manageme-14c4e1ceb97c, nvkr-process-attest-sboms-output-manageme-30770164da9a, nvkr-process-attest-sboms-output-manageme-3165a2ca1619, nvkr-process-attest-sboms-output-manageme-3497f8f2751a, nvkr-process-attest-sboms-output-manageme-4eee17c84a3a, nvkr-process-attest-sboms-output-manageme-a645451de786, nvkr-process-attest-sboms-output-manageme-b41cfea94c1b, nvkr-process-attest-sboms-output-manageme-c0d5c6e4249e, nvkr-process-attest-sboms-output-manageme-db46ef9e4219, nvkr-process-attest-sboms-output-manageme-def6d22ba6ab, nvkr-process-attest-sboms-output-manageme-ec4c63e968ec, nvkr-process-attest-sboms-output-nico-cor-573b7feb5cbc, nvkr-process-attest-sboms-output-nico-flo-1ddb8e482def, nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6, nvkr-process-attest-sboms-output-nico-pre-8dbd25e19698, nvkr-process-attest-sboms-output-nico-pub-a8e8b5cc068d, nvkr-process-attest-sboms-output-nvke-con-86fdfe2b96be, nvkr-process-attest-sboms-output-nvke-nod-1bc709ca4460, nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-6c5f57895380, nvkr-process-attest-sboms-output-nvke-nod-c77e5f67a080, nvkr-process-attest-sboms-output-nvke-nod-d860882864cf, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvke-nod-f91992abc2a0, nvkr-process-attest-sboms-output-nvkectl-85ff6a3a9b12, nvkr-process-attest-sboms-output-operator-2fd8456da854, nvkr-process-attest-sboms-output-postgres-69dd756da415, nvkr-process-attest-sboms-output-postgres-6a2db7baf6de, nvkr-process-attest-sboms-output-provisio-44c636268521, nvkr-process-attest-sboms-output-seed-pos-64bccd58b760, nvkr-process-attest-sboms-output-seed-pos-af6505dac539, nvkr-process-attest-sboms-output-spiffe-c-428ae4518b33, nvkr-process-attest-sboms-output-spire-ag-dfb26f54c9e7, nvkr-process-attest-sboms-output-spire-ba-0a23387d1b9d, nvkr-process-attest-sboms-output-spire-co-f24ec18705d2, nvkr-process-attest-sboms-output-spire-cr-3c298e3f69d6, nvkr-process-attest-sboms-output-spire-oi-139ce0805f21, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-attest-sboms-output-spire-se-9d1b0bc84ce8, nvkr-process-attest-sboms-output-spire-te-0820f17cb7a4, nvkr-process-attest-sboms-output-spire-te-b2cbfd580036, nvkr-process-attest-sboms-output-spire-te-f33bc95bfb25, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-2b42edeb4497, nvkr-process-attest-sboms-output-temporal-3db248c12d7d, nvkr-process-attest-sboms-output-temporal-50a38a9f05f0, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-sign-output-capi-kubeadm-con-66c9f80a89a5, nvkr-process-sign-output-local-path-provi-4812b64bcec3]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -5289,7 +5257,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-09'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [build-runner-arc-amd64-kvm, build-runner-arc-arm64-kvm, nvkr-disk-nvke-node-image-arm64, nvkr-internal-management-runtime-fetch-ma-159fafebea2b, nvkr-management-site-capnico-build-manage-85db576b62d8, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-manageme-4eee17c84a3a, nvkr-process-attest-sboms-output-manageme-def6d22ba6ab, nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-cert-manager-controller-imag-455c1215de64, nvkr-process-nico-core-image-linux-amd64-1b1247791aab, nvkr-process-nvkectl-linux-amd64-fetch-nv-801a4fb8f24b, nvkr-process-operator-tools-linux-amd64-p-d3af3a3c7034, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-spire-test-toolkit-image-lin-a7b8e1427d5f, nvkr-process-temporal-admin-tools-image-l-2fa4972c8ced]
+    needs: [nvkr-disk-nvke-node-image-arm64, nvkr-internal-management-runtime-fetch-ma-159fafebea2b, nvkr-management-site-capnico-build-manage-85db576b62d8, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-manageme-4eee17c84a3a, nvkr-process-attest-sboms-output-manageme-def6d22ba6ab, nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-cert-manager-controller-imag-455c1215de64, nvkr-process-nico-core-image-linux-amd64-1b1247791aab, nvkr-process-nvkectl-linux-amd64-fetch-nv-801a4fb8f24b, nvkr-process-operator-tools-linux-amd64-p-d3af3a3c7034, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-spire-test-toolkit-image-lin-a7b8e1427d5f, nvkr-process-temporal-admin-tools-image-l-2fa4972c8ced]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -5392,7 +5360,14 @@ jobs:
     steps:
       - *check-native-linux-amd64
       - *checkout-workflow-source
-      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - name: Prepare NVKR runner and job parameters
+        id: nvkr-context
+        uses: ./.github/nvkr-run-nvke/actions/shared/prepare-stage
+        with:
+          runner-artifact: 'nvkr-exec-ubuntu-24-04'
+          nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+        env:
+          NVKR_RUNNER_PIN: ${{ fromJSON(needs['nvkr-results-00'].outputs.results)['build-runner-ubuntu-24-04'].outputs.runner-pin }}
       - name: Download artifacts and evidence
         uses: ./.github/nvkr-run-nvke/actions/shared/download-carriers
         with:
@@ -5468,7 +5443,7 @@ jobs:
             status=Failed
           elif [ "$skipped" -gt 0 ] || [ "${NVKR_FINALIZE_OUTCOME:-}" = skipped ]; then
             status='Incomplete (skipped)'
-          elif [ "$total" -eq 274 ] && [ "$success" -eq "$total" ] && [ "$unknown" -eq 0 ] && [ "${NVKR_FINALIZE_OUTCOME:-}" = success ] && [ "${NVKR_JOB_STATUS:-}" = success ] && [ "${NVKR_UPLOAD_OUTCOME:-}" = success ]; then
+          elif [ "$total" -eq 272 ] && [ "$success" -eq "$total" ] && [ "$unknown" -eq 0 ] && [ "${NVKR_FINALIZE_OUTCOME:-}" = success ] && [ "${NVKR_JOB_STATUS:-}" = success ] && [ "${NVKR_UPLOAD_OUTCOME:-}" = success ]; then
             status=Completed
           fi
           {

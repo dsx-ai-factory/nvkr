@@ -236,13 +236,9 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 			byNode[node.ID] = stage
 		}
 	}
-	bootstrap := map[string]string{}
-	for _, node := range plan.Graph.Nodes {
-		node, err := plan.GitHubExecutionFor(node)
-		if err != nil {
-			return err
-		}
-		bootstrap[node.RunsOn] = "build-runner-" + shortStableName(node.RunsOn)
+	bootstrap, err := githubBootstrapJobs(plan)
+	if err != nil {
+		return err
 	}
 	// Summaries are exact, optional diagnostics outside execution and credential
 	// admission. Remove only the two admitted steps before validating job work.
@@ -494,7 +490,7 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		if !ok || job.Name != stage.Name || job.RunsOn != node.RunsOn {
 			return e.New(e.CodeInvalidCatalog, "GitHub workflow job for artifact node %q is missing or misbound", node.ID)
 		}
-		expectedNeeds := uniqueSorted(append(stage.needs(artifacts, nodeJobs, bootstrap[node.RunsOn]), preflightJobs...))
+		expectedNeeds := uniqueSorted(append(stage.needs(artifacts, nodeJobs, githubBootstrapID(node.RunsOn)), preflightJobs...))
 		actualNeeds := append([]string(nil), job.Needs...)
 		sort.Strings(actualNeeds)
 		if strings.Join(actualNeeds, "\x00") != strings.Join(expectedNeeds, "\x00") {
