@@ -33,9 +33,10 @@ describes standalone use and the limits of fixture evidence. Both helpers defaul
 `ci-retry-fetch.sh` shares the retry policy for management checks and Go module
 downloads. In each Git attempt, `fetch`, `sparse-checkout set` and `checkout`
 share a 180-second deadline, plus up to 10 seconds to stop a hung process.
-The NKTP Helm dependency download has its own 180-second deadline. On timeout
-or a recognized transport failure, preparation retries in fresh directories
-after one and two seconds. Tree, lock and digest checks run outside the loop.
+The NKTP Helm dependency download has its own 180-second deadline and the
+same 10-second grace period. On timeout or a recognized transport failure,
+preparation retries in fresh directories after one and two seconds.
+Tree, lock and digest checks run outside the loop.
 `helm pull` and `helm repo add` report the source on timeout without retrying.
 
 `check-management-arm64-diagnostic.sh` is the manual ARM64 workflow entry point. It requires the

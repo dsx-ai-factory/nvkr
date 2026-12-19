@@ -182,8 +182,10 @@ func TestFetchDiagnostics(t *testing.T) {
 	const truncated = "fetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF\n"
 	for _, tc := range []struct{ tool, diagnostic, want string }{
 		{"git", truncated + "fatal: fetch-pack: invalid index-pack output", "connection"},
+		{"git", truncated + "fatal: index-pack failed", "connection"},
 		{"git", truncated + "fatal: unpack-objects failed", "connection"},
 		{"git", "fatal: fetch-pack: invalid index-pack output", ""},
+		{"git", "fatal: index-pack failed", ""},
 		{"git", "fatal: unpack-objects failed", ""},
 		{"git", git + "Could not resolve host: github.com", "connection"},
 		{"git", git + "Recv failure: Connection reset by peer", "connection"},
@@ -249,6 +251,8 @@ func TestDownloadModulesDiagnostics(t *testing.T) {
 		{"temporary DNS", "go: dial tcp: lookup proxy.golang.org: Temporary failure in name resolution", 2},
 		{"read timeout", "go: read: operation timed out", 2},
 		{"certificate in module path", "go: " + module + "@v0.3.26: reading https://proxy.golang.org/" + module + "/@v/v0.3.26.zip: 503 Service Unavailable", 2},
+		{"certificate at end of path", "go: example.com/certificate: reading https://proxy.golang.org/example.com/certificate/@v/list: 503 Service Unavailable", 2},
+		{"certificate at start of host", "go: certificate.example.com/dep@v1.0.0: reading https://proxy.golang.org/certificate.example.com/dep/@v/v1.0.0.zip: 503 Service Unavailable", 2},
 		{"certificate", "go: certificate verification failed: EOF", 0},
 		{"reset", "go: read tcp: read: connection reset by peer", 2},
 		{"mixed", reset + "\ngo: example.com/other@v1.0.0: 404 Not Found", 0},

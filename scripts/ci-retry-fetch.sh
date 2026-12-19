@@ -12,7 +12,7 @@ fetch_failure() {
       if (/^remote:/ || /^fatal: could not fetch [0-9a-f]+ from promisor remote$/ ||
           /^fatal: expected (flush after ref listing|\047packfile\047)$/ ||
           /^error: [0-9]+ bytes of body are still expected$/ ||
-          /^fatal: (protocol error: bad pack header|the remote end hung up unexpectedly|fetch-pack: invalid index-pack output|unpack-objects failed)$/) next
+          /^fatal: (protocol error: bad pack header|the remote end hung up unexpectedly|fetch-pack: invalid index-pack output|(index-pack|unpack-objects) failed)$/) next
     }
     {
       line = tolower($0)
