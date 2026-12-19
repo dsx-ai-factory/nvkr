@@ -68,7 +68,7 @@ The GitLab disk route admits native QCOW2 build and observation on protected run
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
 
-Run-built execution runtimes are still refused on GitLab. ADR-18 §1/§8, ADR-19's internal-tool section, and ADR-27
+Run-built execution runtimes are still refused on GitLab. ADR-18 §1, ADR-19's internal-tool section, and ADR-27
 §8 propose native groups that keep runtime production, required evidence, and every live-receipt consumer in one
 job and process per compatible owner and platform. Software groups and each named disk's protected group keep
 separate bootstrap and authority boundaries. Complete-closure deadline and resource admission and exact
@@ -399,7 +399,8 @@ Standalone Debian scanning may use an in-Run runtime through its bounded package
 Cross-job restoration of live tool capabilities remains unavailable.
 The proposed GitLab owner would preserve this boundary and both required membership sets. Its finalizer would
 authenticate original jobs and exact evidence descriptions without recreating a runtime capability. Current GitLab
-OCI runtime and disk internal-tool refusals stay in force until implementation and acceptance evidence exist.
+refusals stay in force for each route until its governance acceptance, implementation, and contract tests. Recorded
+GitLab Runs are also needed for operational claims, as specified in ADR-18 §1.
 
 A proposed composite Definition (ADR-26) would enter this flow before the compiler: admission loads each
 digest-pinned member, rejects drift and structural conflicts, and derives one effective Definition that the same

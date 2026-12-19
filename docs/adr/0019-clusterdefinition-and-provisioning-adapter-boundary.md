@@ -1,8 +1,7 @@
 # ADR-19 — Artifact membership and downstream deployment ownership
 
 - **Decision status:** Accepted (2026-11-14)
-- **Scope:** The proposed GitLab same-owner runtime subsection is outside that acceptance and has no
-  implementation.
+- **Revision proposed (2026-12-18):** GitLab same-owner runtime uses below; not accepted or implemented.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -124,9 +123,8 @@ the same exact requirements through its authenticated owner; this contract grant
 #### Proposed: GitLab same-owner runtime uses
 
 **Lane and maturity:** Proposed for ordinary unsigned GitLab at `static-unqualified`. It is not accepted,
-implemented, or externally exercised. ADR-18 §1 owns generation, complete-closure requirements, and protected disk
-placement. Current OCI runtime and disk internal-tool refusals stay in force until this proposal is accepted and
-that full owner is implemented and contract-tested.
+implemented, or externally exercised. ADR-18 §1 defines the ownership split and the separate software and disk
+acceptance, implementation, and contract-test gates. Its current refusals stay in force until those gates are met.
 
 A native group would keep the original internal runtime producer, its observation and SBOM evidence, and every
 receipt-bearing use in one job and one process. Each named requirement, native platform, consumer, and purpose

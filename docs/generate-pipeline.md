@@ -593,12 +593,17 @@ The GitHub walkthrough's Environment is not a GitLab configuration. Keep authore
 under review before committing or invoking the pipeline.
 
 Run-built OCI execution runtimes are currently refused, including those selected by maintained core and disk
-Definitions. ADR-18 §1 (**Proposed: GitLab Run-built execution runtimes**) and §8's proposed execution owner,
+Definitions. ADR-18 §1 (**Proposed: GitLab Run-built execution runtimes**),
 ADR-19's proposed same-owner uses, and ADR-27 §8 describe a possible unsigned `static-unqualified` extension.
 They would keep runtime production, required evidence, and live-receipt consumers in one native job and process,
 with separate protected disk owners and complete-closure deadline and resource admission. These proposals are
 unimplemented. They provide no current configuration workaround, serialized cross-job receipt authority, signing,
 or downstream disk handoff.
+
+If accepted and implemented, grouped software owners would require Docker for runtime production, loading, and
+consumption on the same job daemon. Operators would provision and prune that daemon's image store, and configure
+each selected runner's maximum timeout to permit the emitted job timeout; NVKR cannot observe that setting. For
+disk groups, operators would also isolate network-enabled builds from metadata, workload, and credential services.
 
 By default, the single-include layout admits `push` and `web` pipelines on the project's authenticated
 default branch. The bridge layout admits only `parent_pipeline`. Explicitly list any additional branch in
@@ -671,6 +676,8 @@ output and use `engine-capability`, except for the tags rule:
 
 - No `gitlab.runners.<platform>.disk` route for the producer's platform.
 - An unsupported producer or format: anything other than direct-Packer QCOW2 with a digest-pinned toolchain.
+  ADR-18 §1 proposes allowing an in-group produced toolchain instead, after separate disk acceptance,
+  implementation, and contract tests. Its bind probe would use the pinned disk bootstrap during preparation.
 - `publication` set alongside a disk output.
 - Internal tools in the Plan.
 - `merge_request_event` among the admitted pipeline sources.
