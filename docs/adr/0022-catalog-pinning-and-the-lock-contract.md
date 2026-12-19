@@ -260,7 +260,7 @@ including Docker schema-2 media, and complete native closures are verified befor
 Metadata responses remain bounded to 8 MiB and acquisition to five minutes, including membership,
 config and complete layer materialization within the callback. Native pipeline acquisition permits at
 most three attempts, separated by cancellable five- and twenty-second waits, all within that same
-five-minute budget (or the caller's earlier deadline). Only transient network reads and HTTP 429/5xx
+five-minute budget (or the caller's earlier deadline). Only transient network reads and HTTP 408/429/5xx
 responses are retried; the owner's own expiry, verification, policy, authentication and local I/O
 failures are final. Each attempt uses fresh connections, with a one-minute response-header timeout
 per request; idle connections close after metadata resolution or the lazy native consumer finishes.

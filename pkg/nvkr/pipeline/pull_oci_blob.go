@@ -11,6 +11,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -43,7 +44,7 @@ func downloadOCIBlobVerify(ctx context.Context, artifact, root, relative, want s
 	roundTripper, err := transport.NewWithContext(ctx, ref.Registry, authn.Anonymous,
 		ociBlobTransport(remote.DefaultTransport), []string{ref.Scope("pull")})
 	if err != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "authenticating OCI blob transport %s", artifact), "OCI blob acquisition")
+		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "authenticating OCI blob transport %s", artifact), "OCI blob acquisition")
 	}
 	location := url.URL{
 		Scheme: ref.Scheme(), Host: ref.RegistryStr(),
@@ -58,11 +59,11 @@ func downloadOCIBlobVerify(ctx context.Context, artifact, root, relative, want s
 	client := &http.Client{Transport: roundTripper}
 	response, err := client.Do(request)
 	if err != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "fetching OCI blob %s", artifact), "OCI blob acquisition")
+		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "fetching OCI blob %s", artifact), "OCI blob acquisition")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", 0, e.New(e.CodeFetchFailed, "OCI blob %s: HTTP %s", artifact, response.Status)
+		return "", 0, e.New(registryread.AcquisitionCode(ctx, &transport.Error{StatusCode: response.StatusCode}), "OCI blob %s: HTTP %d", artifact, response.StatusCode)
 	}
 	if response.ContentLength > maxOCIArchiveBytes {
 		return "", 0, e.New(e.CodeFetchFailed, "OCI blob %s exceeds the %d-byte archive limit", artifact, maxOCIArchiveBytes)

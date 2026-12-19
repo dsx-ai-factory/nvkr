@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path"
@@ -26,6 +25,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"golang.org/x/sys/unix"
 )
 
@@ -205,11 +205,11 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "fetching release archive"), "acquiring release executable")
+		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "fetching release archive"), "acquiring release executable")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", 0, e.New(e.CodeFetchFailed, "release archive returned HTTP %d", response.StatusCode)
+		return "", 0, e.New(registryread.AcquisitionCode(ctx, &transport.Error{StatusCode: response.StatusCode}), "release archive returned HTTP %d", response.StatusCode)
 	}
 	// The existing owner authenticates and freezes the already-open stream. No
 	// archive pathname is published or reopened, including in the output root.
@@ -217,7 +217,7 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 		Label: "release-archive", MaxBytes: maxReleaseBytes,
 	})
 	if err != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "snapshotting release carrier"), "acquiring release executable")
+		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "snapshotting release carrier"), "acquiring release executable")
 	}
 	defer func() { _ = held.Close() }()
 	if held.Digest() != node.ExecutableArchive.Digest {
@@ -249,7 +249,7 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 // path is held descriptor-relative with O_NOFOLLOW; renameat replaces a pre-existing
 // destination symlink itself instead of following it to a host target. Every error
 // unlinks only the private temporary file and leaves any prior destination untouched.
-// HTTP 429 and 500–699 responses get up to four attempts with cancellable 5/20/60-second waits.
+// HTTP 408, 429 and 500–699 responses get up to four attempts with cancellable 5/20/60-second waits.
 func downloadVerify(ctx context.Context, url, root, relative, want string) (string, int64, error) {
 	return downloadVerifyWithRetry(ctx, url, root, relative, want, &http.Client{}, waitDownloadRetry)
 }
@@ -302,35 +302,17 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 	for attempt := 0; ; attempt++ {
 		resp, err := client.Do(req)
 		if err != nil {
-			code := e.CodeFetchFailed
-			var network *net.OpError
-			// A proxyconnect operation can wrap the underlying dial failure.
-			for cause := err; errors.As(cause, &network); cause = network.Err {
-				if network.Op == "dial" {
-					break
-				}
-			}
-			switch {
-			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-				code = e.CodeTimeout
-			case network != nil && network.Op == "dial":
-				code = e.CodeUnavailable
-				if network.Timeout() {
-					code = e.CodeTimeout
-				}
-			case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-				code = e.CodeUnavailable
-			}
+			code := registryread.AcquisitionCode(ctx, err)
 			return "", 0, mapCancellation(ctx, e.Wrap(code, err, "GET %s", url), "downloading "+url)
 		}
 		if resp.StatusCode == http.StatusOK {
 			sum, size, err := writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
 			// Observe cancellation during Close before classifying a failed download.
 			_ = resp.Body.Close()
-			var downloadErr *e.Error
-			if errors.As(err, &downloadErr) && downloadErr.Code == e.CodeFetchFailed &&
-				(errors.Is(downloadErr.Err, io.EOF) || errors.Is(downloadErr.Err, io.ErrUnexpectedEOF)) {
-				err = e.Wrap(e.CodeUnavailable, downloadErr.Err, "%s", downloadErr.Msg)
+			// Failed private-file cleanup remains authoritative after cancellation.
+			var cleanup *downloadCleanupFailure
+			if errors.As(err, &cleanup) {
+				return sum, size, err
 			}
 			return sum, size, mapCancellation(ctx, err, "downloading "+url)
 		}
@@ -339,7 +321,7 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 		if err := ctx.Err(); err != nil {
 			return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", url)
 		}
-		retryable := resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
+		retryable := resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
 		if !retryable {
 			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)
 		}
@@ -364,6 +346,14 @@ func waitDownloadRetry(ctx context.Context, delay time.Duration) error {
 	}
 }
 
+// downloadCleanupFailure is issued only when private-file cleanup fails. It lets
+// the HTTPS owner retain that failure without changing cancellation precedence
+// for ordinary body errors or digest mismatches observed before response close.
+type downloadCleanupFailure struct{ cause error }
+
+func (failure *downloadCleanupFailure) Error() string { return failure.cause.Error() }
+func (failure *downloadCleanupFailure) Unwrap() error { return failure.cause }
+
 // writeVerifiedDownload is shared by HTTPS files and OCI archive blobs. It never
 // unpacks or transforms the stream; only the verified exact bytes are published.
 // A positive limit bounds the entire stream, including a lying Content-Length.
@@ -381,8 +371,11 @@ func writeVerifiedDownload(ctx context.Context, source io.Reader, location, root
 	if err != nil {
 		return "", 0, e.Wrap(e.CodeFetchFailed, err, "creating private download for %s", dest)
 	}
-	closed := false
+	closed, cleaned := false, false
 	defer func() {
+		if cleaned {
+			return
+		}
 		if !closed {
 			_ = f.Close()
 		}
@@ -394,7 +387,14 @@ func writeVerifiedDownload(ctx context.Context, source io.Reader, location, root
 	}
 	size, copyErr := io.CopyBuffer(io.MultiWriter(f, h), pipelineContextReader{ctx: ctx, source: source}, make([]byte, 128<<10))
 	if copyErr != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, copyErr, "downloading %s", location), "downloading "+location)
+		closeErr := f.Close()
+		closed = true
+		unlinkErr := unix.Unlinkat(int(parent.Fd()), temporaryName, 0)
+		cleaned = true
+		if cleanupErr := errors.Join(closeErr, unlinkErr); cleanupErr != nil {
+			return "", 0, e.Wrap(e.CodeFetchFailed, &downloadCleanupFailure{cause: errors.Join(copyErr, cleanupErr)}, "downloading %s and cleaning up private download", location)
+		}
+		return "", 0, mapCancellation(ctx, e.Wrap(registryread.AcquisitionCode(ctx, copyErr), copyErr, "downloading %s", location), "downloading "+location)
 	}
 	if err := ctx.Err(); err != nil {
 		return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", location)
