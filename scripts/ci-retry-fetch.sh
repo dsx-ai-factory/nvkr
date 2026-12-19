@@ -21,6 +21,7 @@ fetch_failure() {
       gsub(/(http |returned error: )429/, "", response)
     }
     # Match diagnostic text, not a module name such as enterprise-certificate-proxy.
+    # Only whitespace/colon-delimited "certificate" blocks retries; plural, trailing-period or quoted forms can retry on a transient suffix.
     line ~ /(^|[[:space:]])certificate([[:space:]:]|$)/ ||
     line ~ /authentication failed|permission denied|checksum mismatch|not our ref|couldn.t find remote ref|authorization failed|unsupported protocol/ ||
     line ~ /no space left on device|disk quota exceeded|read-only file system/ ||
