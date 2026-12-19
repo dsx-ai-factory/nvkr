@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package reuse contains untrusted discovery descriptions, not reuse authority.
-// How malformed candidates and transport failures map to refusals, including
-// when different candidates fail differently, is not yet decided (ADR-30 §4).
+// ADR-30 §3 permits untrusted discovery input to cause only refusal or execution.
+// This slice refuses the whole list for a malformed locator as corrupt (§4).
+// The broader policy of dropping a malformed entry versus refusing its list,
+// the transport-failure refusal reason, and combining differing candidate
+// failures remain open.
 package reuse
 
 type refusalReason string

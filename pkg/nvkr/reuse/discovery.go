@@ -22,7 +22,8 @@ import (
 type discoverySource func(ctx context.Context, emit func(string) error) error
 
 // discoveryLimits bound this in-process description operation, not a production
-// policy. Caps prevent unreasonable allocations and durations pending that policy.
+// policy. The byte cap counts retained reference bytes only; the source owns
+// transport and decoding bounds. Count and duration caps also apply locally.
 type discoveryLimits struct {
 	count    int
 	bytes    int
@@ -35,7 +36,7 @@ const (
 	maxDiscoveryDuration = 5 * time.Minute
 )
 
-var errBudget = errors.New("discovery budget exhausted")
+var errDiscoveryRefused = errors.New("discovery refused")
 
 // discover returns only detached reference strings. Duplicate descriptions are
 // retained and count against both budgets; this makes no claim about origins.
@@ -67,28 +68,24 @@ func discover(ctx context.Context, enabled bool, limits discoveryLimits, source 
 	var refs []string
 	var used int
 	var rejected *refusal
-	var invalid error
 	err := source(boundedCtx, func(ref string) error {
 		if err := boundedCtx.Err(); err != nil {
 			return err
 		}
 		if rejected != nil {
-			return errBudget
-		}
-		if invalid != nil {
-			return invalid
+			return errDiscoveryRefused
 		}
 		if len(refs) >= limits.count || len(ref) > limits.bytes-used {
 			rejected = &refusal{refusalBounded, "discovery", "count or bytes"}
-			return errBudget
+			return errDiscoveryRefused
 		}
 		if strings.Contains(ref, "://") {
-			invalid = e.New(e.CodeUnverifiedRef, "publication reference must not contain a URL scheme")
-			return invalid
+			rejected = &refusal{refusalCorrupt, "discovery", "locator"}
+			return errDiscoveryRefused
 		}
 		if err := delivery.ValidatePublicationReference(ref); err != nil {
-			invalid = err
-			return err
+			rejected = &refusal{refusalCorrupt, "discovery", "locator"}
+			return errDiscoveryRefused
 		}
 		used += len(ref)
 		// Own only the charged bytes, not a substring's larger transport buffer.
@@ -99,16 +96,18 @@ func discover(ctx context.Context, enabled bool, limits discoveryLimits, source 
 		return nil, nil, e.Wrap(e.CodeTimeout, err, "discovery canceled")
 	}
 	if boundedCtx.Err() != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, e.Wrap(e.CodeTimeout, err, "discovery canceled")
+		}
 		return nil, &refusal{refusalBounded, "discovery", "time"}, nil
 	}
 	if rejected != nil {
 		return nil, rejected, nil
 	}
-	if invalid != nil {
-		return nil, nil, invalid
-	}
 	if err != nil {
-		return nil, nil, err
+		// The transport refusal reason is still undecided. Until then, the
+		// source cannot choose this boundary's code or impersonate the caller.
+		return nil, nil, e.Wrap(e.CodeUnavailable, err, "discovery source failed")
 	}
 	if len(refs) == 0 {
 		return nil, &refusal{refusalNotFound, "discovery", "empty"}, nil
