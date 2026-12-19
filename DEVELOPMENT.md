@@ -521,7 +521,10 @@ relevant pull requests and every merge group and push to main. Running the targe
 requires public Git access unless the pinned sources are already available locally.
 
 Reproduce a shard with `make test-shard TEST_SHARD_GROUP=factory TEST_SHARD_INDEX=0`; group/index values
-match the workflow matrix. CI retains each shard's event stream for seven days and summarizes slow
+match the workflow matrix. The shard runner allows only file Git transport. With the default module proxy
+that needs nothing extra. If `GOPROXY=direct`, `GONOPROXY` or `GOPRIVATE` sends a module to Git, run
+`go mod download` first so the module cache already holds it, as CI does before each shard.
+CI retains each shard's event stream for seven days and summarizes slow
 packages/tests, including failures. Compiled-output and lint caches remain disabled under the repository's
 private-storage policy. Local build caching still works normally. Ten minutes is the job budget for each
 test shard; end-to-end hosted performance, including runner queues and cold compilation, must be

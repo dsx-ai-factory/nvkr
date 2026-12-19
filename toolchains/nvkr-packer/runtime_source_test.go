@@ -45,7 +45,7 @@ func TestRuntimeSourcePinMatchesCheckout(t *testing.T) {
 			if checkErr == nil && string(shallow) == "true\n" {
 				testutil.RequireExtended(t)
 			}
-			t.Fatalf("missing runtime source %s in local history: %v", component.Commit, err)
+			t.Fatalf("missing runtime source %s in local history; fetch the %s history or run with NVKR_TEST_EXTENDED=1: %v", component.Commit, component.Repo, err)
 		}
 		if os.Getenv("GIT_ALLOW_PROTOCOL") == "file" {
 			t.Fatalf("prefetch did not supply runtime source %s: %v", component.Commit, err)

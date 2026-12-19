@@ -126,6 +126,7 @@ func TestMergeGateUpstreamPins(t *testing.T) {
 		}
 	}
 	pin := strings.Repeat("a", 40)
+	deploy, runtime := strings.Repeat("b", 40), strings.Repeat("c", 40)
 	for _, tc := range []struct {
 		name, pin, diagnostic string
 		status                int
@@ -143,7 +144,13 @@ func TestMergeGateUpstreamPins(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			for tool, script := range map[string]string{
-				"yq":  `echo "$PIN"`,
+				// Each selection gets its own commit, so a wrong key or lock file is visible.
+				"yq": `case "$*" in
+  "-er .pins.nvke.commit inputs/catalogs/nvke/pins.lock.yaml") echo "$PIN" ;;
+  "-er .pins.\"nvke-deploy\".commit inputs/catalogs/nvke/pins.lock.yaml") echo "$DEPLOY_PIN" ;;
+  "-er .pins.\"nvkr-runtime\".commit inputs/catalogs/tools/packer-runtime/pins.lock.yaml") echo "$RUNTIME_PIN" ;;
+  *) exit 99 ;;
+esac`,
 				"git": `[ "$1" = init ] || exit 99`,
 				"timeout": `
 [ "$1 $2" = "--kill-after=5s 60s" ] || exit 99
@@ -158,7 +165,7 @@ fi`,
 				}
 			}
 			out, code := runMergeGateStep(t, fetch, root, []string{
-				"PIN=" + tc.pin, "DIAGNOSTIC=" + tc.diagnostic,
+				"PIN=" + tc.pin, "DEPLOY_PIN=" + deploy, "RUNTIME_PIN=" + runtime, "DIAGNOSTIC=" + tc.diagnostic,
 				fmt.Sprintf("STATUS=%d", tc.status), fmt.Sprintf("PERSISTENT=%t", tc.persistent),
 			})
 			raw, err := os.ReadFile(filepath.Join(root, "calls"))
@@ -168,8 +175,8 @@ fi`,
 			if code != tc.exit || strings.Count(string(raw), "\n") != tc.calls {
 				t.Fatalf("exit %d, calls %s: %s", code, raw, out)
 			}
-			if code == 0 && (!strings.Contains(string(raw), "nvke.git "+tc.pin+":refs/heads/nvke "+tc.pin+":refs/heads/nvke-deploy") ||
-				!strings.Contains(string(raw), "nvkr.git "+tc.pin+"\n")) {
+			if code == 0 && (!strings.Contains(string(raw), "nvke.git "+tc.pin+":refs/heads/nvke "+deploy+":refs/heads/nvke-deploy") ||
+				!strings.Contains(string(raw), "nvkr.git "+runtime+"\n")) {
 				t.Fatalf("wrong source selection: %s", raw)
 			}
 		})

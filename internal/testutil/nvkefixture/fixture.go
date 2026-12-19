@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,10 @@ func RebindNightly(t testing.TB, root string) {
 }
 
 // The local tree contains deploy metadata, not the source needed for a build.
+// These variables select a repository, index or object store over the -C path.
+var inheritedRepository = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX"}
+
 func pin(t testing.TB, dir, root string) {
 	t.Helper()
 	lock, err := catalog.LoadLockContext(t.Context(), dir)
@@ -134,6 +139,11 @@ func pin(t testing.TB, dir, root string) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo}, args...)...)
+		// -C does not override a caller's repository, as in a hook or rebase --exec.
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+			name, _, _ := strings.Cut(kv, "=")
+			return slices.Contains(inheritedRepository, name)
+		})
 		cmd.WaitDelay = time.Second
 		raw, err := cmd.CombinedOutput()
 		if err != nil {

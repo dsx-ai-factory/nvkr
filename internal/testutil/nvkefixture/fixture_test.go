@@ -5,7 +5,9 @@ package nvkefixture
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,6 +65,41 @@ func TestLocalChartPins(t *testing.T) {
 		})
 		if os.Getenv("GIT_ALLOW_PROTOCOL") != "https" {
 			t.Fatal("fixture leaked its Git configuration")
+		}
+	}
+}
+
+// A hook or rebase --exec exports the caller's repository and index. The
+// fixture must build its own repository and leave the caller's untouched.
+func TestRootIgnoresInheritedRepository(t *testing.T) {
+	foreign := t.TempDir()
+	init := exec.CommandContext(t.Context(), "git", "init", "--template=", "-q", foreign)
+	init.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(inheritedRepository, name)
+	}), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	if raw, err := init.CombinedOutput(); err != nil {
+		t.Fatalf("init foreign repository: %v: %s", err, raw)
+	}
+	config := filepath.Join(foreign, ".git", "config")
+	before, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_DIR", filepath.Join(foreign, ".git"))
+	t.Setenv("GIT_WORK_TREE", foreign)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(foreign, ".git", "index"))
+	Root(t)
+	after, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatalf("fixture changed the inherited repository configuration:\n%s", after)
+	}
+	for _, name := range []string{"index", "refs/heads/master", "refs/heads/main"} {
+		if _, err := os.Stat(filepath.Join(foreign, ".git", name)); !os.IsNotExist(err) {
+			t.Fatalf("fixture wrote %s in the inherited repository: %v", name, err)
 		}
 	}
 }
