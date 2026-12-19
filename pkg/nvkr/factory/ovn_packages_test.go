@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 )
 
 // The reviewed fixture fixes package semantics. The image build uses network
@@ -34,6 +36,34 @@ func ovnFixture(arch string) []ovnPackage {
 
 func (p ovnPackage) filename() string {
 	return p.name + "_" + p.version + "_" + p.arch + ".deb"
+}
+
+func requireOVNFixtureRevision(t *testing.T, arch, commit string) {
+	t.Helper()
+	for _, p := range ovnFixture(arch) {
+		if len(commit) < 12 || p.version != "1+git."+commit[:12] {
+			t.Fatalf("review OVN fixture: %s version %s does not match pin %s", p.name, p.version, commit)
+		}
+	}
+}
+
+// Check the recorded pin offline. The extended test also checks the compiled selection.
+func TestOVNRepositoryFixturePin(t *testing.T) {
+	lock, err := catalog.LoadLockContext(t.Context(), "../../../inputs/catalogs/node-images")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := lock.Pins["nvke-cni-ovn-source"]
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			requireOVNFixtureRevision(t, arch, pin.Commit)
+			for _, p := range ovnFixture(arch) {
+				if !strings.HasSuffix(p.name, "-"+catalog.NormalizeVersion(pin.Tag)) {
+					t.Fatalf("review OVN fixture: %s does not match stream %s", p.name, pin.Tag)
+				}
+			}
+		})
+	}
 }
 
 func extractOVN(src io.Reader, dir string, want []ovnPackage) error {
@@ -161,6 +191,9 @@ func TestOVNRepositoryMembers(t *testing.T) {
 			}
 			want := ovnFixture("amd64")
 			err := extractOVN(&buf, t.TempDir(), want)
+			if errors.Is(err, os.ErrExist) {
+				t.Fatalf("duplicate member reached the filesystem: %v", err)
+			}
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%t, got %v", tc.valid, err)
 			}

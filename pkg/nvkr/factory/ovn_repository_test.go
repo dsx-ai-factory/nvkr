@@ -108,11 +108,7 @@ func selectOVNReplay(t *testing.T, arch string) ovnReplay {
 			builds = append(builds, instruction.Component)
 			t.Logf("select producer=%s commit=%s toolchain=%s", instruction.Component, instruction.SourceCommit, instruction.Toolchain)
 			if instruction.Component == producer {
-				for _, p := range ovnFixture(arch) {
-					if len(instruction.SourceCommit) < 12 || p.version != "1+git."+instruction.SourceCommit[:12] {
-						t.Fatalf("review OVN fixture: %s version %s does not match pin %s", p.name, p.version, instruction.SourceCommit)
-					}
-				}
+				requireOVNFixtureRevision(t, arch, instruction.SourceCommit)
 			}
 		}
 		r.producers = append(r.producers, n)

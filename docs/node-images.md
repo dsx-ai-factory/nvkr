@@ -109,7 +109,7 @@ either field. These packaging checks do not establish a successful native image 
 
 Run `make verify-ovn-repository` from the repository root as a non-root user on native
 Linux AMD64 or ARM64 with the pinned Go version, Git and local rootful Docker.
-Rootless Docker and `userns-remap` cannot use the required UID mapping. Allow network
+Rootless Docker, `userns-remap` and Podman shims are unsupported. Allow network
 access for source, toolchain and APT downloads, and space for the image builds under
 Docker and `TMPDIR`. The check uses fresh temporary directories and needs no KVM.
 
