@@ -683,6 +683,8 @@ Host-native local execution narrows work under the full Plan's identity and requ
 [ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 owns selection, admission and acceptance limits; [ADR-17 §6](adr/0017-cli-sdk-foundation-and-package-topology.md#6-one-run-is-one-immutable-attempt)
 owns the successful `partial` record, which grants no complete-Run authority.
+Local Runs share verified pristine Git seeds and vendor independently; prepared sources, including
+pinned submodules, are excluded. ADR-18 §8 owns seed verification, lifetime and unchanged identities.
 
 Local immutable attempts,
 Plan/graph inspection, GitHub generation, metadata-only release navigation and the scoped

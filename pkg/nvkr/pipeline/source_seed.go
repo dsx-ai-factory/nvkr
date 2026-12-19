@@ -34,6 +34,14 @@ type SourceSeed struct {
 	FailureCode e.Code
 }
 
+// SourceSeedKey is the exact repository/commit/tree transport key shared by
+// local and hosted Runs. Vendor specifications belong to consumer closures.
+type SourceSeedKey struct{ Repository, Commit, Tree string }
+
+func SourceSeedKeyFor(n ir.Node) SourceSeedKey {
+	return SourceSeedKey{n.Repo, n.Commit, n.TreeHash}
+}
+
 // seedSourceWorkspace restores a same-Run source into a consumer's private
 // checkout. The descriptions grant no authority: authenticate the seed's pinned
 // Git revision and closure, then verify the copied bytes. Matching vendor
@@ -219,11 +227,17 @@ func authenticateSourceSeed(ctx context.Context, seedGit *os.File, source string
 		}
 		return e.Wrap(failureCode, err, "authenticating source seed Git revision")
 	}
-	metadata, err := sourceFetchDescriptorPath(3)
-	if err != nil {
-		return err
+	metadata := filepath.Join(private, ".git")
+	var files []*os.File
+	if opts.fetchDirectory != nil {
+		var err error
+		metadata, err = sourceFetchDescriptorPath(3)
+		if err != nil {
+			return err
+		}
+		files = []*os.File{opts.fetchGitDirectory}
 	}
-	return verifySeedClosureWithCode(ctx, pinned, source, vendor, receipt, metadata, opts.SourceGitEnvironment, failureCode, opts.fetchGitDirectory)
+	return verifySeedClosureWithCode(ctx, pinned, source, vendor, receipt, metadata, opts.SourceGitEnvironment, failureCode, files...)
 }
 
 // gitDirectory selects only freshly reconstructed, integrity-checked pinned

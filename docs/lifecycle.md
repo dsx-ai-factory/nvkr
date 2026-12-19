@@ -300,6 +300,11 @@ Plain output labels steps by output and operation, including the source tag for
 fetches. Add `--verbose` to show exact operation IDs. A heartbeat every ten
 seconds keeps compilation, vendoring and source preparation visible while they run.
 
+Within one local Run, components pinned to the same repository, commit and tree share one verified
+Git fetch and vendor independently. A changed seed fails with `verify-failed`, without another fetch.
+Seeds are removed when the Run stops. Sources with preparation, including pinned submodules, are
+excluded and fetch independently.
+
 Choose `--ui=tui` explicitly to require an interactive dashboard; incompatible
 terminal/JSON choices fail before input or execution work. `--no-color` or a
 nonempty `NO_COLOR` selects monochrome presentation with terminal-default colors.

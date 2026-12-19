@@ -384,8 +384,10 @@ no prerequisite, except bounded single-platform image publication batches and sa
 Image batches admit acyclic cross-output dependencies and at most two output routes per batch.
 Source-fetch groups may combine acyclic dependencies on different source owners; the job waits for all
 those owners and shares their failure coupling. Each image operation retains its timeout, evidence, signing and credential scope.
-Same-Run source seeds share exact repository/commit/tree acquisition and matching vendor/platform closures;
+Hosted same-Run source seeds share exact repository/commit/tree acquisition and matching vendor/platform closures;
 every consumer still authenticates its own inputs and waits for the selected owner's vendor operation. Shared source owners finish before producer work.
+Local Runs share verified pristine Git seeds under the same key and vendor independently. Seeds end
+with the Run; prepared sources, including pinned submodules, are excluded from sharing (ADR-18 §8).
 A shared pinned root tool may be an additional prerequisite for a job,
 which waits for its acquisition and restoration first. Required aggregate accounting changes,
 and an identical YAML anchor may gain an earlier owner without changing expanded execution. The current Plan determines this projection; previous
