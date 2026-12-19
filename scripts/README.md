@@ -31,7 +31,8 @@ describes standalone use and the limits of fixture evidence. Both helpers defaul
 `inputs/catalogs` for the catalog root and `management-aicr` for the AICR pin.
 
 `ci-retry-fetch.sh` shares the retry policy for management checks and Go module
-downloads. Each Git fetch and sparse checkout shares a 180-second deadline.
+downloads. In each Git attempt, `fetch`, `sparse-checkout set` and `checkout`
+share a 180-second deadline, plus up to 10 seconds to stop a hung process.
 The NKTP Helm dependency download has its own 180-second deadline. On timeout
 or a recognized transport failure, preparation retries in fresh directories
 after one and two seconds. Tree, lock and digest checks run outside the loop.

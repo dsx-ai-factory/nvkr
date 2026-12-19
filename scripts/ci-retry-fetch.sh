@@ -12,7 +12,7 @@ fetch_failure() {
       if (/^remote:/ || /^fatal: could not fetch [0-9a-f]+ from promisor remote$/ ||
           /^fatal: expected (flush after ref listing|\047packfile\047)$/ ||
           /^error: [0-9]+ bytes of body are still expected$/ ||
-          /^fatal: (protocol error: bad pack header|the remote end hung up unexpectedly|fetch-pack: invalid index-pack output)$/) next
+          /^fatal: (protocol error: bad pack header|the remote end hung up unexpectedly|fetch-pack: invalid index-pack output|unpack-objects failed)$/) next
     }
     {
       line = tolower($0)
@@ -20,7 +20,9 @@ fetch_failure() {
       response = line
       gsub(/(http |returned error: )429/, "", response)
     }
-    line ~ /authentication failed|permission denied|certificate|checksum mismatch|not our ref|couldn.t find remote ref|authorization failed|unsupported protocol/ ||
+    # Match diagnostic text, not a module name such as enterprise-certificate-proxy.
+    line ~ /(^|[[:space:]])certificate([[:space:]:]|$)/ ||
+    line ~ /authentication failed|permission denied|checksum mismatch|not our ref|couldn.t find remote ref|authorization failed|unsupported protocol/ ||
     line ~ /no space left on device|disk quota exceeded|read-only file system/ ||
     response ~ /(http |returned error: )4[0-9][0-9]/ { permanent = 1; next }
     tool == "git" && sub(/^(fatal|error): rpc failed; /, "", line) {

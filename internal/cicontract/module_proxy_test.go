@@ -179,7 +179,12 @@ func TestFetchDiagnostics(t *testing.T) {
 	const git = "fatal: unable to access 'https://github.com/example/fixture': "
 	const rpc = "error: RPC failed; "
 	const pack = "\nfatal: expected 'packfile'"
+	const truncated = "fetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF\n"
 	for _, tc := range []struct{ tool, diagnostic, want string }{
+		{"git", truncated + "fatal: fetch-pack: invalid index-pack output", "connection"},
+		{"git", truncated + "fatal: unpack-objects failed", "connection"},
+		{"git", "fatal: fetch-pack: invalid index-pack output", ""},
+		{"git", "fatal: unpack-objects failed", ""},
 		{"git", git + "Could not resolve host: github.com", "connection"},
 		{"git", git + "Recv failure: Connection reset by peer", "connection"},
 		{"git", git + "Send failure: Broken pipe", "connection"},
@@ -224,6 +229,7 @@ func TestFetchDiagnostics(t *testing.T) {
 
 func TestDownloadModulesDiagnostics(t *testing.T) {
 	const reset = `go: example.com/dep@v1.0.0: read "https://proxy.golang.org/example.com/dep/@v/v1.0.0.zip": stream error: stream ID 277; INTERNAL_ERROR; received from peer`
+	const module = "github.com/googleapis/enterprise-certificate-proxy"
 	script := string(readFile(t, "../../scripts/ci-download-modules.sh"))
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "go.mod"))
@@ -242,6 +248,7 @@ func TestDownloadModulesDiagnostics(t *testing.T) {
 		{"DNS", "go: dial tcp: lookup proxy.golang.org: no such host", 2},
 		{"temporary DNS", "go: dial tcp: lookup proxy.golang.org: Temporary failure in name resolution", 2},
 		{"read timeout", "go: read: operation timed out", 2},
+		{"certificate in module path", "go: " + module + "@v0.3.26: reading https://proxy.golang.org/" + module + "/@v/v0.3.26.zip: 503 Service Unavailable", 2},
 		{"certificate", "go: certificate verification failed: EOF", 0},
 		{"reset", "go: read tcp: read: connection reset by peer", 2},
 		{"mixed", reset + "\ngo: example.com/other@v1.0.0: 404 Not Found", 0},

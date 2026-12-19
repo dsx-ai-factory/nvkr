@@ -29,7 +29,10 @@ fixture_digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 uname() { if [[ $1 == -s ]]; then echo Linux; else echo aarch64; fi; }
 curl() { :; }
 patch() { :; }
-sha256sum() { if [[ $1 == -c && $2 == - ]]; then cat >/dev/null; fi; }
+sha256sum() {
+  # Only the fake downloads use inline checksums. Check the chart files for real.
+  if [[ $1 == -c && $2 == - ]]; then cat >/dev/null; else LC_ALL=C command sha256sum "$@"; fi
+}
 tar() { touch "$5/tool"; }
 yq() {
   case "$*" in
@@ -71,6 +74,8 @@ timeout() {
     "git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD")
       (( budget <= fetch_budget - 7 )) || return 99
       mkdir -p nktp nvcb/chart
+      echo 'name: nktp' > nktp/Chart.yaml
+      echo 'dependencies: []' > nktp/Chart.lock
       operation=checkout ;;
     "helm dependency build nktp --skip-refresh")
       [[ -d nktp && -d nvcb/chart ]] || return 99
@@ -87,7 +92,10 @@ timeout() {
   [[ $operation == "$FAIL_AT" ]] || return 0
   [[ ! -f partial ]] || return 99
   echo attempt >> "$RUNNER_TEMP/calls"
-  if [[ $RECOVER == true && -s $RUNNER_TEMP/delays ]]; then touch complete; return 0; fi
+  if [[ $RECOVER == true && -s $RUNNER_TEMP/delays ]]; then
+    if [[ $operation == dependencies ]]; then echo changed >> nktp/Chart.lock; else touch complete; fi
+    return 0
+  fi
   touch partial
   printf '%s' "$DIAGNOSTIC" >&2
   return "$STATUS"
@@ -113,6 +121,7 @@ timeout() {
 		// Recovery must reach the real tree comparison, which rejects the deliberately wrong tree once.
 		{"connection recovers", "checkout", connection + "\n\n" + promisor, 128, 16, "source tree differs from lock", "1"},
 		{"header timeout", "dependencies", "Save error occurred:  " + header + "\nError: " + header, 1, 31, "timed out fetching management-nktp dependencies (attempt 3/3)", "12"},
+		{"Helm recovers with changed lock", "dependencies", "Error: " + header, 1, 16, "nktp/Chart.lock: FAILED", "1"},
 		{"bad lock", "dependencies", "Error: the lock file is out of sync with Chart.yaml", 1, 20, "NVKR-E-FETCH-FAILED", ""},
 		{"pull timeout", "pull", "", 124, 31, "timed out fetching postgresql-chart (attempt 1/1)", ""},
 		{"repository timeout", "repo", "", 137, 31, "timed out fetching https://example.invalid (attempt 1/1)", ""},
@@ -128,7 +137,8 @@ timeout() {
 			})
 			calls := string(readFile(t, filepath.Join(root, "calls")))
 			delays := string(readFile(t, filepath.Join(root, "delays")))
-			if code != tc.wantExit || !strings.Contains(out, tc.wantMessage) || strings.Contains(out, "management catalog check failed") ||
+			if code != tc.wantExit || !strings.Contains(out, tc.wantMessage) ||
+				(tc.wantExit != 16 && strings.Contains(out, "management catalog check failed")) ||
 				delays != tc.delays || calls != strings.Repeat("attempt\n", 1+len(tc.delays)) {
 				t.Fatalf("exit %d, attempts %q, delays %q: %s", code, calls, delays, out)
 			}
