@@ -5,6 +5,6 @@
   "tektonURL": "https://infra.tekton.dev/tekton-releases/pipeline/previous/v1.18.0/release.yaml",
   "tektonSHA256": "029c8400e42d0fcd4fc669140d382af1f1d8ae86202b710d6197ae22bd48be5f",
   "registryImage": "docker.io/library/registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e",
-  "runnerBase": "docker.io/library/docker:29.10.2-cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08",
-  "runtimeImage": "docker.io/library/docker:29.10.2-dind@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881"
+  "runnerBase": "docker.io/library/docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439",
+  "runtimeImage": "docker.io/library/docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c"
 }
