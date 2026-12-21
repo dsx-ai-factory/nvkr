@@ -534,7 +534,7 @@ sources:
       - linux/arm64
       url: https://github.com/kubernetes-sigs/kind/releases/download/{{.Tag}}/kind-{{.OS}}-{{.Arch}}
   kubectl:
-    constraint: 1.35.9
+    constraint: 1.36.8
     repo: https://github.com/kubernetes/kubernetes
     tool:
       executablePath: kubectl
