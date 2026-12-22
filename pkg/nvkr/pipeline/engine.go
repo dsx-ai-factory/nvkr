@@ -61,7 +61,8 @@ type RunOptions struct {
 	progress      *progressSink // concurrency-safe live lifecycle output; node logs remain buffered
 	// sources is a run-owned single-flight cache for exact prepared source inputs.
 	// It is intentionally private: authority and lifetime cannot cross a Run call.
-	sources *preparedSourceCache
+	sources    *preparedSourceCache
+	localSeeds *localSourceSeeds // issued only by the local Run's NodeSession
 	// fetchDirectory is the current fetch owner's held checkout, not a caller path.
 	fetchDirectory        *os.File
 	fetchGitDirectory     *os.File
