@@ -381,6 +381,27 @@ components:
       BUILD_VERSION: '{{.ModuleTag}}'
       GIT_VERSION: '{{.Commit}}'
     writeDir: bin
+  nvke-validate:
+    artifactPath: bin/nvke-validate-{{.Arch}}.oci.tar
+    buildCommand:
+    - sh
+    - -ec
+    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
+      --local dockerfile=/src/controller/test/e2e --opt platform=linux/{{.Arch}}
+      --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" --opt "build-arg:VALIDATE_VERSION=$BUILD_VERSION"
+      --opt "build-arg:VALIDATE_REVISION=$GIT_VERSION" --output type=oci,dest=/src/bin/nvke-validate-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true
+    builderType: buildkit-rootless
+    fromSource: true
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    source: nvke
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
+    versionStamp:
+      BUILD_VERSION: '{{.Tag}}'
+      GIT_VERSION: '{{.Commit}}'
+    writeDir: bin
   nvke-controller-chart:
     fromSource: true
     helm:
