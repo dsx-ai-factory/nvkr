@@ -1,9 +1,9 @@
 # ADR-29 — Cluster observation and artifact attribution
 
 - **Decision status:** Accepted (2026-11-14)
-- **Comparison and operator command extension:** Accepted by njhensley (2026-12-09). Comparison library and operator command implemented and contract-tested; real-cluster acceptance pending.
-- **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, per-placement identity-level requirement, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Text diagnostics explicitly show each observed digest or its unavailability; its kind remains unknown. A missing derived digest is recorded as a measurement gap without changing list coverage. Live read contract tests use fake TLS API servers only. There is no public wire schema or real-cluster acceptance. Further AICR inventory and agent integration remains proposed.
-- **Acceptance-test maturity:** No live acceptance for this decision.
+- **Comparison and operator command extension:** Accepted by njhensley (2026-12-09). Comparison library and operator command implemented and contract-tested; acceptance on a real selected target is pending.
+- **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, per-placement identity-level requirement, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Text diagnostics explicitly show each observed digest or its unavailability; its kind remains unknown. A missing derived digest is recorded as a measurement gap without changing list coverage. Live read contract tests use fake TLS API servers. There is no public wire schema. Further AICR inventory and agent integration remains proposed.
+- **Acceptance-test maturity:** Kind acceptance of scoped live reads, private snapshot import and a controlled image change is recorded. The harness passed locally (Podman provider) and in the hosted workflow ([run](https://github.com/dsx-ai-factory/nvkr/actions/runs/49880145469)) on 2026-12-16. Acceptance on a real selected target remains pending. Authenticated Release comparison was not exercised.
 - **Deciders:** njhensley
 - **Index:** ADR-29 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-13 (build evidence), ADR-16/17 (observation ownership), ADR-18 §3
