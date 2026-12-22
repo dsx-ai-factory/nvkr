@@ -391,15 +391,26 @@ func lifecyclePublicationOutputs(ctx context.Context, plan *Plan, node Node, art
 	return lifecyclePublicationOutputsForSelection(ctx, plan, node, artifacts, selectedPublicationOutputs(plan, node))
 }
 
-func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, node Node, artifacts map[string]Artifact, selected []LifecycleOutputPlan) ([]delivery.Output, error) {
-	declared := make(map[string]bool, len(node.Inputs))
-	for _, input := range node.Inputs {
-		declared[input] = true
+// publicationPayloadInputs limits what reproduction can read. It is not the
+// Plan's artifact index: attestation and publication still need the full graph.
+func publicationPayloadInputs(node Node, expected LifecycleOutputPlan, artifacts map[string]Artifact) (map[string]Artifact, error) {
+	artifact, ok := artifacts[expected.ArtifactID]
+	if !ok || artifact.Kind != lifecyclePackageKind(expected.Kind) {
+		return nil, e.New(e.CodeReleaseIncomplete, "lifecycle output %q has no typed payload", expected.Name)
 	}
+	visible := make(map[string]Artifact, prealloc.Hint(len(node.Inputs), 1))
+	visible[artifact.ID] = artifact
+	for _, id := range node.Inputs {
+		visible[id] = artifacts[id]
+	}
+	return visible, nil
+}
+
+func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, node Node, artifacts map[string]Artifact, selected []LifecycleOutputPlan) ([]delivery.Output, error) {
 	var outputs []delivery.Output
 	for _, expected := range selected {
 		if expected.Kind == PackageDiskImage {
-			if !declared["package/"+expected.Name] || !declared[expected.ArtifactID] {
+			if !containsString(node.Inputs, "package/"+expected.Name) || !containsString(node.Inputs, expected.ArtifactID) {
 				return nil, e.New(e.CodeReleaseIncomplete, "publication omits exact disk wrapper and raw subject")
 			}
 			output, err := ObserveDiskPublicationPayload(ctx, plan, expected, artifacts)
@@ -409,14 +420,9 @@ func lifecyclePublicationOutputsForSelection(ctx context.Context, plan *Plan, no
 			outputs = append(outputs, output)
 			continue
 		}
-		artifact, ok := artifacts[expected.ArtifactID]
-		if !ok || artifact.Kind != lifecyclePackageKind(expected.Kind) {
-			return nil, e.New(e.CodeReleaseIncomplete, "lifecycle output %q has no typed payload", expected.Name)
-		}
-		visible := make(map[string]Artifact, prealloc.Hint(len(declared), 1))
-		visible[artifact.ID] = artifact
-		for id := range declared {
-			visible[id] = artifacts[id]
+		visible, err := publicationPayloadInputs(node, expected, artifacts)
+		if err != nil {
+			return nil, err
 		}
 		observation, err := ObserveLifecyclePayload(ctx, plan, expected, visible)
 		if err != nil {
