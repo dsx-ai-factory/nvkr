@@ -508,7 +508,11 @@ qualified execution. The same-Run, source-bootstrapped `nvkr-exec` helper launch
 through the shared `pipeline.Local.ExecNode` launcher used by local and hosted Run operations. Adapters render job topology, dependencies
 and declared transport; they do not reproduce isolation as provider-specific build syntax. Fetch/pull nodes
 materialize pinned inputs first; hermetic build and verification nodes enforce network denial, read-only inputs,
-private output and a fixed credential-free environment. The local byte-observation exception in §8 executes
+private output and a fixed credential-free environment. The launcher also has a test-only caller-identity
+mode for isolated `oci-hermetic` builds on rootful Docker without user namespace remapping; it refuses
+rootless and remapped daemons before the build starts.
+The mode is local and unqualified, no Definition, Environment, workflow or CLI flag can select it, and
+production Runs keep the image's default user. The local byte-observation exception in §8 executes
 no producer code and carries no container-isolation or qualification claim. Shared code prevents semantic
 drift; it does not alone prove byte identity across hosts.
 The pipeline-attested workflow trusts the bootstrap job and authenticated same-Run metadata delivery.

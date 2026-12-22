@@ -4,7 +4,9 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/containerruntime"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -21,6 +24,71 @@ import (
 // build execution and output collection after the nested admission probe.
 // Cleanup retains its independent bounded context.
 const nestedBuildDeadline = 90 * time.Minute
+
+// callerDaemonProbeTimeout bounds the docker info call behind caller-identity admission.
+const callerDaemonProbeTimeout = 30 * time.Second
+
+func admitBuildAsCaller(n ir.Node, opts RunOptions, uid int, securityOptions func() ([]byte, error)) error {
+	if !opts.Launch || n.Kind != ir.KindBuild || n.BuilderType != ir.BuilderOCIHermetic || !n.SourceReadOnly || n.WriteDir == "" {
+		return e.New(e.CodeEngineCapability, "caller identity requires a launched, isolated OCI build")
+	}
+	if filepath.Base(containerruntime.Default(opts.Runtime)) != "docker" {
+		return e.New(e.CodeEngineCapability, "caller identity requires rootful Docker without user namespace remapping, got %q", opts.Runtime)
+	}
+	if err := admitIsolatedUser(uid); err != nil {
+		return err
+	}
+	if opts.DryRun {
+		return nil // a dry run launches nothing, so it needs no daemon
+	}
+	return admitCallerDaemon(opts.ctx(), securityOptions)
+}
+
+// AdmitCallerIdentityRuntime refuses, before a caller starts any producer, a
+// runtime whose daemon would map the caller UID away from the output owner.
+// ExecNode repeats the check for each caller-identity build.
+func AdmitCallerIdentityRuntime(ctx context.Context, runtime string) error {
+	if err := requireRunContext(ctx, "caller identity admission"); err != nil {
+		return err
+	}
+	if filepath.Base(containerruntime.Default(runtime)) != "docker" {
+		return e.New(e.CodeEngineCapability, "caller identity requires rootful Docker without user namespace remapping, got %q", runtime)
+	}
+	return admitCallerDaemon(ctx, dockerSecurityOptions(RunOptions{Ctx: ctx, Runtime: runtime}))
+}
+
+// Rootless and userns-remap daemons map the caller UID away from the output
+// mount owner. Docker reports both in its security options.
+func admitCallerDaemon(ctx context.Context, securityOptions func() ([]byte, error)) error {
+	raw, err := securityOptions()
+	if err != nil {
+		return mapCancellation(ctx, e.Wrap(e.CodeEngineCapability, err, "reading Docker security options"), "reading Docker security options")
+	}
+	var options []string
+	if raw = bytes.TrimSpace(raw); !bytes.HasPrefix(raw, []byte("[")) || json.Unmarshal(raw, &options) != nil {
+		return e.New(e.CodeEngineCapability, "Docker reported no readable security options")
+	}
+	for _, option := range options {
+		for _, field := range strings.Split(option, ",") {
+			if field == "name=rootless" || field == "name=userns" {
+				return e.New(e.CodeEngineCapability, "caller identity requires rootful Docker without user namespace remapping, got %s", field)
+			}
+		}
+	}
+	return nil
+}
+
+// dockerSecurityOptions reads the daemon security options with a bounded call.
+func dockerSecurityOptions(opts RunOptions) func() ([]byte, error) {
+	return func() ([]byte, error) {
+		ctx, cancel := context.WithTimeout(opts.ctx(), callerDaemonProbeTimeout)
+		defer cancel()
+		bounded := opts
+		bounded.Ctx = ctx
+		cmd := execCmd(bounded, containerruntime.Default(opts.Runtime), "info", "--format", "{{json .SecurityOptions}}")
+		return outputOwnedCommand(ctx, cmd)
+	}
+}
 
 // ExecNode executes one validated producer instruction. Launch selects the same
 // pinned-container mechanics used by the factory executor; otherwise the instruction runs in
@@ -32,6 +100,11 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	}
 	if err := n.Validate(); err != nil {
 		return nil, err
+	}
+	if opts.BuildAsCaller {
+		if err := admitBuildAsCaller(n, opts, os.Getuid(), dockerSecurityOptions(opts)); err != nil {
+			return nil, err
+		}
 	}
 	if n.ToolchainProducer == nil && opts.RuntimeTool != nil {
 		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")

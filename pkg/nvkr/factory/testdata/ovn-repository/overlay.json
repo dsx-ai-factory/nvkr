@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "/src/os-image/internal/publish/ovn_replay_test.go": "/inputs/replay/ovn_replay_test.go"
+  }
+}
