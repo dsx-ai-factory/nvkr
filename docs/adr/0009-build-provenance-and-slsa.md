@@ -1,6 +1,7 @@
 # ADR-09 — Build provenance & SLSA
 
-- **Decision status:** Accepted (2026-11-14)
+- **Decision status:** Accepted (2026-11-14); §5's signed GitLab values are proposed for maintainer review
+  (2026-12-17), not accepted or implemented.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -89,6 +90,23 @@ reproducible identity and cannot replace §1's reproduction predicate.
 | `externalParameters` | Exactly `definitionDigest`, `environmentDigest`, `catalogDigest`, `planDigest`, and the descriptive `runPlanReference` |
 | `internalParameters` | Exactly generator version and signing mode, plus the local signer selection under the local publication profile (deferred); an authenticated helper-execution identity remains a distinct qualified-lane requirement |
 | `resolvedDependencies` | Source commits/trees, toolchains, plan, and declared embedded components |
+
+**Proposed signed GitLab values (2026-12-17, not accepted):** Only ADR-18 §1's proposed signed profile would
+use the following production values. Existing GitHub, Tekton and local contracts remain unchanged.
+
+| Field | Proposed signed GitLab value |
+|---|---|
+| `builder.id` | Exact HTTPS GitLab server, project path and committed generated include path at the protected default-branch ref, rendered as `<server>/<project>//<include-path>@refs/heads/<branch>`; consumer policy independently pins this value |
+| Invocation metadata | Provider-authenticated server, project ID, pipeline ID, commit and original preparation/signing job IDs under ADR-20 §6's proposed binding; retries do not relabel the original jobs |
+| `internalParameters` | Generator version and signing mode `cosign-remote-key`; no token, session or private key |
+
+The release owner must derive these values from the admitted Plan and authenticated provider records before
+signing. To a key-policy consumer, builder and invocation are signer assertions under the key-service boundary,
+not independently authenticated GitLab identities. Pinning the builder constrains the assertion without
+turning it into a certificate claim. Current key verification returns the consumer-selected label as observed
+identity (`pkg/nvkr/sign/oci_bundle.go:89`). This addition needs a GitLab run context, remote-key signing-mode
+validation and expected-builder policy; current production validation admits only `dry-run` and `cosign`
+(`pkg/nvkr/provenance/production.go:369`). It grants no new capability before implementation and tests.
 
 The plan-level `buildType` is deliberately the weakest applicable production lane: one wrapped producer form or
 network-enabled `KindBuild` node keeps the complete plan `wrapped-build`. Network transport used only by

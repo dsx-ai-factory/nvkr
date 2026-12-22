@@ -6,6 +6,8 @@
   by digest, with platform-token access as the adopter default.
 - **Revision proposed (2026-12-10):** Private/internal platform-token package seeding and acceptance of
   workflow-created package administration under §6.
+- **Revision proposed (2026-12-17):** §6's signed GitLab additions would refine the accepted job-scoped OIDC
+  direction with a remote-key signer and admit that profile's per-output publication. Neither is accepted.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -944,6 +946,12 @@ project registry and job-scoped OIDC for release signing. This future signed pro
 ordinary unsigned GitLab extension in §2 and does not enable signing there. Tekton continues to require its explicit cluster keys and service-account
 separation; it does not inherit GitHub tokens or keyless identity.
 
+**Proposed (2026-12-17, not accepted):** ADR-18 §1's [signed GitLab release profile](0018-pipeline-ir-and-ci-adapter-emission.md#proposed-signed-gitlab-release-profile)
+would refine job-scoped OIDC signing into an audience-bound release-job token authorizing a remotely held,
+version-pinned KMS or Vault Transit key. Consumers would pin its public key independently; project/ref and
+job identity would remain signer assertions under the key-service boundary. This addition is not implemented
+and grants no signing capability to the ordinary unsigned profile.
+
 For the platform-token destination profile, repository linkage is admitted and the unlinked-package requirement is dropped. Repository-token
 access can expose packages to forks of a public source repository; that exposure and the loss of independent
 package principals are accepted for this profile. This does not enable fork publication, PR signing or
@@ -1225,6 +1233,25 @@ retains its full-closure assembly/finalization path. Local execution admits the 
 publication profile, whose Run has one invocation and no retry reuse; dry-run signing does not admit it. Interrupted production runs can leave independently
 published outputs; no production cross-run reuse, rollback, retention protocol or atomic multi-repository
 transaction is added.
+
+**Proposed signed GitLab per-output publication (2026-12-17, not accepted):** ADR-18 §1's signed profile would
+require both §2's proposed same-project authenticated HTTPS registry admission and this addition. It would admit
+`per-output-v1` only for that signed profile, with destination staging, full pre-root payload readback and separate
+post-sign verification unchanged. The ordinary unsigned profile would still refuse this mode. Current GitLab
+admission refuses signing and non-empty publication mode
+(`pkg/nvkr/factory/gitlab.go:78` and `pkg/nvkr/factory/gitlab.go:84`).
+
+For this proposed profile, each output-local root and its production predicate must bind the exact Plan,
+GitLab API/server, project ID, pipeline ID, commit, protected ref, pipeline source, generated configuration
+reference and original preparation/signing job IDs. Aggregate assembly must preserve those output bindings
+and identify its own signing job; finalization must authenticate its current finalizer job and the complete
+required-job set through the provider API. These GitLab pipeline/job identities replace GitHub's run/attempt
+binding for this profile only. A required-job failure requires a fresh pipeline, and no output-root reuse across
+pipelines or from retried required jobs is admitted. Replaced, missing or ambiguous original jobs fail closed;
+no synthetic GitHub attempt number supplies GitLab authority. Consumers must verify the signed bindings under
+their independent key and expected-builder policy. Those bindings remain signer assertions, not consumer-side
+provider receipts. This addition requires joint acceptance with ADR-18's signed profile and changes no existing
+GitHub or local retry rule. Implementation and real-server signing/publication evidence remain required.
 
 One canonical release metadata config, carried by one manifest because an OCI index has no config, owns
 the Definition, Environment and compiled Plan identities, output names, sibling repository locators, descriptor
