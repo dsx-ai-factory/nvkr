@@ -132,6 +132,9 @@ func TestGitHubCarrierGeneratedContract(t *testing.T) {
 					if githubYAMLValue(env, "NVKR_CI_CARRIER_USER") != "${{ github.actor }}" || githubYAMLValue(env, "NVKR_CI_CARRIER_PROFILE") != definition.GitHubCarrierPlatformToken {
 						t.Fatal("incorrect carrier account/profile")
 					}
+					if mode == "bootstrap-download" && githubYAMLValue(step, "run") == githubPullRunnerCommand(plan) {
+						continue
+					}
 					if !strings.Contains(githubYAMLValue(step, "run"), " factory github ci-") {
 						t.Fatal("token escaped transfer command")
 					}
@@ -233,9 +236,10 @@ func TestGitHubCarrierLeastPrivilege(t *testing.T) {
 	}{
 		{"no transfer", githubCITransfer{}, nil, nil},
 		{"upload", githubCITransfer{upload: true}, nil, map[string]string{"contents": "read", "packages": "write"}},
-		{"download only", githubCITransfer{download: true}, nil, map[string]string{"contents": "read", "actions": "read", "packages": "read"}},
-		{"both", githubCITransfer{upload: true, download: true}, nil, map[string]string{"contents": "read", "actions": "read", "packages": "write"}},
-		{"release writer", githubCITransfer{download: true}, map[string]string{"contents": "read", "packages": "write"}, map[string]string{"contents": "read", "actions": "read", "packages": "write"}},
+		{"runner only", githubCITransfer{download: true}, nil, map[string]string{"contents": "read", "packages": "read"}},
+		{"download only", githubCITransfer{download: true, locators: true}, nil, map[string]string{"contents": "read", "actions": "read", "packages": "read"}},
+		{"both", githubCITransfer{upload: true, download: true, locators: true}, nil, map[string]string{"contents": "read", "actions": "read", "packages": "write"}},
+		{"release writer", githubCITransfer{download: true, locators: true}, map[string]string{"contents": "read", "packages": "write"}, map[string]string{"contents": "read", "actions": "read", "packages": "write"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := maps.Clone(tc.base)

@@ -201,6 +201,9 @@ func lowerGitHubPartitions(ctx context.Context, plan *Plan, raw []byte) ([]byte,
 				needs = append(needs, owners[member])
 			}
 			githubYAMLSet(finalizer, "needs", githubNeedsSequence(uniqueSorted(needs)))
+			if pin, owner := partitionGitHubRunnerPin(finalizer, members); pin != nil {
+				pin.Value = githubRunnerPinExpression(githubPartitionResultExpression(owner, owners))
+			}
 			if err := rewriteGitHubPartitionResults(finalizer, githubFinalizerJobID, members, owners); err != nil {
 				return nil, nil, err
 			}

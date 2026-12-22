@@ -170,8 +170,8 @@ report a problem with the index, open an issue in this repository.
 ## Consequences
 
 - A Definition's qualification history, failures included, is visible without reading Run logs.
-- The module graph grows by the SDK's dependencies, and every generated job's CI bootstrap, which downloads the
-  root module graph, downloads them too. The release CLI's linked modules are unchanged, and the third-party
+- The SDK adds dependencies to the root module graph. Jobs that download the full graph fetch them too;
+  jobs that reuse the Run's pinned runner do not need that download. The release CLI's linked modules are unchanged, and the third-party
   notices cover the helper.
 - The bucket layout and the TestGrid header keys are a public contract: renaming a group, a Definition or its
   input directory moves its index.

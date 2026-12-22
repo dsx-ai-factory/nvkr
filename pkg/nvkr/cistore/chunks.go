@@ -24,6 +24,10 @@ const (
 	chunkMediaType       = types.MediaType("application/vnd.nvkr.ci-carrier.chunk.v1+octet-stream")
 )
 
+// MaxChunkBytes is the largest raw chunk. An archive of at most this size is
+// stored as exactly one layer.
+const MaxChunkBytes = maxChunkBytes
+
 // chunkArchive hashes a held archive once, producing independently reopenable
 // sections without compression, whole-archive buffering, or additional files.
 // Production uses maxChunkBytes; smaller sections have the same bounded wire
