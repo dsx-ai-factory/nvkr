@@ -449,6 +449,8 @@ Lifecycle joins checked outputs, writes and checks the record and owns the lifet
 For local Runs, the v1 provenance description and the SBOM writer share producer facts projected by `provenance`, outside the identity packages (ADR-02 §4).
 Lifecycle adapts the checked record in memory. [ADR-36](0036-run-and-release-provenance-description.md)
 proposes extending the description to Releases without adding a public lifecycle object or receipt.
+ADR-18 §1 proposes using its Run handle for an admitted GitLab parent reader; lifecycle keeps
+selection and completion ownership.
 
 `testresults` owns output descriptions, wrapper validation and deterministic serialization in lane
 **none (descriptive)**. [ADR-16 §6](0016-release-gates-and-digest-first-selection.md#6-passive-external-qualification-handoff--deferred-producer-protocol)

@@ -151,6 +151,30 @@ ordinary non-authoritative semantics. Format compatibility remains an explicit p
 response-driven rewrite. Publication and its Run remain unsigned and `static-unqualified`; byte integrity
 does not establish signer authenticity, qualification or production acceptance.
 
+##### Proposed: GitLab disk handoff boundary
+
+**Lane and maturity:** Proposed and unimplemented for ordinary unsigned GitLab at `static-unqualified`. For the
+bounded first step, ADR-18 §1 proposes a post-finalization read rather than disk publication under this unsigned
+publication extension. Refusal of `publication` alongside a GitLab disk output remains in force. Raw carriers and
+Run completion facts are not OCI publications, Release roots, boot inventories, signatures, or consumer-policy
+receipts.
+
+OCI disk publication is deferred. Admitting it requires the full contract for disk packaging, evidence, complete
+aggregate publication, readback, retention and access, and failure handling. Removing the generation guard alone
+cannot admit it. The current raw-disk finalizer issues no publication capability. Any future publication path must
+authenticate the exact named output and original producer before packaging, and cannot treat unsigned descriptions
+as live receipts.
+
+Today, `nvkr release pull` requires a digest-pinned publication root. It checks complete metadata membership and
+only the selected payload, including a published disk, without verifying signatures or consumer policy. It cannot
+read a build-only GitLab Run or its carriers. This proposal neither overloads that command nor strengthens its
+claim. Even future unsigned OCI availability alone would not bind a pull to successful GitLab Run finalization.
+
+Selective signed QCOW2/EFI boot delivery in [issue #384](https://github.com/dsx-ai-factory/nvkr/issues/384) remains
+separate. This same-invocation read does not provide its destinations, signer trust, serving checks, proofs, or
+external acceptance. External publication, object-store delivery, signing, and durable cross-Run consumption stay
+deferred here, and nothing in this subsection changes their existing owners or acceptance status.
+
 #### Shared destination and output rules
 
 Explicit OCI selection is independently bound to Environment and Plan identity without changing native or

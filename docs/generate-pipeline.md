@@ -694,8 +694,18 @@ the Run as a provider failure, not an NVKR coded error. GitLab applies the limit
 size. The carrier is unsigned, evidence remains `static-unqualified`, and finalization proves byte
 integrity only.
 
-This first slice covers build and observation only, with no boot-asset publication or signing. Regeneration is
-byte-for-byte.
+A downstream disk handoff is **Proposed** and not available. Under ADR-18 §1's completed named-disk consumption
+subsection, an operator-owned job in the generated child's immediate parent could read one named QCOW2 after both
+the bridge and child finalization succeed. This requires provider authentication of that relationship, the complete
+Run, the original producer result, and the exact bytes; a carrier URL or `complete` field alone is not enough.
+ADR-21 §1 owns the parent seam and its scheduling boundary. ADR-18 §1 refuses disk publication, ADR-20 §2 defers OCI disk publication, and
+`nvkr release pull` reads a publication root rather than these build-only carriers. The proposal stays unsigned
+`static-unqualified`, remains separate from PR #960's proposed runtime owner, and provides no runnable command or
+configuration workaround. Failed or partial Runs, changed jobs, expired artifacts, and sibling substitution must
+fail closed. Media production remains the downstream owner's responsibility under ADR-19 §3.
+
+The implemented disk slice covers build and observation only, with no boot-asset publication or signing.
+Regeneration is byte-for-byte.
 The disk route is implemented, with synthetic tests for generation, admission and the workspace probe. Real GitLab
 KVM runner evidence is required before any claim that this route works on GitLab. That evidence must include an
 end-to-end case that successfully completes finalization using the original job's uploaded QCOW2 payload and
