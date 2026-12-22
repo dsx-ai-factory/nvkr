@@ -810,6 +810,34 @@ jobs:
           set -euo pipefail
           attempt="$(cat ".nvkr/evidence/attempt-${ARCH}")"
           qcow=".nvkr/runs/${attempt}/outputs/nvke-node-image-${ARCH}.qcow2"
+          # The lifecycle composer publishes debs/ inside the exact image-inputs
+          # archive consumed by Packer, not in the trusted source checkout.
+          image_inputs=".nvkr/runs/${attempt}/nvke-node-image-${ARCH}/out/nvke-image-inputs-diagnostic/image-inputs.tar"
+          test -f "${image_inputs}" || {
+            echo "missing lifecycle image-inputs archive: ${image_inputs}" >&2
+            exit 1
+          }
+          # Keep this fresh tree outside /work's writable bind mount.
+          mkdir -p .nvkr/boot-smoke-inputs
+          published_dir="$(mktemp -d "${PWD}/.nvkr/boot-smoke-inputs/${ARCH}.XXXXXX")"
+          python3 - "${image_inputs}" "${published_dir}" <<'PY'
+          import os, sys, tarfile
+
+          if sys.version_info < (3, 12):
+              raise SystemExit("boot smoke extraction requires Python 3.12 or newer")
+          # Candidate-produced diagnostics are untrusted and bounded before extraction.
+          limit = 8 << 30
+          if os.path.getsize(sys.argv[1]) > limit:
+              raise SystemExit("image inputs archive exceeds 8 GiB")
+          with tarfile.open(sys.argv[1], mode="r:") as archive:
+              if sum(member.size for member in archive.getmembers()) > limit:
+                  raise SystemExit("image inputs exceed 8 GiB")
+              archive.extractall(sys.argv[2], filter="data")
+          PY
+          test -d "${published_dir}/debs" || {
+            echo "missing published deb tree in lifecycle archive: ${image_inputs}" >&2
+            exit 1
+          }
           # This image was built by candidate code; the smoke result remains
           # diagnostic and does not authenticate the toolchain or disk.
           image="$(cat ".nvkr/evidence/toolchain-${ARCH}.image-id")"
@@ -830,9 +858,11 @@ jobs:
             --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev \
             --mount "type=bind,src=${identity_dir}/passwd,dst=/etc/passwd,readonly" \
             --mount "type=bind,src=${identity_dir}/group,dst=/etc/group,readonly" \
+            --mount "type=bind,src=${published_dir}/debs,dst=/nvke-published-repo,readonly" \
             --volume "${GITHUB_WORKSPACE}/.trusted/nvke:/nvke:ro" \
             --volume "${PWD}/${qcow}:/nvke-node-image-${ARCH}.qcow2:ro" \
             --volume "${PWD}/.nvkr/boot-smoke/${ARCH}:/work:rw" \
+            --env NVKE_PUBLISHED_REPO=/nvke-published-repo \
             --env ARCH="${ARCH}" --entrypoint bash "${image}" -ec '
               ssh-keygen -q -t ed25519 -N "" -f /work/id_ed25519
               QCOW=/nvke-node-image-${ARCH}.qcow2 SSH_KEY=/work/id_ed25519 REQUIRE_ACCELERATION=1 \
