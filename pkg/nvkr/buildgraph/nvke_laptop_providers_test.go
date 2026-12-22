@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -69,10 +70,7 @@ func TestLaptopCAPNICoSourceBuild(t *testing.T) {
 }
 
 func TestNativeHelmVendoringBindsTargetArchitecture(t *testing.T) {
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cat := nvkefixture.Catalog(t)
 	for _, component := range []string{"nvke-controller-chart-native-site"} {
 		t.Run(component, func(t *testing.T) {
 			identities := map[string]bool{}

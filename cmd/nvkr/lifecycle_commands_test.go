@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
@@ -125,6 +126,11 @@ func lifecycleCommandRepo(t *testing.T) {
 	t.Chdir(root)
 }
 
+func nvkeCommandRepo(t *testing.T) {
+	t.Helper()
+	t.Chdir(nvkefixture.Root(t))
+}
+
 func invokeLifecycleCLI(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	raw, err := runCLIWithCapturedStdout(t, newApp(), append([]string{"nvkr"}, args...)...)
@@ -167,7 +173,7 @@ func TestPublicDefinitionCommandsPreserveIdentity(t *testing.T) {
 }
 
 func TestRunCommandsPlanGenerateAndCheckDrift(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	inputs := []string{"--definition", "docs/examples/nvke-module-tags/definition.yaml", "--environment", "docs/examples/nvke-module-tags/environment-github.yaml"}
 	for _, asJSON := range []bool{false, true} {
 		args := append([]string{"run", "plan"}, inputs...)
@@ -215,7 +221,7 @@ func TestRunCommandsPlanGenerateAndCheckDrift(t *testing.T) {
 }
 
 func TestLocalRunDryRunDoesNotCreateAttempt(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	root := filepath.Join(".nvkr", filepath.Base(filepath.Dir(t.TempDir())))
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	output, err := invokeLifecycleCLI(t, "run", "local", "--definition", "docs/examples/nvke-module-tags/definition.yaml",
@@ -232,7 +238,7 @@ func TestLocalRunDryRunDoesNotCreateAttempt(t *testing.T) {
 }
 
 func TestLifecycleCommandsRejectInvalidInputs(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	definition, err := os.ReadFile("docs/examples/nvke-module-tags/definition.yaml")
 	if err != nil {
 		t.Fatal(err)

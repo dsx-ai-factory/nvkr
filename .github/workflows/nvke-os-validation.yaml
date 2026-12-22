@@ -302,26 +302,10 @@ jobs:
               'use toolchain mode or land reviewed pins first' >&2
             exit 1
           }
-          catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .candidate-inputs)"
-          pin="$(bin/nvkr catalog inspect --format json --catalog "${catalog_dir}" --source nvke-os)"
           # All NVKE producers must retain the trusted workflow's release pin.
           trusted_catalog_dir="$(bash scripts/nvke-os-catalog-dir.sh .)"
           release_pin="$(bin/nvkr catalog inspect --format json \
             --catalog "${trusted_catalog_dir}" --source nvke-cni-calico-source)"
-          # `exceptions` retains the source-role membership map for OS, SPIRE and
-          # OS-config producers. All three entries must match the trusted release
-          # commit and tree; membership grants no alternate revision.
-          exceptions='{}'
-          for source in nvke-os nvke-spire-agent-source nvke-node-sysconfig-source; do
-            source_pin="$(bin/nvkr catalog inspect --format json --components \
-              --catalog "${catalog_dir}" --source "$source")"
-            exceptions="$(jq -cn --arg source "$source" \
-              --argjson pin "$source_pin" --argjson exceptions "$exceptions" \
-              '$exceptions + {($source):$pin}')"
-          done
-          pins="$(jq -cn --argjson release "$release_pin" \
-            --argjson exceptions "$exceptions" \
-            '{release:$release, exceptions:$exceptions}')"
           # One lock entry cannot establish the full component/overlay closure.
           # New input schemas must land in main before this trusted reader.
           for target_arch in "${required_arches[@]}"; do
@@ -329,19 +313,17 @@ jobs:
             plan="$(bin/nvkr run plan \
               --definition "${input_dir}/definitions/diagnostics/os-${target_arch}.yaml" \
               --environment "${input_dir}/environments/local-linux-${target_arch}-kvm.yaml" --format json)"
-            jq -L scripts -e --argjson pins "${pins}" \
-              'include "nvke-os-plan"; nvke_source_closure($pins)' \
+            jq -L scripts -e --argjson pin "${release_pin}" \
+              'include "nvke-os-plan"; nvke_source_closure($pin)' \
               <<<"${plan}" >/dev/null || {
               echo "selected ${target_arch} NVKE source closure disagrees with the approved pin" >&2
               exit 1
             }
           done
-          source_pins="$(jq -c \
-            '[.release, .exceptions[] | {commit,treeHash}] | unique' \
-            <<<"${pins}")"
+          source_pins="$(jq -c '[{commit,treeHash}]' <<<"${release_pin}")"
           {
-            echo "commit=$(jq -er '.commit' <<<"${pin}")"
-            echo "tree=$(jq -er '.treeHash' <<<"${pin}")"
+            echo "commit=$(jq -er '.commit' <<<"${release_pin}")"
+            echo "tree=$(jq -er '.treeHash' <<<"${release_pin}")"
             echo "sources=${source_pins}"
           } >>"${GITHUB_OUTPUT}"
 
@@ -499,6 +481,11 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - name: Download Go modules
+        timeout-minutes: 2
+        env:
+          GOTOOLCHAIN: local
+        run: bash scripts/ci-download-modules.sh
       - name: Build trusted private storage helper
         env:
           GOTOOLCHAIN: local
@@ -506,6 +493,7 @@ jobs:
       - name: Check out exact pinned NVKE source
         env:
           NVKE_REF: ${{ needs.select.outputs.nvke_commit }}
+          NVKE_TREE: ${{ needs.select.outputs.nvke_tree }}
           NVKE_SOURCES: ${{ needs.select.outputs.nvke_sources }}
           GIT_CONFIG_NOSYSTEM: '1'
           GIT_CONFIG_GLOBAL: /dev/null
@@ -517,22 +505,16 @@ jobs:
             'include "nvke-os-plan"; nvke_source_pin_rows' \
             <<<"$NVKE_SOURCES")"
           test -n "$source_rows"
+          IFS=$'\t' read -r commit tree <<<"$source_rows"
+          test "$commit" = "$NVKE_REF"
+          test "$tree" = "$NVKE_TREE"
           git init .trusted/nvke
-          selected_ref="$NVKE_REF"
-          # Keep each distinct admitted source commit reachable through the
-          # credential-free clone: the release, the sysconfig pin and, when it
-          # differs, the IMDS exception pair. Remove the IMDS exception;
-          # tracked in https://github.com/dsx-ai-factory/nvkr/issues/839.
-          while IFS=$'\t' read -r NVKE_REF tree; do
-            [[ "$NVKE_REF" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
-            timeout 300 git -C .trusted/nvke -c credential.helper= fetch \
-              --depth=1 https://github.com/dsx-ai-factory/nvke "$NVKE_REF"
-            git -C .trusted/nvke checkout --detach FETCH_HEAD
-            test "$(git -C .trusted/nvke rev-parse HEAD)" = "$NVKE_REF"
-            test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "$tree"
-            git -C .trusted/nvke update-ref "refs/heads/nvkr-$NVKE_REF" "$NVKE_REF"
-          done <<<"$source_rows"
-          git -C .trusted/nvke checkout --detach "$selected_ref"
+          timeout 300 git -C .trusted/nvke -c credential.helper= fetch \
+            --depth=1 https://github.com/dsx-ai-factory/nvke "$NVKE_REF"
+          git -C .trusted/nvke checkout --detach FETCH_HEAD
+          test "$(git -C .trusted/nvke rev-parse HEAD)" = "$NVKE_REF"
+          test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "$NVKE_TREE"
+          git -C .trusted/nvke update-ref refs/heads/nvkr-source "$NVKE_REF"
 
       - name: Authenticate and package credential-free source
         id: package
@@ -546,6 +528,7 @@ jobs:
             'include "nvke-os-plan"; nvke_source_pin_rows' \
             <<<"$NVKE_SOURCES")"
           test -n "$source_rows"
+          test "$source_rows" = "$(printf '%s\t%s' "$NVKE_COMMIT" "$NVKE_TREE")"
           test "$(git -C .trusted/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
           mkdir -p .handoff
@@ -554,12 +537,6 @@ jobs:
           git -C .handoff/nvke remote remove origin
           test "$(git -C .handoff/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .handoff/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
-          # Remove the multi-pin exception; tracked in
-          # https://github.com/dsx-ai-factory/nvkr/issues/839.
-          while IFS=$'\t' read -r commit tree; do
-            test "$(git -C .handoff/nvke rev-parse "$commit^{tree}")" = "$tree"
-            git -C .handoff/nvke update-ref "refs/heads/nvkr-$commit" "$commit"
-          done <<<"$source_rows"
           config_keys="$(git -C .handoff/nvke config --local --name-only --list)"
           while IFS= read -r key; do
             case "${key}" in
@@ -635,6 +612,7 @@ jobs:
             'include "nvke-os-plan"; nvke_source_pin_rows' \
             <<<"$NVKE_SOURCES")"
           test -n "$source_rows"
+          test "$source_rows" = "$(printf '%s\t%s' "$NVKE_COMMIT" "$NVKE_TREE")"
           [[ "${SOURCE_ARCHIVE_DIGEST}" =~ ^[0-9a-f]{64}$ ]]
           printf '%s  %s\n' "${SOURCE_ARCHIVE_DIGEST}" .trusted-transfer/nvke-source.tar \
             | sha256sum -c -
@@ -642,11 +620,6 @@ jobs:
           tar -xf .trusted-transfer/nvke-source.tar -C .trusted
           test "$(git -C .trusted/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
-          # Remove the multi-pin exception; tracked in
-          # https://github.com/dsx-ai-factory/nvkr/issues/839.
-          while IFS=$'\t' read -r commit tree; do
-            test "$(git -C .trusted/nvke rev-parse "$commit^{tree}")" = "$tree"
-          done <<<"$source_rows"
 
       - name: Check out the selected NVKR candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

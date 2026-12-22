@@ -11,33 +11,58 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 )
 
 // fakeBuild stands in for a compiled, not yet executed local Run.
 type fakeBuild struct {
-	producers  map[string]*factory.CLIArtifactTestInputs
-	components map[string]string // output -> producer component; default nvkectl
+	preview    provenance.Description
+	previewErr error
 	captureErr error
 	executeErr error
 	built      builtRun
 	executed   int
 }
 
-func (b *fakeBuild) Producer(output, component string) (*factory.CLIArtifactTestInputs, error) {
-	inputs, ok := b.producers[output]
-	if !ok {
-		return nil, e.New(e.CodeUsage, "no matching standalone CLI output")
+func (b *fakeBuild) Preview() (provenance.Description, error) { return b.preview, b.previewErr }
+
+// asPreview strips what only a completed Run observes: its content subject,
+// output digests and members.
+func asPreview(d provenance.Description) provenance.Description {
+	d = asRecordedPreview(d)
+	for i := range d.Outputs {
+		for j := range d.Outputs[i].Producers {
+			d.Outputs[i].Producers[j].Members = nil
+		}
 	}
-	if built, ok := b.components[output]; ok && built != component {
-		return nil, e.New(e.CodeEngineCapability, "output %q is built from %q, not %q", output, built, component)
+	return d
+}
+
+// asRecordedPreview is what lifecycle's RecordedPreview gives for a completed
+// Run's description: the same producers, with members named but no observed
+// content subject, output digests or member digests.
+func asRecordedPreview(d provenance.Description) provenance.Description {
+	d.ContentSubject = ""
+	d.Outputs = slices.Clone(d.Outputs)
+	for i := range d.Outputs {
+		out := &d.Outputs[i]
+		out.Digest = ""
+		out.Producers = slices.Clone(out.Producers)
+		for j := range out.Producers {
+			p := &out.Producers[j]
+			p.Members = slices.Clone(p.Members)
+			for k := range p.Members {
+				p.Members[k].Digest = ""
+			}
+		}
 	}
-	copied := *inputs
-	return &copied, nil
+	return d
 }
 
 func (b *fakeBuild) AdmitCapture() error { return b.captureErr }
@@ -51,8 +76,9 @@ func (b *fakeBuild) Execute(context.Context) (builtRun, error) {
 }
 
 func fixtureBuild() *fakeBuild {
-	description := fixtureRun().description
-	return &fakeBuild{producers: fixtureRun().producers, built: builtRun{directory: ".nvkr/runs/build-001",
+	run := fixtureRun()
+	description := run.description
+	return &fakeBuild{preview: asRecordedPreview(run.provenance), built: builtRun{directory: ".nvkr/runs/build-001",
 		identity: RunIdentity{Attempt: description.Attempt, PlanDigest: description.PlanDigest, ContentSubject: description.ContentSubject}}}
 }
 
@@ -95,13 +121,32 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 		mutate func(*fakeBuild)
 		code   e.Code
 	}{
-		{"output-not-in-plan", func(b *fakeBuild) { delete(b.producers, "nvkectl") }, e.CodeUsage},
-		{"platform-not-declared", func(b *fakeBuild) { b.producers["nvkectl"].Platform = "linux/riscv64" }, e.CodeEngineCapability},
-		{"producer-output-differs", func(b *fakeBuild) { b.producers["nvkectl"].Output = "other" }, e.CodeVerifyFailed},
-		// Selection admits CLI recipe variants; the declared component must still match.
-		{"producer-component-variant", func(b *fakeBuild) { b.components = map[string]string{"nvkectl": "nvkectl-local-site"} }, e.CodeEngineCapability},
+		{"output-not-in-plan", func(b *fakeBuild) { b.preview.Outputs[0].Name = "other" }, e.CodeProvenanceMissing},
+		{"platform-not-declared", func(b *fakeBuild) { b.preview.Outputs[0].Platform = "linux/riscv64" }, e.CodeEngineCapability},
+		// A multi-platform index is named before anything is built.
+		{"executable-index", func(b *fakeBuild) {
+			out := &b.preview.Outputs[0]
+			out.Children = []provenance.Child{{Platform: out.Platform, BuildDigest: out.BuildDigest, Producers: out.Producers}}
+			out.Platform, out.Producers = "", nil
+		}, e.CodeEngineCapability},
+		// The declared component must have the planned producer; a CLI variant is not it.
+		{"producer-component-variant", func(b *fakeBuild) { b.preview.Outputs[0].Producers[0].Component = "nvkectl-local-site" }, e.CodeProvenanceMissing},
+		{"stamp-missing", func(b *fakeBuild) { b.preview.Outputs[0].Producers[0].VersionStamps = nil }, e.CodeInvalidCatalog},
 		// The planned version is the bound one, so a launch it cannot fit is refused before building.
-		{"version-too-long", func(b *fakeBuild) { b.producers["nvkectl"].ExpectedVersion = strings.Repeat("v", maxLaunchStringBytes) }, e.CodeEngineCapability},
+		{"version-too-long", func(b *fakeBuild) {
+			b.preview.Outputs[0].Producers[0].VersionStamps["NVKECTL_VERSION"] = strings.Repeat("v", maxLaunchStringBytes)
+		}, e.CodeEngineCapability},
+		{"preview-refused", func(b *fakeBuild) { b.previewErr = e.New(e.CodeInvalidCatalog, "invalid producer") }, e.CodeInvalidCatalog},
+		// Binding reads what the Run records, so what it will not record is refused before building:
+		// a toolchain image recorded only for a hermetic OCI build, such as none for a Nix build,
+		{"toolchain-not-recorded", func(b *fakeBuild) { b.preview.Outputs[0].Producers[0].ToolchainImage = "" }, e.CodeEngineCapability},
+		// an executable member only where the package holds one,
+		{"member-not-recorded", func(b *fakeBuild) { b.preview.Outputs[0].Producers[0].Members = nil }, e.CodeProvenanceMissing},
+		// and no source revision for an acquired producer.
+		{"acquired", func(b *fakeBuild) {
+			p := &b.preview.Outputs[0].Producers[0]
+			p.Source = nil
+		}, e.CodeEngineCapability},
 		// Capture cannot bind a composite Definition's Run, so it is refused before building.
 		{"capture-refused", func(b *fakeBuild) { b.captureErr = e.New(e.CodeEngineCapability, "composite") }, e.CodeEngineCapability},
 	} {
@@ -112,6 +157,9 @@ func TestBuildRefusedBeforeBuilding(t *testing.T) {
 			catalogCode(t, err, tc.code)
 			if bound != nil || build.executed != 0 || len(opened) != 0 {
 				t.Fatalf("refusal built or bound: executed=%d opened=%v", build.executed, opened)
+			}
+			if tc.name == "executable-index" && !strings.Contains(err.Error(), `output "nvkectl" is a multi-platform index`) {
+				t.Fatalf("build-first does not name the index: %v", err)
 			}
 		})
 	}
@@ -193,13 +241,13 @@ func TestBuildRealPlanCheckRefusesBeforeBuilding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir("../../..")
+	t.Chdir(nvkefixture.Root(t))
 	attempts := t.TempDir()
 	request := BuildRequest{Definition: "docs/examples/nvke-tutorial/definition-amd64.yaml",
 		Environment: "docs/examples/nvke-tutorial/environment-local-amd64.yaml", Attempt: "plan-check",
 		AttemptsRoot: attempts, GeneratorVersion: "test"}
 	bound, err := prepared.Build(t.Context(), request)
-	catalogCode(t, err, e.CodeUsage)
+	catalogCode(t, err, e.CodeProvenanceMissing)
 	if bound != nil {
 		t.Fatal("refused build was bound")
 	}
@@ -234,11 +282,56 @@ func TestBuildRefusesADifferentRun(t *testing.T) {
 // so a mixed-platform suite is refused before anything is built.
 func TestBuildRefusesMixedPlatformsBeforeBuilding(t *testing.T) {
 	build, run, planned, opened := fixtureBuild(), multiRoleRun(), []BuildRequest{}, []string{}
-	build.producers = run.producers
-	build.producers["nvkectl-source"].Platform = "linux/amd64"
+	build.preview = asRecordedPreview(run.provenance)
+	for i := range build.preview.Outputs {
+		if build.preview.Outputs[i].Name == "nvkectl-source" {
+			build.preview.Outputs[i].Platform = "linux/amd64"
+		}
+	}
 	bound, err := multiRolePrepared(t).build(t.Context(), fixtureBuildRequest(), planner(build, &planned), opener(run, &opened))
 	catalogCode(t, err, e.CodeEngineCapability)
 	if bound != nil || build.executed != 0 || len(opened) != 0 {
 		t.Fatalf("mixed-platform suite was built: executed=%d opened=%v", build.executed, opened)
+	}
+}
+
+// A v2 member the completed Run will not attribute is refused before the
+// build. Lifecycle attributes a local Run's executable member only under its
+// component's name, so another name can never bind.
+func TestBuildRefusesAV2MemberTheRunWillNotAttribute(t *testing.T) {
+	for _, tc := range []struct {
+		member string
+		code   e.Code
+	}{
+		{"nvke-tools", ""},
+		{"LICENSE", e.CodeProvenanceMissing},
+	} {
+		t.Run(tc.member, func(t *testing.T) {
+			root := registrationFixture(t)
+			raw := bytes.Replace(shippedContract(t), []byte("validator-registration/v1"), []byte("validator-registration/v2"), 1)
+			raw = bytes.Replace(raw, []byte("    component: nvkectl\n    format: executable\n"),
+				[]byte("    component: nvke-tools\n    format: executable\n    versionStamp: BUILD_VERSION\n    member: "+tc.member+"\n"), 1)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), raw)
+			prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			build, planned, opened := fixtureBuild(), []BuildRequest{}, []string{}
+			p := &build.preview.Outputs[0].Producers[0]
+			// The Run attributes the executable under its component's name.
+			p.Component, p.VersionStamps = "nvke-tools", map[string]string{"BUILD_VERSION": "v2.0.0"}
+			p.Members = []provenance.Member{{Name: "nvke-tools"}}
+			build.executeErr = e.New(e.CodeBuildFailed, "stop after admission")
+			_, err = prepared.build(t.Context(), fixtureBuildRequest(), planner(build, &planned), opener(fixtureRun(), &opened))
+			if tc.code == "" {
+				// Admitted: the build ran.
+				catalogCode(t, err, e.CodeBuildFailed)
+				return
+			}
+			catalogCode(t, err, tc.code)
+			if build.executed != 0 {
+				t.Fatalf("refused member was built: executed=%d", build.executed)
+			}
+		})
 	}
 }

@@ -18,8 +18,11 @@ import (
 func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 	workflow := osValidationWorkflow(t)
 	workspace := filepath.Dir(filepath.Dir(demoScript(t, "nvke-os-local.sh")))
-	var packageStep, unpackStep osWorkflowStep
+	var fetchStep, packageStep, unpackStep osWorkflowStep
 	for _, step := range workflow["fetch-nvke-source"].Steps {
+		if step.Name == "Check out exact pinned NVKE source" {
+			fetchStep = step
+		}
 		if step.Name == "Authenticate and package credential-free source" {
 			packageStep = step
 		}
@@ -29,7 +32,7 @@ func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 			unpackStep = step
 		}
 	}
-	if packageStep.Run == "" || unpackStep.Run == "" {
+	if fetchStep.Run == "" || packageStep.Run == "" || unpackStep.Run == "" {
 		t.Fatal("source package or unpack step is missing")
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -65,12 +68,37 @@ func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 	}
 	t.Setenv("NVKE_SOURCES", string(sources))
 	git(origin, "branch", "primary")
+	t.Run("fetch rejects wrong tree", func(t *testing.T) {
+		root := t.TempDir()
+		wrongTree := strings.Repeat("f", 40)
+		wrongSources, err := json.Marshal([]map[string]string{{"commit": primary, "treeHash": wrongTree}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fetch := strings.ReplaceAll(fetchStep.Run, "https://github.com/dsx-ai-factory/nvke", `"$TEST_NVKE_REPOSITORY"`)
+		cmd := exec.CommandContext(t.Context(), "bash", "-euc", fetch)
+		cmd.Dir, cmd.WaitDelay = root, 5*time.Second
+		cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace, "TEST_NVKE_REPOSITORY=file://"+origin,
+			"NVKE_REF="+primary, "NVKE_TREE="+wrongTree, "NVKE_SOURCES="+string(wrongSources))
+		if output, err := cmd.CombinedOutput(); err == nil {
+			t.Fatalf("fetch accepted a wrong Git tree: %s", output)
+		}
+		if git(root, "-C", ".trusted/nvke", "rev-parse", "HEAD^{tree}") != primaryTree {
+			t.Fatal("wrong-tree fixture did not reach the fetched Git tree")
+		}
+	})
 	for _, scenario := range []string{"exact source", "wrong tree"} {
 		t.Run(scenario, func(t *testing.T) {
 			root := t.TempDir()
 			path := filepath.Join(root, ".trusted", "nvke")
-			git(root, "clone", "--quiet", "--depth=1", "--branch=primary", "file://"+origin, path)
-			git(path, "checkout", "--quiet", "--detach")
+			fetch := strings.ReplaceAll(fetchStep.Run, "https://github.com/dsx-ai-factory/nvke", `"$TEST_NVKE_REPOSITORY"`)
+			fetchCmd := exec.CommandContext(t.Context(), "bash", "-euc", fetch)
+			fetchCmd.Dir, fetchCmd.WaitDelay = root, 5*time.Second
+			fetchCmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace, "TEST_NVKE_REPOSITORY=file://"+origin,
+				"NVKE_REF="+primary, "NVKE_TREE="+primaryTree)
+			if output, err := fetchCmd.CombinedOutput(); err != nil {
+				t.Fatalf("exact source fetch: %v: %s", err, output)
+			}
 			if git(path, "rev-list", "--count", "HEAD") != "1" {
 				t.Fatal("source fixture must be shallow")
 			}
@@ -78,10 +106,14 @@ func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 			if scenario == "wrong tree" {
 				wantTree = strings.Repeat("f", 40)
 			}
+			packageSources, err := json.Marshal([]map[string]string{{"commit": primary, "treeHash": wantTree}})
+			if err != nil {
+				t.Fatal(err)
+			}
 			cmd := exec.CommandContext(t.Context(), "bash", "-euc", packageStep.Run)
 			cmd.Dir, cmd.WaitDelay = root, 5*time.Second
 			cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace, "NVKE_COMMIT="+primary, "NVKE_TREE="+wantTree,
-				"GITHUB_OUTPUT="+filepath.Join(root, "outputs"))
+				"NVKE_SOURCES="+string(packageSources), "GITHUB_OUTPUT="+filepath.Join(root, "outputs"))
 			output, err := cmd.CombinedOutput()
 			if scenario != "exact source" {
 				if err == nil {
@@ -117,6 +149,21 @@ func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 			}
 			if err := os.WriteFile(filepath.Join(consumer, ".trusted-transfer", "nvke-source.tar"), archive, 0o600); err != nil {
 				t.Fatal(err)
+			}
+			// A wrong digest must fail before creating the extraction directory.
+			wrongDigest := strings.Repeat("0", 64)
+			if wrongDigest == digest {
+				wrongDigest = strings.Repeat("1", 64)
+			}
+			cmd = exec.CommandContext(t.Context(), "bash", "-euc", unpackStep.Run)
+			cmd.Dir, cmd.WaitDelay = consumer, 5*time.Second
+			cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace, "NVKE_COMMIT="+primary, "NVKE_TREE="+primaryTree,
+				"SOURCE_ARCHIVE_DIGEST="+wrongDigest)
+			if output, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(output), "FAILED") {
+				t.Fatalf("receiver did not reject the archive digest: %v: %s", err, output)
+			}
+			if _, err := os.Stat(filepath.Join(consumer, ".trusted")); !os.IsNotExist(err) {
+				t.Fatal("receiver extracted an archive with the wrong digest")
 			}
 			cmd = exec.CommandContext(t.Context(), "bash", "-euc", unpackStep.Run)
 			cmd.Dir, cmd.WaitDelay = consumer, 5*time.Second

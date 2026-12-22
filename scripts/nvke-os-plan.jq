@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Consume jq --slurp input so a stream of JSON values cannot masquerade as one
-# pin list. Validate the whole list before projecting any rows for handoff work.
+# pin list. Admit exactly one release identity before any handoff work.
 def nvke_source_pin_rows:
   def sha40: type == "string" and length == 40 and test("^[0-9a-f]{40}$");
   if length != 1 then error("expected exactly one source pin array")
   else .[0] |
-    if type == "array" and length > 0 and
+    if type == "array" and length == 1 and
       all(.[]; type == "object" and (.commit | sha40) and (.treeHash | sha40))
     then .[] | [.commit, .treeHash] | @tsv
-    else error("expected a nonempty array of exact commit/tree pins") end
+    else error("expected one exact release commit/tree pin") end
   end;
 
 def disk_root:
@@ -45,22 +45,11 @@ def local_toolchain_definition($definition_dir; $repository_prefix; $scopes):
 # transport URL served by the private-source handoff. This lexical diagnostic
 # also rejects that project path on other hosts; it does not parse or authenticate
 # Git URLs. Catalog and Git still own source admission and byte verification.
-def nvke_source_closure($pins):
+def nvke_source_closure($pin):
   def nvke_alias:
     ascii_downcase | split("?")[0] | split("#")[0] |
     split(":") | join("/") | split("/") | map(select(length > 0)) |
     .[-2:] | . == ["dsx-ai-factory", "nvke"] or . == ["dsx-ai-factory", "nvke.git"];
-  # All OS, SPIRE and OS-config roles now follow the same release identity.
-  # Retain the handoff's source-role membership map, admitting no alternate pin.
-  # Membership comes from the candidate's loaded base catalog declarations.
-  # Rebinding a fetch consumer to an admitted source intentionally changes its
-  # membership; this is not a fixed component allowlist from the trusted checkout.
-  ["nvke-node-sysconfig-source", "nvke-os", "nvke-spire-agent-source"] as $exceptions |
-  ($pins.exceptions | keys) == $exceptions and
-  all($exceptions[]; ($pins.exceptions[.] | {commit, treeHash}) ==
-    ($pins.release | {commit, treeHash})) and
-  all($exceptions[]; ($pins.exceptions[.].components | type) == "array" and
-    ($pins.exceptions[.].components | length) > 0) and
   ([.builds[].executionGraph.nodes[] |
     select(.kind == "fetch" and (.repo | nvke_alias))] | length) > 0 and
   all(.builds[]; .executionGraph.nodes as $nodes |
@@ -69,8 +58,4 @@ def nvke_source_closure($pins):
       [$nodes[] | select(.kind == "build" and .sourceDest == $source.dest)] as $consumers |
       .repo == "https://github.com/dsx-ai-factory/nvke.git" and
       ($consumers | length) > 0 and
-      all($consumers[]; .component as $component |
-        [$exceptions[] | select($pins.exceptions[.].components | index($component))] as $bindings |
-        (if ($bindings | length) == 1 then $pins.exceptions[$bindings[0]] else $pins.release end) as $pin |
-        ($bindings | length) <= 1 and
-        $source.commit == $pin.commit and $source.treeHash == $pin.treeHash)));
+      $source.commit == $pin.commit and $source.treeHash == $pin.treeHash));

@@ -6,7 +6,6 @@ package factory
 import (
 	"bytes"
 	"context"
-	"regexp"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -94,16 +93,14 @@ func TestRenderGitHubPinsReleasedGeneratorRunner(t *testing.T) {
 		}
 	}
 	helper, found := bundle.Files[githubCITransferPath(plan, "bootstrap-download")+"/action.yml"]
-	if !found || !strings.Contains(string(helper), githubRunnerModule+"@v1.2.3") || !strings.Contains(string(helper), testRunnerRelease.Sum) ||
-		!regexp.MustCompile(`go-version: ['"]?1\.27\.3['"]?\n`).Match(helper) || strings.Contains(string(helper), "go-version-file") {
-		t.Fatal("transport helper bootstrap is not pinned to the released generator")
+	if !found || !strings.Contains(string(helper), githubRunnerPinEnv) || strings.Contains(string(helper), "setup-go") {
+		t.Fatal("transport does not reuse the pinned release bootstrap")
 	}
 
 	// The runner source is part of the bundle: a released generator's bundle
-	// does not validate under a development build. The transport template check
-	// refuses it before the workflow comparison.
+	// does not validate under a development build.
 	useGitHubGeneratorBuildInfo(t, nil)
-	assertFactoryErrorCode(t, ValidateGitHubBundle(context.Background(), plan, bundle), e.CodeEngineCapability)
+	assertFactoryErrorCode(t, ValidateGitHubBundle(context.Background(), plan, bundle), e.CodeInvalidCatalog)
 }
 
 // Linker stamps win; unstamped release and commit installs are labeled from
@@ -200,8 +197,8 @@ func TestRenderGitHubPinsUnstampedCommitGenerator(t *testing.T) {
 		}
 	}
 	helper, found := bundle.Files[githubCITransferPath(plan, "bootstrap-download")+"/action.yml"]
-	if !found || !strings.Contains(string(helper), githubRunnerModule+"@"+version) || !strings.Contains(string(helper), testRunnerRelease.Sum) {
-		t.Fatal("transport helper bootstrap is not pinned to the commit generator's module version")
+	if !found || !strings.Contains(string(helper), githubRunnerPinEnv) || strings.Contains(string(helper), "setup-go") {
+		t.Fatal("transport does not reuse the pinned commit bootstrap")
 	}
 	if got := GeneratorVersion(UnstampedGeneratorVersion, "abcdefabcdef"); got != plan.GeneratorVersion {
 		t.Fatalf("restamped runner label = %q; want %q", got, plan.GeneratorVersion)

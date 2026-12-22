@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	client "github.com/dsx-ai-factory/nvkr/client/v1"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
@@ -46,11 +47,7 @@ func TestSDKRunInspectionRejectsUnavailableAndUnreadyInputs(t *testing.T) {
 }
 
 func TestSDKRunInspectionValidAndRejectedRecords(t *testing.T) {
-	repo, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	sdk := client.New()
 	prepared, err := sdk.PrepareLifecycleRun(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "sdk-inspection")
 	if err != nil {

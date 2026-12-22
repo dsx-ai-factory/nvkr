@@ -273,7 +273,7 @@ var reviewedActions = func() map[string]uploadPolicy {
 	for _, name := range []string{
 		"actions/checkout", "actions/create-github-app-token", "actions/dependency-review-action",
 		"actions/download-artifact", "actions/github-script", "actions/setup-go", "actions/setup-node", "actions/stale",
-		"aws-actions/configure-aws-credentials", "docker/setup-buildx-action", "dorny/paths-filter",
+		"aws-actions/configure-aws-credentials", "docker/login-action", "docker/setup-buildx-action", "dorny/paths-filter",
 		"google-github-actions/auth",
 		"github/codeql-action/analyze", "github/codeql-action/init",
 		"golangci/golangci-lint-action", "peter-evans/create-pull-request",

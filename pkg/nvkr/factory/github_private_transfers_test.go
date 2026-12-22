@@ -474,7 +474,7 @@ func TestGitHubPrivateTransfersExposeOnlyLocatorsToActions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			uploads, downloads, builds := 0, 0, 0
+			uploads, downloads, pulls := 0, 0, 0
 			for name, document := range documents {
 				if name != bundle.WorkflowPath && githubYAMLContains(document, "${{ secrets.") {
 					t.Fatalf("composite %s reaches a caller-only secrets context", name)
@@ -492,11 +492,7 @@ func TestGitHubPrivateTransfersExposeOnlyLocatorsToActions(t *testing.T) {
 						t.Fatalf("unbounded provider download action remains in %s", name)
 					case actions.SetupGo:
 						if name == githubCITransferPath(plan, "bootstrap-download")+"/action.yml" {
-							builds++
-							// Test binaries are development builds, which build the runner from source.
-							if githubYAMLValue(with, "cache") != "false" || githubYAMLValue(with, "go-version-file") != ".go-version" || githubYAMLField(with, "go-version") != nil {
-								t.Fatal("private helper bootstrap does not provision the pinned toolchain")
-							}
+							t.Fatal("runner download provisions a compiler")
 						}
 					}
 
@@ -519,7 +515,7 @@ func TestGitHubPrivateTransfersExposeOnlyLocatorsToActions(t *testing.T) {
 					}
 					if strings.Contains(githubYAMLValue(node, "run"), " factory github ci-fetch-locators ") {
 						downloads++
-						if name != githubCITransferPath(plan, "download")+"/action.yml" && name != githubCITransferPath(plan, "bootstrap-download")+"/action.yml" {
+						if name != githubCITransferPath(plan, "download")+"/action.yml" {
 							t.Fatalf("provider payload download remains in %s", name)
 						}
 						env := githubYAMLField(node, "env")
@@ -532,7 +528,9 @@ func TestGitHubPrivateTransfersExposeOnlyLocatorsToActions(t *testing.T) {
 					}
 					if env := githubYAMLField(node, "env"); env != nil && githubYAMLField(env, "NVKR_CI_STORAGE_TOKEN") != nil {
 						run := githubYAMLValue(node, "run")
-						if (!strings.Contains(run, " factory github ci-upload ") && !strings.Contains(run, " factory github ci-download ")) || (githubYAMLValue(env, "NVKR_CI_STORAGE_TOKEN") != githubCICredential(githubCIStorageInput, false) && githubYAMLValue(env, "NVKR_CI_STORAGE_TOKEN") != githubCICredential(githubCIReadInput, false)) {
+						if name == githubCITransferPath(plan, "bootstrap-download")+"/action.yml" && run == githubPullRunnerCommand(plan) {
+							pulls++
+						} else if (!strings.Contains(run, " factory github ci-upload ") && !strings.Contains(run, " factory github ci-download ")) || (githubYAMLValue(env, "NVKR_CI_STORAGE_TOKEN") != githubCICredential(githubCIStorageInput, false) && githubYAMLValue(env, "NVKR_CI_STORAGE_TOKEN") != githubCICredential(githubCIReadInput, false)) {
 							t.Fatalf("storage token escapes fixed transfer commands in %s", name)
 						}
 					}
@@ -542,8 +540,8 @@ func TestGitHubPrivateTransfersExposeOnlyLocatorsToActions(t *testing.T) {
 				}
 				visit(document)
 			}
-			if uploads != 1 || downloads != 2 || builds != 1 {
-				t.Fatalf("closed transport template membership changed: uploads=%d downloads=%d bootstraps=%d", uploads, downloads, builds)
+			if uploads != 1 || downloads != 1 || pulls != 1 {
+				t.Fatalf("closed transport template membership changed: uploads=%d downloads=%d pulls=%d", uploads, downloads, pulls)
 			}
 			actual := decodeGitHubWorkflow(t, bundle.Files[bundle.WorkflowPath])
 			basePermissions, err := githubCIBasePermissions(plan)
@@ -682,17 +680,16 @@ func TestGitHubPrivateTransfersRejectPayloadFallbackAndCredentialTampering(t *te
 			step := githubTestYAMLStep(t, githubTestYAMLField(t, root, "runs", "steps"), "id", "store")
 			githubTestYAMLField(t, step, "run").Value += " || true"
 		}},
-		{"cache bootstrap", githubCITransferPath(plan, "bootstrap-download") + "/action.yml", func(root *yamlv3.Node) {
-			step := githubTestYAMLStep(t, githubTestYAMLField(t, root, "runs", "steps"), "uses", plan.Actions["setup-go"].Uses())
-			githubTestYAMLField(t, step, "with", "cache").Value = "true"
+		{"unchecked bootstrap", githubCITransferPath(plan, "bootstrap-download") + "/action.yml", func(root *yamlv3.Node) {
+			step := githubTestYAMLField(t, root, "runs", "steps").Content[0]
+			githubTestYAMLField(t, step, "run").Value = "true"
 		}},
 		{"missing locator context", githubCITransferPath(plan, "download") + "/action.yml", func(root *yamlv3.Node) {
 			step := githubTestYAMLStep(t, githubTestYAMLField(t, root, "runs", "steps"), "name", "Download metadata and private locators")
 			githubYAMLRemove(step, "env")
 		}},
-		{"wildcard bootstrap locator discovery", githubCITransferPath(plan, "bootstrap-download") + "/action.yml", func(root *yamlv3.Node) {
-			step := githubTestYAMLStep(t, githubTestYAMLField(t, root, "runs", "steps"), "name", "Download metadata and private locators")
-			githubTestYAMLField(t, step, "env", "NVKR_CI_PATTERN").Value = "*"
+		{"wrong bootstrap output", bundle.WorkflowPath, func(root *yamlv3.Node) {
+			githubTestYAMLField(t, root, "jobs", bootstrap, "outputs", "runner-pin").Value = "untrusted"
 		}},
 		{"credential scope", bundle.WorkflowPath, func(root *yamlv3.Node) {
 			job := githubTestYAMLField(t, root, "jobs", bootstrap)
@@ -812,46 +809,39 @@ func TestPrivateTransferRetryPolicyAtInvocation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, mode := range []string{"download", "bootstrap-download"} {
-				var document yamlv3.Node
-				if err := yamlv3.Unmarshal(files[githubCITransferPath(plan, mode)+"/action.yml"], &document); err != nil {
-					t.Fatal(err)
+			const mode = "download"
+			var document yamlv3.Node
+			if err := yamlv3.Unmarshal(files[githubCITransferPath(plan, mode)+"/action.yml"], &document); err != nil {
+				t.Fatal(err)
+			}
+			steps := githubYAMLField(githubYAMLField(document.Content[0], "runs"), "steps")
+			for _, step := range steps.Content {
+				command := githubYAMLValue(step, "run")
+				if !strings.Contains(command, "--allow-earlier-attempts=") {
+					continue
 				}
-				steps := githubYAMLField(githubYAMLField(document.Content[0], "runs"), "steps")
-				for _, step := range steps.Content {
-					command := githubYAMLValue(step, "run")
-					if !strings.Contains(command, "--allow-earlier-attempts=") {
-						continue
-					}
-					for _, run := range []string{"", "123"} {
-						for _, stage := range []string{"", "build-stage"} {
-							t.Run(mode+"/"+githubYAMLValue(step, "name")+"/run="+run+"/stage="+stage, func(t *testing.T) {
-								root := t.TempDir()
-								helper := filepath.Join(root, "nvkr-exec")
-								if mode == "bootstrap-download" {
-									helper = filepath.Join(root, ".nvkr", "ci-bootstrap", "nvkr-exec")
-									if err := os.MkdirAll(filepath.Dir(helper), 0o700); err != nil {
-										t.Fatal(err)
-									}
-								}
-								if err := os.WriteFile(helper, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o700); err != nil {
-									t.Fatal(err)
-								}
-								cmd := exec.CommandContext(t.Context(), "bash", "-c", command)
-								cmd.Dir = root
-								cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "NVKR_CI_RUN=" + run, "NVKR_CI_ATTEMPT=2",
-									"NVKR_CI_STAGE=" + stage, "NVKR_CI_INDEX=index", "NVKR_CI_DESTINATION=out",
-									"NVKR_CI_NAME=helper", "NVKR_CI_PATTERN=", "NVKR_CI_MERGE=false"}
-								output, err := cmd.CombinedOutput()
-								if err != nil {
-									t.Fatalf("generated command failed: %v: %s", err, output)
-								}
-								want := "--allow-earlier-attempts=" + strconv.FormatBool(run == "")
-								if !strings.Contains(string(output), want+"\n") {
-									t.Fatalf("missing %s in arguments: %s", want, output)
-								}
-							})
-						}
+				for _, run := range []string{"", "123"} {
+					for _, stage := range []string{"", "build-stage"} {
+						t.Run(mode+"/"+githubYAMLValue(step, "name")+"/run="+run+"/stage="+stage, func(t *testing.T) {
+							root := t.TempDir()
+							helper := filepath.Join(root, "nvkr-exec")
+							if err := os.WriteFile(helper, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o700); err != nil {
+								t.Fatal(err)
+							}
+							cmd := exec.CommandContext(t.Context(), "bash", "-c", command)
+							cmd.Dir = root
+							cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "NVKR_CI_RUN=" + run, "NVKR_CI_ATTEMPT=2",
+								"NVKR_CI_STAGE=" + stage, "NVKR_CI_INDEX=index", "NVKR_CI_DESTINATION=out",
+								"NVKR_CI_NAME=helper", "NVKR_CI_PATTERN=", "NVKR_CI_MERGE=false"}
+							output, err := cmd.CombinedOutput()
+							if err != nil {
+								t.Fatalf("generated command failed: %v: %s", err, output)
+							}
+							want := "--allow-earlier-attempts=" + strconv.FormatBool(run == "")
+							if !strings.Contains(string(output), want+"\n") {
+								t.Fatalf("missing %s in arguments: %s", want, output)
+							}
+						})
 					}
 				}
 			}

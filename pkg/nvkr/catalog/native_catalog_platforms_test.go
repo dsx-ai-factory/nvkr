@@ -23,10 +23,7 @@ func TestNativeCatalogsShareLinuxArchitectures(t *testing.T) {
 		{"tools", []string{"nerdctl", "nico-sim", "nico-simctl", "nvke-installer-sources", "nvkectl", "nvkr-site-identity-helper", "native-capi-exec-init-image", "native-capi-exec-init-image-main", "native-capi-exec-plugin-image", "native-workload-image"}},
 	} {
 		t.Run(tc.directory, func(t *testing.T) {
-			cat, err := LoadContext(t.Context(), Dir(filepath.Join("../../../inputs/catalogs", tc.directory)))
-			if err != nil {
-				t.Fatal(err)
-			}
+			cat := recordedTestCatalog(t, filepath.Join("../../../inputs/catalogs", tc.directory))
 			for _, name := range tc.components {
 				component, ok := cat.Components[name]
 				if !ok {
@@ -82,10 +79,7 @@ func TestNativeAMD64AcquisitionsKeepReleaseAndPlatform(t *testing.T) {
 }
 
 func TestNativeHelmVendorPinsMatchTheSharedTools(t *testing.T) {
-	site, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	site := recordedTestCatalog(t, "../../../inputs/catalogs/nvke")
 	tools, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/tools"))
 	if err != nil {
 		t.Fatal(err)
@@ -125,10 +119,7 @@ func TestNativeHelmVendorPinsMatchTheSharedTools(t *testing.T) {
 }
 
 func TestNativeHelmVendorsExecuteHostFromWorkspace(t *testing.T) {
-	site, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	site := recordedTestCatalog(t, "../../../inputs/catalogs/nvke")
 	realCopy, err := exec.LookPath("cp")
 	if err != nil {
 		t.Fatal(err)

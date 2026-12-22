@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/assemble"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -24,7 +25,7 @@ import (
 
 func TestCombinedBuildKitRuntimeAdmission(t *testing.T) {
 	ctx := context.Background()
-	t.Chdir(filepath.Join("..", "..", ".."))
+	t.Chdir(nvkefixture.Root(t))
 	root := filepath.Join("docs", "examples", "nvke-module-tags")
 	definitionPath := filepath.Join(root, "definition.yaml")
 	definition, err := LoadDefinition(ctx, definitionPath)
@@ -325,7 +326,7 @@ func relocatedImageFixture(t *testing.T, hosted bool) (*factory.Plan, requiredOu
 }
 
 func TestCompileDerivesImageEnvelope(t *testing.T) {
-	t.Chdir(filepath.Join("..", "..", ".."))
+	t.Chdir(nvkefixture.Root(t))
 	definitionPath := filepath.Join("docs", "examples", "nvke-module-tags", "definition.yaml")
 	definition, err := LoadDefinition(t.Context(), definitionPath)
 	if err != nil {

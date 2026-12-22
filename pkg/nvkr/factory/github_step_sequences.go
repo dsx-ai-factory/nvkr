@@ -73,10 +73,14 @@ func githubStepSequenceName(plan *Plan, job *yamlv3.Node, actions githubActionRe
 	prepare := steps.Content[2]
 	prepareWith := githubYAMLField(prepare, "with")
 	shared := "./" + githubActionsDirectoryFor(plan) + "shared/"
-	if githubYAMLLength(prepare) != 8 || githubYAMLValue(prepare, "name") != "Prepare NVKR runner and job parameters" ||
+	fields := 8
+	if pin := githubYAMLField(prepare, "env"); pin != nil && githubYAMLLength(pin) == 2 && githubYAMLValue(pin, githubRunnerPinEnv) != "" {
+		fields += 2
+	}
+	if githubYAMLLength(prepare) != fields || githubYAMLValue(prepare, "name") != "Prepare NVKR runner and job parameters" ||
 		githubYAMLValue(prepare, "id") != githubContextStepID || githubYAMLValue(prepare, "uses") != shared+"prepare-stage" ||
 		githubCISequenceArgumentLength(plan, prepareWith) != 2 ||
-		githubYAMLValue(prepareWith, "runner-artifact") != "nvkr-exec-"+shortStableName(runner) {
+		githubYAMLValue(prepareWith, "runner-artifact") != githubRunnerArtifact(runner) {
 		return ""
 	}
 	for index, call := range steps.Content[3:] {

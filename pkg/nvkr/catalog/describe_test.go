@@ -257,10 +257,7 @@ pins:
 		t.Fatalf("release executable pin missing: %+v", tool.Acquisition)
 	}
 
-	release, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	release := recordedTestCatalog(t, "../../../inputs/catalogs/nvke")
 	chart, err := release.Describe("postgresql-chart")
 	if err != nil {
 		t.Fatal(err)

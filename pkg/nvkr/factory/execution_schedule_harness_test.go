@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 )
@@ -89,6 +90,7 @@ func loadHarnessGraphs(t *testing.T) []harnessGraph {
 		plans, names = append(plans, plan), append(names, filepath.Base(filepath.Dir(path)))
 	}
 	// Diagnostics have no committed Plan; compile their hosted selections.
+	t.Chdir(nvkefixture.Root(t))
 	for _, pair := range [][2]string{
 		{"inputs/definitions/diagnostics/fde-amd64.yaml", "inputs/environments/github-diagnostics.yaml"},
 		{"inputs/definitions/diagnostics/ovn.yaml", "inputs/environments/github-ovn-diagnostics.yaml"},
@@ -156,7 +158,7 @@ func harnessGraphFor(t *testing.T, name string, plan *Plan) harnessGraph {
 			t.Fatal(err)
 		}
 		// Bootstraps for ARC targets run on the hosted runner the workflow renders.
-		ops["build-runner-"+shortStableName(resolved.RunsOn)] = harnessOp{pool: harnessPool(githubBootstrapRunner(resolved.RunsOn)), minutes: harnessBootstrapMinutes}
+		ops[githubBootstrapID(resolved.RunsOn)] = harnessOp{pool: harnessPool(githubBootstrapRunner(resolved.RunsOn)), minutes: harnessBootstrapMinutes}
 	}
 	placements, err := githubPreflightSubjects(plan)
 	if err != nil {

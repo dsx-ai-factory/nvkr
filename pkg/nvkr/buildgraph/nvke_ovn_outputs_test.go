@@ -9,11 +9,11 @@ package buildgraph_test
 import (
 	"bytes"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -21,11 +21,7 @@ import (
 )
 
 func TestNVKEOVNForkReleaseOutputs(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	const definitionPath = "inputs/definitions/diagnostics/ovn.yaml"
 	const environmentPath = "inputs/environments/github-ovn-diagnostics.yaml"
 	authored, err := definition.LoadDefinition(t.Context(), definitionPath)

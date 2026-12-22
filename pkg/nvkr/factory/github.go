@@ -220,13 +220,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	if err != nil {
 		return nil, err
 	}
-	bootstrapJobs := map[string]string{}
-	for _, node := range plan.Graph.Nodes {
-		node, err := plan.GitHubExecutionFor(node)
-		if err != nil {
-			return nil, err
-		}
-		bootstrapJobs[node.RunsOn] = "build-runner-" + shortStableName(node.RunsOn)
+	bootstrapJobs, err := githubBootstrapJobs(plan)
+	if err != nil {
+		return nil, err
 	}
 
 	var body bytes.Buffer
@@ -292,7 +288,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if plan.Environment.GitHubRuntimePlan && runner == sortedKeys(bootstrapJobs)[0] {
 			writeGitHubRuntimeInputsUpload(&body, plan, actions)
 		}
-		actions.writeUploadStep(&body, plan, "NVKR runner", "nvkr-exec-"+shortStableName(runner), "nvkr-exec")
+		actions.writeUploadStep(&body, plan, "NVKR runner", githubRunnerArtifact(runner), "nvkr-exec")
 	}
 	preflightJobs, err := githubImagePreflightJobs(plan)
 	if err != nil {
@@ -311,7 +307,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			return nil, e.Wrap(e.CodeTimeout, err, "GitHub factory rendering canceled")
 		}
 		jobID := stage.ID
-		needs := uniqueSorted(append(stage.needs(artifacts, nodeJobs, bootstrapJobs[node.RunsOn]), preflightJobs...))
+		needs := uniqueSorted(append(stage.needs(artifacts, nodeJobs, githubBootstrapID(node.RunsOn)), preflightJobs...))
 		fmt.Fprintf(&body, "  %s:\n", jobID)
 		fmt.Fprintf(&body, "    name: %s\n", yamlSingle(stage.Name))
 		fmt.Fprintf(&body, "    runs-on: %s\n", yamlSingle(node.RunsOn))
@@ -360,7 +356,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			if err != nil {
 				return nil, err
 			}
-			env["NVKR_S3_ROLE_ARN"] = githubVariableExpression(destination.S3.RoleRef)
+			env["NVKR_S3_ROLE_ARN"] = objectRoleExpression(destination)
 			if owner := objectBucketOwnerExpression(destination); owner != "" {
 				env[ObjectBucketOwnerEnv] = owner
 			}
@@ -386,9 +382,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			}
 		}
 		actions.writeCheckoutStep(&body)
-		actions.writeDownloadStep(&body, "NVKR runner", "nvkr-exec-"+shortStableName(node.RunsOn), githubHelperDownloadPath(plan))
-		// upload-artifact/download-artifact do not preserve the execute bit, so the helper
-		// arrives non-executable. Restore it in a dedicated step IMMEDIATELY after the helper
+		actions.writeDownloadStep(&body, "NVKR runner", githubRunnerArtifact(node.RunsOn), githubHelperDownloadPath(plan))
+		// The private transfer writes verified bytes without the execute bit.
+		// Restore it in a dedicated step IMMEDIATELY after the helper
 		// download, before ANY ./nvkr-exec invocation: the input Restore steps below are
 		// themselves helper invocations, so a chmod folded into the later Execute step leaves
 		// every input-bearing job failing at its first Restore.
@@ -485,7 +481,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			if err != nil {
 				return nil, err
 			}
-			if bootstrapJobs[runner] == "" {
+			if bootstrapJobs[githubBootstrapRunner(runner)] == "" {
 				return nil, e.New(e.CodeEngineCapability, "build-only finalizer has no matching native helper")
 			}
 			runsOn = runner
@@ -518,7 +514,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			return nil, err
 		}
 		actions.writeCheckoutStep(&body)
-		actions.writeDownloadStep(&body, "NVKR runner", "nvkr-exec-"+shortStableName(runner), githubHelperDownloadPath(plan))
+		actions.writeDownloadStep(&body, "NVKR runner", githubRunnerArtifact(runner), githubHelperDownloadPath(plan))
 		writeGitHubPrepareHelperStep(&body, plan)
 		if err := writeGitHubFinalizerRestoreSteps(&body, plan, nodeJobs); err != nil {
 			return nil, err
@@ -848,17 +844,20 @@ func releasedGeneratorBuild(info *debug.BuildInfo, ok bool) bool {
 // githubRunnerModule is the module that owns nvkrRunnerPackage.
 var githubRunnerModule = strings.TrimSuffix(nvkrRunnerPackage, "/cmd/nvkr")
 
+// Do not let go install silently switch away from setup-go's selected toolchain.
+const githubRunnerBuildEnv = "GOTOOLCHAIN=local CGO_ENABLED=0"
+
 // githubRunnerHelperEnvironment is the build environment of one bootstrap's
 // runner: native, or the exact Linux platform of a native hosted runner route.
 func githubRunnerHelperEnvironment(plan *Plan, runner string) (string, error) {
 	if len(plan.Environment.GitHubRunners) == 0 {
-		return "CGO_ENABLED=0", nil
+		return githubRunnerBuildEnv, nil
 	}
 	platform, err := authored.GitHubRunnerPlatform(githubBootstrapRunner(runner))
 	if err != nil {
 		return "", err
 	}
-	return "CGO_ENABLED=0 GOOS=linux GOARCH=" + strings.TrimPrefix(platform, "linux/"), nil
+	return githubRunnerBuildEnv + " GOOS=linux GOARCH=" + strings.TrimPrefix(platform, "linux/"), nil
 }
 
 // githubRunnerInstallCommand builds the runner from the checkout's NVKR source,

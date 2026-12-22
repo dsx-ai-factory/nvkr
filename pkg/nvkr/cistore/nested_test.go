@@ -142,6 +142,33 @@ func TestNestedIndexSupportsBothProviderLayouts(t *testing.T) {
 	}
 }
 
+func TestNestedIndexReportsMissingLocators(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		missing []string
+		want    string
+	}{
+		{"one", []string{"nvkr-tool-syft-module-tags"}, `"nvkr-tool-syft-module-tags"`},
+		{"sorted", []string{"zulu", "alpha", "middle"}, `"alpha", "middle", "zulu"`},
+		{"bounded", []string{"k", "j", "i", "h", "g", "f", "e", "d", "c", "b", "a"}, `"a", "b", "c", "d", "e", "f", "g", "h", "i", "j" and 1 more`},
+		{"display unsafe", []string{"name\u202eother"}, `"name\u202eother"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request, locator, selections := nestedLocatorFixture(t)
+			index := t.TempDir()
+			writeNestedLocator(t, index, request.Name, locator)
+			for _, name := range test.missing {
+				selections[name] = selections[request.Name]
+			}
+			_, err := readNestedIndex(t.Context(), request, index, selections, false)
+			assertCode(t, err, e.CodeReleaseIncomplete)
+			if !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error %q does not contain %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestNestedChunkRetryNeverMaterializesCarrierOrSkipsOuterVerification(t *testing.T) {
 	for _, test := range []struct {
 		name           string

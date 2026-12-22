@@ -279,12 +279,12 @@
       "name": "nvkectl/linux/arm64"
     },
     {
-      "catalogDigest": "sha256:34d0632a272e443a97b9b13387cbd7562324d0e062c254d44859c165546bd23b",
+      "catalogDigest": "sha256:100621c22a03149e2c0779d31c73167ebc8ef32112ec92714a6942bf60ee4a6f",
       "file": ".github/nvkr-plan-store/steps/nvke/operator-tools/linux-amd64.json",
       "name": "operator-tools/linux/amd64"
     },
     {
-      "catalogDigest": "sha256:34d0632a272e443a97b9b13387cbd7562324d0e062c254d44859c165546bd23b",
+      "catalogDigest": "sha256:100621c22a03149e2c0779d31c73167ebc8ef32112ec92714a6942bf60ee4a6f",
       "file": ".github/nvkr-plan-store/steps/nvke/operator-tools/linux-arm64.json",
       "name": "operator-tools/linux/arm64"
     },
@@ -534,7 +534,7 @@
       "file": ".github/nvkr-plan-store/plan/catalog-tools/packer-runtime@4ea6fa9fc5eb.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-tools@53014d9334d5.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-tools@aabb77b1562f.json"
     }
   ],
   "composition": {

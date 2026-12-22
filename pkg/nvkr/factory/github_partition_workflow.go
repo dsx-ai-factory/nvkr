@@ -6,6 +6,7 @@ package factory
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -314,6 +315,22 @@ func githubExpressions(value string) ([]string, error) {
 	}
 }
 
+// Locate only the generated runner output. Other needs expressions still
+// have to pass the ordinary partition admission check.
+func partitionGitHubRunnerPin(job *yamlv3.Node, parents []string) (*yamlv3.Node, string) {
+	owner := githubBootstrapID(githubYAMLValue(job, "runs-on"))
+	steps := githubYAMLField(job, "steps")
+	if steps != nil && slices.Contains(parents, owner) {
+		for _, step := range steps.Content {
+			pin := githubYAMLField(githubYAMLField(step, "env"), githubRunnerPinEnv)
+			if pin != nil && pin.Value == githubRunnerPinExpression("needs"+githubIndex(owner)) {
+				return pin, owner
+			}
+		}
+	}
+	return nil, ""
+}
+
 func projectGitHubPartitionJob(plan *Plan, id string, source *yamlv3.Node, parents []string, owners map[string]string, scheduling runir.Condition) (*yamlv3.Node, error) {
 	job := githubInterfaceClone(source)
 	githubYAMLRemove(job, "needs")
@@ -337,6 +354,10 @@ func projectGitHubPartitionJob(plan *Plan, id string, source *yamlv3.Node, paren
 	// The exact generated scheduling expression is projected below; all other
 	// needs-observing expressions still require rejection.
 	githubYAMLRemove(job, "if")
+	pin, owner := partitionGitHubRunnerPin(job, parents)
+	if pin != nil {
+		pin.Value = ""
+	}
 	// Needs-observing authored expressions need an exact context projection;
 	// never silently evaluate them against the worker's empty local needs.
 	encoded, err := encodeGitHubYAML(job)
@@ -345,6 +366,13 @@ func projectGitHubPartitionJob(plan *Plan, id string, source *yamlv3.Node, paren
 	}
 	if githubNeedsWord.Match(encoded) {
 		return nil, e.New(e.CodeEngineCapability, "GitHub partition job %q observes an unprojected needs context", id)
+	}
+	if pin != nil {
+		source := "fromJSON(inputs.dependencies)" + githubIndex(owner)
+		if owners != nil {
+			source = githubPartitionResultExpression(owner, owners)
+		}
+		pin.Value = githubRunnerPinExpression(source)
 	}
 	guard := "always() && " + githubDispatchCondition(plan)
 	required := preflightJobs

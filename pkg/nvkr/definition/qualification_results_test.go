@@ -38,6 +38,7 @@ func TestQualificationEnvironmentResults(t *testing.T) {
 		{"the ARC Environment", func(v *Environment) { v.QualificationResults.GitHubEnvironment = "nvkr-arc" }, e.CodeInvalidCatalog},
 		{"the development ARC Environment", func(v *Environment) { v.QualificationResults.GitHubEnvironment = "nvkr-dev-arc" }, e.CodeInvalidCatalog},
 		{"the development cleanup Environment", func(v *Environment) { v.QualificationResults.GitHubEnvironment = "nvkr-dev-cleanup" }, e.CodeInvalidCatalog},
+		{"the hardware E2E Environment", func(v *Environment) { v.QualificationResults.GitHubEnvironment = "nvke-hardware-e2e" }, e.CodeInvalidCatalog},
 		{"empty reference", func(v *Environment) { v.QualificationResults.BucketRef = "" }, e.CodeInvalidCatalog},
 		{"runner token", func(v *Environment) { v.QualificationResults.BucketRef = "github:GITHUB_TOKEN" }, e.CodeInvalidCatalog},
 		{"lower-case reference", func(v *Environment) { v.QualificationResults.BucketRef = "github:nvkr_results_bucket" }, e.CodeInvalidCatalog},
