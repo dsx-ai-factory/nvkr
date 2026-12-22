@@ -33,9 +33,9 @@ func TestPinTreeFetchTransient(t *testing.T) {
 		want bool
 	}{
 		{e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "pin-set git %s canceled", "fetch"), true},
-		{e.New(e.CodeFetchFailed, "pin-set git fetch: fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com: exit status 128"), true},
-		{e.New(e.CodeFetchFailed, "pin-set git fetch: fatal: unable to access 'https://github.com/o/r/': Failed to connect to github.com port 443 after 133 ms: Couldn't connect to server: exit status 128"), true},
-		{e.New(e.CodeFetchFailed, "pin-set git fetch: error: RPC failed; curl 56 Recv failure: Connection reset by peer\nfatal: early EOF: exit status 128"), true},
+		{e.New(e.CodeUnavailable, "pin-set git fetch: fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com: exit status 128"), true},
+		{e.New(e.CodeUnavailable, "pin-set git fetch: fatal: unable to access 'https://github.com/o/r/': Failed to connect to github.com port 443 after 133 ms: Couldn't connect to server: exit status 128"), true},
+		{e.New(e.CodeUnavailable, "pin-set git fetch: error: RPC failed; curl 56 Recv failure: Connection reset by peer\nfatal: early EOF: exit status 128"), true},
 		{e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "pin-set git %s canceled", "init"), false},
 		{e.New(e.CodeFetchFailed, "pin-set git fetch: fatal: remote error: upload-pack: not our ref 0123: exit status 128"), false},
 		{e.New(e.CodeFetchFailed, "pin-set git fetch: fatal: unable to access 'https://github.com/o/r/': The requested URL returned error: 404: exit status 128"), false},
