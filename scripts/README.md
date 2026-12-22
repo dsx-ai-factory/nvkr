@@ -105,7 +105,7 @@ stop the download without a retry. Before and after each attempt it compares the
 and `go.sum` with `HEAD`, and exits nonzero if either differs, including a change the download
 made. Committed edits to those files are expected and do not stop it.
 
-`go run ./internal/citestshard` discovers the ordinary Go suite and partitions it across the Merge Gate's twenty-three
+`go run ./internal/citestshard` discovers the ordinary Go suite and partitions it across the Merge Gate's twenty-four
 test jobs. It includes examples and fuzz seed tests, and requires exact completion of the discovered
 selection. New packages and tests need no allowlist update. `make test-shard` reproduces one matrix
 entry; `make test` still runs the full suite. Each child command may retain at most 32 MiB of stdout;

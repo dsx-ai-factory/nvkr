@@ -14,16 +14,14 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/runpresenter"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 )
 
 func TestCatalogShowReportsTheLoadedSourcePin(t *testing.T) {
-	data, err := filepath.Abs(filepath.Join("..", "..", "inputs", "catalogs", "nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := filepath.Join(nvkefixture.Root(t), "inputs/catalogs/nvke")
 	before := catalogFileBytes(t, data)
 	output, err := runCatalogCommand(t, "catalog", "show", "--data", data, "--format", "json", "nvkectl-module-tags")
 	if err != nil {

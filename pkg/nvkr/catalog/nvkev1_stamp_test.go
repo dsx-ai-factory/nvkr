@@ -24,10 +24,7 @@ const nvkeV1CatalogDir = "../../../inputs/catalogs/nvke"
 // version "0.1.0-rc.2" while the release it claimed to be reports "v0.1.0-rc.2". A digest
 // chain cannot catch that; only comparing against upstream's own stamping rule can.
 func TestNVKEV1CatalogStampsUpstreamModuleTag(t *testing.T) {
-	cat, err := LoadContext(t.Context(), Dir(filepath.FromSlash(nvkeV1CatalogDir)))
-	if err != nil {
-		t.Fatalf("loading the shipped nvke-v1 catalog: %v", err)
-	}
+	cat := recordedTestCatalog(t, filepath.FromSlash(nvkeV1CatalogDir))
 	component, ok := cat.Components["nvkectl-module-tags"]
 	if !ok {
 		t.Fatalf("nvke-v1 catalog has no nvkectl component; components: %v", componentNames(cat))
@@ -37,7 +34,7 @@ func TestNVKEV1CatalogStampsUpstreamModuleTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Derive upstream's stamps independently from the validated source snapshot,
+	// Derive upstream's stamps independently from the recorded source pin,
 	// never from a moving release literal, wall-clock time or the local checkout.
 	want := map[string]string{
 		"NVKECTL_VERSION": StripTagPrefix(pin.Tag),

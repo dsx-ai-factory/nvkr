@@ -53,7 +53,7 @@ type mergeGateWorkflow struct {
 	Jobs map[string]mergeGateJob `json:"jobs"`
 }
 
-var mergeGateCategories = []string{"management", "demo", "code", "actions", "pipeline", "notices", "docs"}
+var mergeGateCategories = []string{"management", "demo", "code", "actions", "pipeline", "pins", "notices", "docs"}
 
 func TestMergeGateQueueAdmission(t *testing.T) {
 	workflow := readMergeGateWorkflow(t)
@@ -88,6 +88,12 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(filters)); !slices.Equal(got, categories) {
 		t.Fatalf("path filters = %v, want %v", got, categories)
 	}
+	for _, path := range []string{"inputs/**", "internal/**", "pkg/**", "scripts/**", "toolchains/**",
+		"Makefile", "go.mod", "go.sum", ".go-version", ".github/workflows/merge-gate.yaml"} {
+		if !slices.Contains(filters["pins"], path) {
+			t.Errorf("upstream-pins must watch %s", path)
+		}
+	}
 	outputs := append(categories, "test-matrix")
 	slices.Sort(outputs)
 	if got := slices.Sorted(maps.Keys(classifier.Outputs)); !slices.Equal(got, outputs) {
@@ -98,6 +104,80 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 			want := "${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs." + category + " }}"
 			if classifier.Outputs[category] != want {
 				t.Fatalf("%s classification = %q, want %q", category, classifier.Outputs[category], want)
+			}
+		})
+	}
+}
+
+func TestMergeGateUpstreamPins(t *testing.T) {
+	job := readMergeGateJobs(t)["upstream-pins"]
+	fetch := mergeGateStepByID(t, job, "fetch-pins")
+	check := mergeGateStepByID(t, job, "check-pins")
+	if job.TimeoutMinutes != 10 || fetch.TimeoutMinutes != 5 || check.TimeoutMinutes != 5 ||
+		check.Run != "make test-upstream-pins" || check.Env["GIT_ALLOW_PROTOCOL"] != "file" {
+		t.Fatal("expected bounded prefetch followed by the file-only upstream comparison")
+	}
+	for key, want := range map[string]string{
+		"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+		"GIT_CONFIG_COUNT": "0", "GIT_TERMINAL_PROMPT": "0",
+	} {
+		if got := fetch.Env[key]; got != want {
+			t.Errorf("fetch-pins %s = %q, want %q", key, got, want)
+		}
+	}
+	pin := strings.Repeat("a", 40)
+	deploy, runtime := strings.Repeat("b", 40), strings.Repeat("c", 40)
+	for _, tc := range []struct {
+		name, pin, diagnostic string
+		status                int
+		persistent            bool
+		calls, exit           int
+	}{
+		{"success", pin, "", 0, false, 2, 0},
+		{"transient", pin, "connection reset", 128, false, 3, 0},
+		{"persistent transient", pin, "connection reset", 128, true, 2, 128},
+		{"timeout without diagnostic", pin, "", 124, false, 3, 0},
+		{"persistent timeout", pin, "", 124, true, 2, 124},
+		{"permanent", pin, "not our ref", 128, false, 1, 128},
+		{"invalid pin", "--upload-pack", "", 0, false, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for tool, script := range map[string]string{
+				// Each selection gets its own commit, so a wrong key or lock file is visible.
+				"yq": `case "$*" in
+  "-er .pins.nvke.commit inputs/catalogs/nvke/pins.lock.yaml") echo "$PIN" ;;
+  "-er .pins.\"nvke-deploy\".commit inputs/catalogs/nvke/pins.lock.yaml") echo "$DEPLOY_PIN" ;;
+  "-er .pins.\"nvkr-runtime\".commit inputs/catalogs/tools/packer-runtime/pins.lock.yaml") echo "$RUNTIME_PIN" ;;
+  *) exit 99 ;;
+esac`,
+				"git": `[ "$1" = init ] || exit 99`,
+				"timeout": `
+[ "$1 $2" = "--kill-after=5s 60s" ] || exit 99
+echo "$*" >>calls
+if [ "$PERSISTENT" = true ] || [ "$(wc -l <calls)" -eq 1 ]; then
+  printf %s "$DIAGNOSTIC" >&2
+  exit "$STATUS"
+fi`,
+			} {
+				if err := os.WriteFile(filepath.Join(root, tool), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, code := runMergeGateStep(t, fetch, root, []string{
+				"PIN=" + tc.pin, "DEPLOY_PIN=" + deploy, "RUNTIME_PIN=" + runtime, "DIAGNOSTIC=" + tc.diagnostic,
+				fmt.Sprintf("STATUS=%d", tc.status), fmt.Sprintf("PERSISTENT=%t", tc.persistent),
+			})
+			raw, err := os.ReadFile(filepath.Join(root, "calls"))
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if code != tc.exit || strings.Count(string(raw), "\n") != tc.calls {
+				t.Fatalf("exit %d, calls %s: %s", code, raw, out)
+			}
+			if code == 0 && (!strings.Contains(string(raw), "nvke.git "+tc.pin+":refs/heads/nvke "+deploy+":refs/heads/nvke-deploy") ||
+				!strings.Contains(string(raw), "nvkr.git "+runtime+"\n")) {
+				t.Fatalf("wrong source selection: %s", raw)
 			}
 		})
 	}
@@ -219,6 +299,7 @@ var mergeGatePairs = []struct {
 	{"demo-skip", "demo", []string{"demo"}, false},
 	{"actionlint-skip", "actions", []string{"actionlint"}, false},
 	{"workflows-regen-skip", "pipeline", []string{"workflows-regen"}, false},
+	{"upstream-pins-skip", "pins", []string{"upstream-pins"}, false},
 	{"notices-regen-skip", "notices", []string{"notices-regen"}, false},
 	{"docs-skip", "docs", []string{"docs"}, false},
 	{"analyze-skip", "code", []string{"analyze"}, true},
@@ -236,6 +317,14 @@ type mergeGateInputs struct {
 // newMergeGateInputs returns the consistent gate run for the given
 // classifier outputs: each selected check succeeds and its companion is skipped.
 func newMergeGateInputs(outputs map[string]string, fork bool) mergeGateInputs {
+	// A fixture may select only the categories it exercises. Supply explicit
+	// false values for the rest; preserve malformed values for rejection tests.
+	outputs = maps.Clone(outputs)
+	for _, category := range mergeGateCategories {
+		if _, ok := outputs[category]; !ok {
+			outputs[category] = "false"
+		}
+	}
 	in := mergeGateInputs{checkPaths: "success", outputs: outputs, fork: fork, results: map[string]string{}}
 	for _, pair := range mergeGatePairs {
 		jobResult, skipResult := "skipped", "success"

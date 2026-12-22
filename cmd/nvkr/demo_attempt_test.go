@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
@@ -30,6 +31,7 @@ func TestDemoDefaultAttemptsAreAcceptedByRunPreparation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("generate default attempt: %v\n%s", err, output)
 			}
+			t.Chdir(nvkefixture.Root(t))
 			attempt := strings.TrimSpace(string(output))
 			prepared, err := lifecycle.PrepareFiles(context.Background(), test.definition, test.environment, "test (test)", attempt)
 			if err != nil {

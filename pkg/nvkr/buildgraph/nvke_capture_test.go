@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
@@ -20,20 +21,17 @@ import (
 // These maintained-catalog checks preserve exact pinned upstream filenames.
 // They are not framework requirements for customer catalogs or component names.
 func TestNVKEControllerPinnedChartFilename(t *testing.T) {
-	for _, tc := range []struct{ catalog, source, component string }{
-		{"../../../inputs/catalogs/nvke", "nvke-helm", "nvke-controller-chart"},
-		{"../../../inputs/catalogs/nvke", "nvke-controller-helm", "nvke-controller-chart-local-site"},
+	cat := nvkefixture.Catalog(t)
+	for _, tc := range []struct{ source, component string }{
+		{"nvke-helm", "nvke-controller-chart"},
+		{"nvke-controller-helm", "nvke-controller-chart-local-site"},
 	} {
-		t.Run(tc.catalog, func(t *testing.T) {
-			cat, err := catalog.LoadContext(t.Context(), catalog.Dir(tc.catalog))
-			if err != nil {
-				t.Fatal(err)
-			}
+		t.Run(tc.source, func(t *testing.T) {
 			pin, err := cat.SourcePin(tc.source)
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, err := os.ReadFile(filepath.Join(tc.catalog, "registry.yaml"))
+			raw, err := os.ReadFile("../../../inputs/catalogs/nvke/registry.yaml")
 			if err != nil {
 				t.Fatal(err)
 			}

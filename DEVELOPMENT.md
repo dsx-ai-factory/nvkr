@@ -36,8 +36,9 @@ make check
 ```
 
 `make ci-check` runs every merge-gate check that can run locally: the code gate plus the build, actionlint,
-notices drift, workflow drift, Fern docs and throwaway-S3 boot publication checks. Workflow drift re-reads the
-pinned NVKE source, so it needs network access to the public NVKE repository; the docs check needs Node and the
+notices drift, workflow drift, upstream pins, Fern docs and throwaway-S3 boot publication checks. Workflow
+drift reads the public NVKE repository. `make test-upstream-pins` needs network access to the public NVKE
+and NVKR repositories unless the pinned commits are available locally. The docs check needs Node and the
 Fern CLI; `make test-boot-s3` needs Docker, `openssl`, `curl` and a Docker Hub image pull. CodeQL runs only on
 GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linux AMD64 or ARM64 and
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
@@ -511,14 +512,24 @@ runners are the default, with ADR-18's explicitly admitted native ARC disk route
 ## Test timing and cache use
 
 Use `make test GO_TEST_FLAGS="-json -count=1"` to capture uncached ordinary test events. CI runs the same
-ordinary suite in twenty-three shards: twelve divide factory tests; two each divide lifecycle, qualification,
-and CLI tests; and five divide the remaining packages. Heavy-package selections come from Go's compiled test inventory, including
+ordinary suite in twenty-four shards: twelve for factory, three for CLI, two each for lifecycle and
+qualification, and five for the remaining packages. Heavy-package selections come from Go's compiled test inventory, including
 examples and fuzz seeds; all other packages run whole. New packages and tests are assigned automatically.
 Each test runs in one shard, and the gate requires every shard plus the independent static, lint and
 vulnerability checks to succeed. `make test` and `make check` retain the complete local suite.
 
+The sharder sets `GIT_ALLOW_PROTOCOL=file`. NVKE compiler tests derive chart pins from a local
+Git fixture. Merge Gate's `upstream-pins` job fetches the locked public commits before running
+`make test-upstream-pins` with file-only Git. The target sets `NVKR_TEST_EXTENDED=1` for the
+Packer runtime file comparison, NVKE catalog checks and authored input matrix. It runs on
+relevant pull requests and every merge group and push to main. Running the target locally
+requires public Git access unless the pinned sources are already available locally.
+
 Reproduce a shard with `make test-shard TEST_SHARD_GROUP=factory TEST_SHARD_INDEX=0`; group/index values
-match the workflow matrix. CI retains each shard's event stream for seven days and summarizes slow
+match the workflow matrix. The shard runner allows only file Git transport. With the default module proxy
+that needs nothing extra. If `GOPROXY=direct`, `GONOPROXY` or `GOPRIVATE` sends a module to Git, run
+`go mod download` first so the module cache already holds it, as CI does before each shard.
+CI retains each shard's event stream for seven days and summarizes slow
 packages/tests, including failures. Compiled-output and lint caches remain disabled under the repository's
 private-storage policy. Local build caching still works normally. Ten minutes is the job budget for each
 test shard; end-to-end hosted performance, including runner queues and cold compilation, must be
@@ -527,8 +538,8 @@ measured in an actual Run.
 Merge Gate shares public Go downloads for the root module across test shards and other checks.
 The cache key covers `.go-version`, `go.mod` and `go.sum`. On a cache miss in a non-pull-request run
 or a pull request that changes code, `check-paths` fills the shared cache once and gives that download
-45 seconds. The participating root-module jobs (check, lint, tests, vulnerabilities, hello, boot-s3,
-file-sbom, workflows-regen, notices-regen and analyze) restore it and use the files as a local proxy,
+45 seconds. The participating root-module jobs (check, lint, tests, upstream-pins, vulnerabilities, hello,
+boot-s3, file-sbom, workflows-regen, notices-regen and analyze) restore it and use the files as a local proxy,
 so Go verifies them in the runner's own module cache. If the fill takes longer, the cache is
 unavailable or no fill ran, those jobs download and verify independently. Each cache step has a
 one-minute limit; a step that reaches it fails its job, so rerun that job.

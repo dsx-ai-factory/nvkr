@@ -59,6 +59,9 @@ func TestCLIClosedStdoutPreservesCheckedStatus(t *testing.T) {
 		{"inspection", e.CodeInternal, false}, {"unchecked definition", "", true}, {"plain plan", "", true}, {"plain inspection", "", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			if test.name == "dry-run" || test.name == "JSON dry-run" {
+				nvkeCommandRepo(t)
+			}
 			reader, writer, err := os.Pipe()
 			if err != nil {
 				t.Fatal(err)
@@ -196,7 +199,7 @@ func TestRunLocalProducerInheritsDefaultSIGPIPE(t *testing.T) {
 		}
 		return
 	}
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	for _, mode := range []string{"plain", "json", "tui"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

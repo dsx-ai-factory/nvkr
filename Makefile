@@ -203,6 +203,11 @@ ci-test-shard: go-version-check ## Build the CI shard runner with direct signal 
 test-shard: ci-test-shard ## Reproduce one CI test shard (TEST_SHARD_GROUP and TEST_SHARD_INDEX required).
 	exec ./bin/nvkr-ci-test-shard --group '$(TEST_SHARD_GROUP)' --index '$(TEST_SHARD_INDEX)' --timeout '$(GO_TEST_TIMEOUT)'
 
+.PHONY: test-upstream-pins
+test-upstream-pins: go-version-check ## Compare Packer files and NVKE inputs with the pinned public sources.
+	NVKR_TEST_EXTENDED=1 go test -count=1 -timeout=4m -p=1 \
+		./toolchains/nvkr-packer ./pkg/nvkr/catalog ./pkg/nvkr/lifecycle/inputcontract
+
 .PHONY: test-race
 test-race: ## Opt-in race detection and coverage for the default suite.
 	go test -timeout 20m -race -covermode=atomic -coverprofile=coverage.out $(GO_TEST_FLAGS) $(PKG)
@@ -446,7 +451,7 @@ check: go-version-check fmt-check definitions-location-check license-header-chec
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
 CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint continue-on-error-check test-workflow-scripts \
-	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom
+	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test test-upstream-pins demo-hello demo-check test-boot-s3 test-file-sbom
 
 # Native Linux prepares authenticated diagnostic inputs. A standalone caller can
 # provide matching AICR and chart archives for its host; this does not prove a Run.

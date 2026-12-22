@@ -19,14 +19,11 @@ import (
 )
 
 func TestRunLocalPrintsDurableDiskOutput(t *testing.T) {
-	repository, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repository)
+	nvkeCommandRepo(t)
 	attemptsRoot := t.TempDir()
 	payload := []byte("durable-qcow2")
 	var printedPath string
+	var err error
 	execute := func(_ context.Context, prepared *lifecycle.PreparedRun,
 		options lifecycle.LocalOptions,
 	) (*lifecycle.Run, error) {
@@ -83,14 +80,11 @@ func TestRunLocalPrintsDurableDiskOutput(t *testing.T) {
 }
 
 func TestRunLocalPrintsRetainedDiskOutputWhenCommitCleanupFails(t *testing.T) {
-	repository, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repository)
+	nvkeCommandRepo(t)
 	attemptsRoot := t.TempDir()
 	sentinel := errors.New("marker cleanup failed")
 	var diskPath string
+	var err error
 	execute := func(_ context.Context, prepared *lifecycle.PreparedRun,
 		options lifecycle.LocalOptions,
 	) (*lifecycle.Run, error) {
@@ -143,11 +137,7 @@ func TestRunLocalPrintsRetainedDiskOutputWhenCommitCleanupFails(t *testing.T) {
 }
 
 func TestRunLocalPrintsDurableDebianOutput(t *testing.T) {
-	repository, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repository)
+	nvkeCommandRepo(t)
 	for _, dryRun := range []bool{false, true} {
 		name := "retained package"
 		if dryRun {

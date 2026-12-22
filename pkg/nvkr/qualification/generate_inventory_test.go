@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -110,11 +111,7 @@ func TestCoordinatedProducerQualificationOverlap(t *testing.T) {
 }
 
 func TestGenerateInventorySelectsGroupAndReservesRuntimeForChecks(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	var baseline []byte
 	for _, tc := range []struct {
 		name    string

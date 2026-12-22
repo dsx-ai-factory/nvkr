@@ -7,11 +7,12 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
 
 func TestProvisionedChartDiagnosticCompiles(t *testing.T) {
-	t.Chdir("../../..")
+	t.Chdir(nvkefixture.Root(t))
 	for _, tc := range []struct {
 		directory string
 		check     func(*testing.T, *factory.Plan)

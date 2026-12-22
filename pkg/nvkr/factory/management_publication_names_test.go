@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"sigs.k8s.io/yaml"
@@ -103,11 +104,7 @@ func TestManagementPublicationProducerNames(t *testing.T) {
 }
 
 func TestManagementSharedProducersCompileOnARM64(t *testing.T) {
-	root, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := CompileAuthoredFiles(t.Context(), root,
+	plan, err := CompileAuthoredFiles(t.Context(), nvkefixture.Root(t),
 		"inputs/definitions/management-clusters/management-local-arm64.json",
 		"inputs/environments/local-management-arm64.json", "test")
 	if err != nil {

@@ -293,10 +293,7 @@ func TestNVKENightlyConsumersStayReleaseAligned(t *testing.T) {
 	} {
 		t.Run(tc.directory, func(t *testing.T) {
 			root := filepath.Join("../../../inputs/catalogs", tc.directory)
-			base, err := LoadContext(t.Context(), Dir(root))
-			if err != nil {
-				t.Fatal(err)
-			}
+			base := recordedTestCatalog(t, root)
 			overlay, err := LoadOverlayContext(t.Context(), filepath.Join(root, "variants/nightly-go.json"))
 			if err != nil {
 				t.Fatal(err)

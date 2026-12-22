@@ -37,6 +37,7 @@ var (
 	}
 	// Run steps that prepare sources, install a tool or report results, keyed by job and step name.
 	supportSteps = [][2]string{
+		{"upstream-pins", "Fetch pinned NVKE and Packer sources"},
 		{"workflows-regen", "Fetch public NVKE validation inputs"},
 		{"workflows-regen", "Compare maintained Plan identities"},
 		{"docs", "Install Fern CLI"},

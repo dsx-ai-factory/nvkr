@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 )
@@ -240,7 +241,7 @@ func TestBuildRealPlanCheckRefusesBeforeBuilding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir("../../..")
+	t.Chdir(nvkefixture.Root(t))
 	attempts := t.TempDir()
 	request := BuildRequest{Definition: "docs/examples/nvke-tutorial/definition-amd64.yaml",
 		Environment: "docs/examples/nvke-tutorial/environment-local-amd64.yaml", Attempt: "plan-check",

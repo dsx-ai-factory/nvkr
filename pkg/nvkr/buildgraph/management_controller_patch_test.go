@@ -9,16 +9,13 @@ import (
 	"os"
 	"testing"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 func TestManagementControllerPatchReachesBuild(t *testing.T) {
 	const patchName = "patches/controller-tests-toggle.patch"
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cat := nvkefixture.Catalog(t)
 	patch, err := os.ReadFile("../../../inputs/catalogs/nvke/" + patchName)
 	if err != nil {
 		t.Fatal(err)

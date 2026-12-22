@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -158,9 +160,13 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Share only Git transport. The catalog still verifies both locked trees
-	// and derives the chart pins on every compile. A filtered offline run
-	// must not fetch, and a failed fetch must not retry once per row.
+	// Compile every pair locally. The extended matrix substitutes the actual
+	// locked NVKE commits for the local deploy fixture, sharing only transport.
+	var fixture string
+	if !testutil.Extended() {
+		fixture = nvkefixture.Root(t)
+		nvkefixture.RebindNightly(t, fixture)
+	}
 	const repo = "https://github.com/dsx-ai-factory/nvke"
 	mirror := t.TempDir()
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
@@ -191,6 +197,8 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 		t.Run(tc.Definition+"/"+tc.Environment, func(t *testing.T) {
 			if slices.Contains(pairs[:offline], tc) || tc.Definition == "nvidia-workload-identity/imds-agent.yaml" {
 				t.Setenv("PATH", t.TempDir()) // Offline rows must not need Git.
+			} else if fixture != "" {
+				t.Chdir(fixture)
 			} else {
 				if err := fetch(); err != nil {
 					t.Fatal(err)
