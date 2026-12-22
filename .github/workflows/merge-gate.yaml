@@ -145,6 +145,7 @@ jobs:
               - 'inputs/catalogs/runtime-dependencies/**'
               - 'inputs/catalogs/tools/**'
               - 'scripts/*management*'
+              - 'scripts/ci-retry-fetch.sh'
               - 'Makefile'
               - '.github/workflows/merge-gate.yaml'
             demo:
@@ -263,6 +264,7 @@ jobs:
               - 'scripts/check-plan-index.sh'
               # workflows-regen and notices-regen run this download prerequisite.
               - 'scripts/ci-download-modules.sh'
+              - 'scripts/ci-retry-fetch.sh'
               - '.github/workflows/merge-gate.yaml'
             notices:
               # The linked-module set derives from the full import graph of
@@ -273,6 +275,7 @@ jobs:
               - 'THIRD_PARTY_NOTICES.md'
               - 'scripts/gen-notices.sh'
               - 'scripts/ci-download-modules.sh'
+              - 'scripts/ci-retry-fetch.sh'
               - 'internal/gennotices/**'
               - 'go.mod'
               - 'go.sum'

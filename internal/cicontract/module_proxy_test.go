@@ -22,10 +22,25 @@ import (
 
 func commitModuleFixture(t *testing.T, root string) {
 	t.Helper()
+	putFixture(t, filepath.Join(root, "ci-retry-fetch.sh"), string(readFile(t, "../../scripts/ci-retry-fetch.sh")), 0o600)
 	runIn(t, root, "git", "init", "-q")
 	runIn(t, root, "git", "add", "--", "go.mod", "go.sum")
 	runIn(t, root, "git", "-c", "user.name=Module Fixture", "-c", "user.email=fixture@example.invalid",
 		"commit", "-qm", "test: pin fixture module inputs")
+}
+
+func TestDownloadModulesBeforeBuild(t *testing.T) {
+	for _, tc := range []struct{ workflow, job, build string }{
+		{"e2e-quick.yml", "quick", "make e2e-quick"},
+		{"nvke-os-validation.yaml", "fetch-nvke-source", "CGO_ENABLED=0 go build -trimpath -o nvkr-exec ./cmd/nvkr"},
+	} {
+		steps := readPrivateStorageWorkflow(t, tc.workflow).Jobs[tc.job].Steps
+		i := slices.IndexFunc(steps, func(step storageWorkflowStep) bool { return step.Run == tc.build })
+		if i < 1 || steps[i-1].Run != "bash scripts/ci-download-modules.sh" || steps[i-1].Env["GOTOOLCHAIN"] != "local" ||
+			steps[i-1].If != "" || steps[i-1].ContinueOnError != nil {
+			t.Errorf("%s: download and verify modules before %s", tc.workflow, tc.build)
+		}
+	}
 }
 
 func TestMergeGateModuleProxyEnvironment(t *testing.T) {
@@ -160,8 +175,63 @@ func TestMergeGateModuleProxyConsumers(t *testing.T) {
 	}
 }
 
+func TestFetchDiagnostics(t *testing.T) {
+	const git = "fatal: unable to access 'https://github.com/example/fixture': "
+	const rpc = "error: RPC failed; "
+	const pack = "\nfatal: expected 'packfile'"
+	const truncated = "fetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF\n"
+	for _, tc := range []struct{ tool, diagnostic, want string }{
+		{"git", truncated + "fatal: fetch-pack: invalid index-pack output", "connection"},
+		{"git", truncated + "fatal: index-pack failed", "connection"},
+		{"git", truncated + "fatal: unpack-objects failed", "connection"},
+		{"git", "fatal: fetch-pack: invalid index-pack output", ""},
+		{"git", "fatal: index-pack failed", ""},
+		{"git", "fatal: unpack-objects failed", ""},
+		{"git", git + "Could not resolve host: github.com", "connection"},
+		{"git", git + "Recv failure: Connection reset by peer", "connection"},
+		{"git", git + "Send failure: Broken pipe", "connection"},
+		{"git", git + "OpenSSL SSL_connect: Connection reset by peer in connection to github.com:443", "connection"},
+		{"git", git + "OpenSSL SSL_read: Connection reset by peer, errno 54", "connection"},
+		{"git", git + "Failed to connect to objects.githubusercontent.com port 443", "connection"},
+		{"git", git + "The requested URL returned error: 502", "connection"},
+		{"git", rpc + "HTTP 502 curl 22 The requested URL returned error: 502\nfatal: expected flush after ref listing", "connection"},
+		{"git", rpc + "HTTP 503 curl 22 The requested URL returned error: 503" + pack, "connection"},
+		{"git", rpc + "curl 56 Recv failure: Connection reset by peer" + pack, "connection"},
+		{"git", rpc + "curl 6 Could not resolve host: github.com" + pack, "connection"},
+		{"git", rpc + "curl 7 Failed to connect to github.com port 443" + pack, "connection"},
+		{"git", rpc + "curl 7 Failed to connect to github.com port 443: Connection timed out" + pack, "timeout"},
+		{"git", rpc + "curl 7 GnuTLS recv error (-110): The TLS connection was non-properly terminated." + pack, "connection"},
+		{"git", rpc + "curl 35 OpenSSL SSL_read: error:0A000126:SSL routines::unexpected eof while reading, errno 0" + pack, "connection"},
+		{"git", rpc + "curl 28 Operation timed out\nfatal: the remote end hung up unexpectedly", "timeout"},
+		{"git", rpc + "curl 92 HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR (err 2)\nfatal: fetch-pack: invalid index-pack output", "connection"},
+		{"git", rpc + "curl 92 HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR_EXTRA" + pack, ""},
+		{"git", rpc + "curl 7 early EOF" + pack, ""},
+		{"git", rpc + "curl 35 OpenSSL SSL_connect: handshake failure" + pack, ""},
+		{"git", rpc + "HTTP 429 curl 22 The requested URL returned error: 401" + pack, ""},
+		{"git", "fatal: expected 'packfile'", ""},
+		{"git", "remote: fatal: denied\nfatal: early EOF", ""},
+		{"git", "remote: The requested URL returned error: 502", ""},
+		{"git", git + "The requested URL returned error: 404", ""},
+		{"git", git + "SSL certificate problem: unable to get local issuer certificate", ""},
+		{"git", "fatal: remote error: upload-pack: not our ref abc", ""},
+		{"helm", "Error: failed to fetch https://example.invalid/chart : 504 Gateway Timeout", "connection"},
+		{"helm", "Error: Get \"https://example.invalid/chart\": net/http: TLS handshake timeout", "timeout"},
+		{"helm", "Error: parsing Chart.lock: unexpected EOF", ""},
+		{"helm", "Error: checksum mismatch: unexpected EOF", ""},
+	} {
+		t.Run(tc.diagnostic, func(t *testing.T) {
+			step := mergeGateStep{Run: string(readFile(t, "../../scripts/ci-retry-fetch.sh")) + "\n" + `fetch_failure "$TOOL" <<< "$DIAGNOSTIC"`}
+			out, code := runMergeGateStep(t, step, t.TempDir(), []string{"TOOL=" + tc.tool, "DIAGNOSTIC=" + tc.diagnostic})
+			if code != 0 || strings.TrimSpace(out) != tc.want {
+				t.Fatalf("exit %d, got %q, want %q", code, out, tc.want)
+			}
+		})
+	}
+}
+
 func TestDownloadModulesDiagnostics(t *testing.T) {
 	const reset = `go: example.com/dep@v1.0.0: read "https://proxy.golang.org/example.com/dep/@v/v1.0.0.zip": stream error: stream ID 277; INTERNAL_ERROR; received from peer`
+	const module = "github.com/googleapis/enterprise-certificate-proxy"
 	script := string(readFile(t, "../../scripts/ci-download-modules.sh"))
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "go.mod"))
@@ -177,6 +247,13 @@ func TestDownloadModulesDiagnostics(t *testing.T) {
 		{"GOAWAY", "go: Get: http2: server sent GOAWAY and closed the connection; LastStreamID=1", 2},
 		{"header timeout", "go: Get: context deadline exceeded (Client.Timeout exceeded while awaiting headers)", 2},
 		{"dial timeout", "go: dial tcp: connect: connection timed out", 2},
+		{"DNS", "go: dial tcp: lookup proxy.golang.org: no such host", 2},
+		{"temporary DNS", "go: dial tcp: lookup proxy.golang.org: Temporary failure in name resolution", 2},
+		{"read timeout", "go: read: operation timed out", 2},
+		{"certificate in module path", "go: " + module + "@v0.3.26: reading https://proxy.golang.org/" + module + "/@v/v0.3.26.zip: 503 Service Unavailable", 2},
+		{"certificate at end of path", "go: example.com/certificate: reading https://proxy.golang.org/example.com/certificate/@v/list: 503 Service Unavailable", 2},
+		{"certificate at start of host", "go: certificate.example.com/dep@v1.0.0: reading https://proxy.golang.org/certificate.example.com/dep/@v/v1.0.0.zip: 503 Service Unavailable", 2},
+		{"certificate", "go: certificate verification failed: EOF", 0},
 		{"reset", "go: read tcp: read: connection reset by peer", 2},
 		{"mixed", reset + "\ngo: example.com/other@v1.0.0: 404 Not Found", 0},
 		{"unknown", "go: invalid module version", 0},

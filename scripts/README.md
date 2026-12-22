@@ -30,6 +30,15 @@ fixture checks with supplied tools and charts. The [catalog guide](../inputs/cat
 describes standalone use and the limits of fixture evidence. Both helpers default to
 `inputs/catalogs` for the catalog root and `management-aicr` for the AICR pin.
 
+`ci-retry-fetch.sh` shares the retry policy for management checks and Go module
+downloads. In each Git attempt, `fetch`, `sparse-checkout set` and `checkout`
+share a 180-second deadline, plus up to 10 seconds to stop a hung process.
+The NKTP Helm dependency download has its own 180-second deadline and the
+same 10-second grace period. On timeout or a recognized transport failure,
+preparation retries in fresh directories after one and two seconds.
+Tree, lock and digest checks run outside the loop.
+`helm pull` and `helm repo add` report the source on timeout without retrying.
+
 `check-management-arm64-diagnostic.sh` is the manual ARM64 workflow entry point. It requires the
 reviewed commit in `EXPECTED_SHA` and a fresh `EVIDENCE_ROOT`. It acquires AICR through
 the ARM64 entry of `management-aicr`, checks its digest and version against that pin, and retains the
@@ -99,7 +108,8 @@ Docker errors other than an already absent container; `test` keeps its temporary
 Trust and OCI acquisition are fixture replays, so this exercises S3 and anonymous serving only, not AWS,
 signing or a produced disk.
 
-`ci-download-modules.sh` runs `go mod download` for the Merge Gate's root module. It retries
+`ci-download-modules.sh` runs `go mod download` for the root module in the Merge Gate,
+the quick E2E job and the OS validation source job. It retries
 transient network errors twice, after one and two seconds. Missing versions and checksum failures
 stop the download without a retry. Before and after each attempt it compares the working `go.mod`
 and `go.sum` with `HEAD`, and exits nonzero if either differs, including a change the download
