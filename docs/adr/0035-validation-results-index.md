@@ -3,13 +3,13 @@
 - **Decision status:** Proposed (2026-12-11). Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
 - **Implementation maturity:** Partly implemented. `validators run` prints a `v2` ValidationResult with the `metadata`
   field, the optional report reference and the relaxed fields, takes `--metadata`, and `validation.DecodeResult` reads
-  a `v2` result from bytes another executor wrote. A suite that declares a `junit-xml/v1` report gets
-  `results.testReport` in that result, and `validators run --out` writes `result.json` and a copy of each report.
-  `resultspublish.PublishValidation` publishes a build without a report: the layout, the slug rules, the build name,
-  the header keys and the create-only write protocol of the TestGrid part. The checks of section 3, the executor
-  table, the report rewrite and the helper subcommand do not exist. The `nvke-qualify` planner emits
-  `nvke-e2e-gotest` targets today, and no planner emits a `validators` target yet (ADR-32). ADR-31's publisher and
-  helper are implemented, and nothing publishes yet.
+  a `v2` result from bytes another executor wrote. A suite that declares a `junit-xml/v1` report, and whose command
+  exited and wrote a readable one within the kept output limit, gets `results.testReport` in that result, and
+  `validators run --out` writes `result.json` and a copy of each report. `resultspublish.PublishValidation` publishes
+  a build without a report: the layout, the slug rules, the build name, the header keys and the create-only write
+  protocol of the TestGrid part. The checks of section 3, the executor table, the report rewrite and the helper
+  subcommand do not exist. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
+  `validators` target yet (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
 - **Acceptance-test maturity:** Contract tests only. Against an in-memory store they cover the build layout, the
   build name, the header keys and the write protocol of a reportless build, and the checks that function makes. With
   a fake suite executor they cover recording and retaining a report after exit 0 and after a failing exit status, and

@@ -329,17 +329,15 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 // managedDirectories are the directories an invocation reads or writes besides its
 // output: the workspace root, the validator catalog, and the attempts root that
 // holds the Run, whose listing reads every entry, or the new attempt of a build.
-// An existing Run's attempts root is the directory that holds it, unless that is
-// the working directory, where the attempt directory alone is compared.
+// The attempts root is the directory that holds the attempt, including when that
+// is the working directory, so a separator after the attempt's name does not make
+// the attempt stand in for its root.
 func managedDirectories(request Request) []managedDirectory {
 	attempt := request.Run
 	if request.Build != nil {
 		attempt = lifecycle.LocalAttemptDirectory(request.Build.AttemptsRoot, request.Build.Attempt)
 	}
-	attemptsRoot := filepath.Dir(attempt)
-	if attemptsRoot == "." {
-		attemptsRoot = attempt
-	}
+	attemptsRoot := filepath.Dir(normalizedSeparators(attempt))
 	return []managedDirectory{{"workspace root", request.WorkspaceRoot}, {"validator catalog", request.Catalog},
 		{"attempts root", attemptsRoot}}
 }

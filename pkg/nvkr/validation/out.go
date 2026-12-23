@@ -85,7 +85,7 @@ func physical(path string) (string, error) {
 		}
 		current = wd + string(filepath.Separator) + current
 	}
-	current = withoutTrailingSeparator(current)
+	current = normalizedSeparators(current)
 	var missing []string
 	for {
 		resolved, err := filepath.EvalSymlinks(current)
@@ -114,11 +114,16 @@ func physical(path string) (string, error) {
 	}
 }
 
-// withoutTrailingSeparator drops trailing separators, except from the root. A
-// trailing separator makes a lookup traverse a final link, which would hide a
-// dangling one.
-func withoutTrailingSeparator(path string) string {
-	if trimmed := strings.TrimRight(path, string(filepath.Separator)); trimmed != "" {
+// normalizedSeparators collapses repeated separators and drops trailing ones,
+// except from the root, without cleaning any other name. A repeated or trailing
+// separator makes a lookup traverse the link before it, which would hide a
+// dangling one, and makes a name's parent the name itself.
+func normalizedSeparators(path string) string {
+	sep := string(filepath.Separator)
+	for strings.Contains(path, sep+sep) {
+		path = strings.ReplaceAll(path, sep+sep, sep)
+	}
+	if trimmed := strings.TrimRight(path, sep); trimmed != "" {
 		return trimmed
 	}
 	return path

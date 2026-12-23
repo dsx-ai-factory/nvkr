@@ -624,16 +624,19 @@ func TestRunRefusesADanglingLinkAboveTheOutputDirectory(t *testing.T) {
 	if err := os.Symlink(gone, latest); err != nil {
 		t.Fatal(err)
 	}
-	f := newRunFixture(t)
-	request := f.request("nvke/nvkectl/contract")
-	request.Out = filepath.Join(latest, "run1")
-	result, err := run(t.Context(), request, f.invocation())
-	catalogCode(t, err, e.CodeUsage)
-	if result != nil || len(f.opened) != 0 {
-		t.Fatal("work happened")
-	}
-	if _, err := os.Lstat(filepath.Dir(gone)); !os.IsNotExist(err) {
-		t.Fatalf("the link target was created: %v", err)
+	// A repeated separator after the link must not hide it from the refusal.
+	for _, sep := range []string{"/", "//", "///"} {
+		f := newRunFixture(t)
+		request := f.request("nvke/nvkectl/contract")
+		request.Out = latest + strings.ReplaceAll(sep, "/", string(filepath.Separator)) + "run1"
+		result, err := run(t.Context(), request, f.invocation())
+		catalogCode(t, err, e.CodeUsage)
+		if result != nil || len(f.opened) != 0 {
+			t.Fatalf("work happened for %q", request.Out)
+		}
+		if _, err := os.Lstat(filepath.Dir(gone)); !os.IsNotExist(err) {
+			t.Fatalf("the link target was created: %v", err)
+		}
 	}
 }
 
@@ -649,6 +652,21 @@ func TestRunRefusesOutInsideAManagedDirectory(t *testing.T) {
 		{"a direct child of an existing Run's attempts root", func(t *testing.T, request *Request) {
 			request.Run = filepath.Join(attempts, "build-001")
 			request.Out = filepath.Join(attempts, "validation-1")
+		}},
+		// Shell completion ends a directory with a separator, which must not make the
+		// Run stand in for the directory that holds it.
+		{"a direct child of the attempts root of a Run named with a trailing separator", func(t *testing.T, request *Request) {
+			request.Run = filepath.Join(attempts, "build-001") + string(filepath.Separator)
+			request.Out = filepath.Join(attempts, "validation-1")
+		}},
+		{"a direct child of the attempts root of a Run named with a repeated separator", func(t *testing.T, request *Request) {
+			request.Run = filepath.Join(attempts, "build-001") + strings.Repeat(string(filepath.Separator), 2)
+			request.Out = filepath.Join(attempts, "validation-1")
+		}},
+		{"a directory beside a build's attempt when the attempts root is the working directory", func(t *testing.T, request *Request) {
+			t.Chdir(t.TempDir())
+			request.Run, request.Build = "", &BuildRequest{Definition: "d.yaml", Environment: "e.yaml", Attempt: "a1", AttemptsRoot: ".", GeneratorVersion: "test"}
+			request.Out = "validation-1"
 		}},
 		{"the attempt a build is about to create", func(t *testing.T, request *Request) {
 			request.Run, request.Build = "", &BuildRequest{Definition: "d.yaml", Environment: "e.yaml", Attempt: "a1", AttemptsRoot: attempts, GeneratorVersion: "test"}
