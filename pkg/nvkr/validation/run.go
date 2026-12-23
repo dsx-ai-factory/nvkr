@@ -10,11 +10,13 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
@@ -40,6 +42,12 @@ type Request struct {
 	// schema does not model, such as the plan target it ran. It is bounded by
 	// metadataProblem, carries no authority and must not carry secrets.
 	Metadata map[string]string
+	// Out, when set, names a directory that must not exist. The invocation
+	// creates it and writes result.json, the canonical Result, and reports/, a copy
+	// of each report a suite's interpreter read, named as its registration declares.
+	// The Result's testReport paths are relative to reports/. Two selected suites
+	// that declare the same report name are refused, since they would share a path.
+	Out string
 	// Run is an existing completed local attempt directory.
 	Run string
 	// Build compiles and builds a new local Run before binding it.
@@ -231,9 +239,22 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	if problem := metadataProblem(request.Metadata); problem != "" {
 		return nil, usage("validation metadata " + problem)
 	}
+	// out is the resolved output directory: the path admitted is the path created.
+	var out string
+	if request.Out != "" {
+		var err error
+		if out, err = admitOut(request.Out, managedDirectories(request)); err != nil {
+			return nil, err
+		}
+	}
 	prepared, err := Prepare(ctx, request.Catalog, request.Selections, request.TestEnvironment, request.Parameters)
 	if err != nil {
 		return nil, err
+	}
+	if request.Out != "" {
+		if err := distinctReports(prepared.suites); err != nil {
+			return nil, err
+		}
 	}
 	// Suites never run as root; refuse before building or opening the Run.
 	if err := x.admitUser(); err != nil {
@@ -259,6 +280,12 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 		Metadata:        maps.Clone(request.Metadata)}
 	options := ExecuteOptions{WorkspaceRoot: request.WorkspaceRoot, Stdout: request.Stdout, Stderr: request.Stderr}
 	var firstErr error
+	if out != "" {
+		options.ReportsOut = filepath.Join(out, outReportsDir)
+		if err := createOut(out, options.ReportsOut); err != nil {
+			return nil, errors.Join(err, bound.Close())
+		}
+	}
 	for _, suite := range bound.Suites() {
 		execution := SuiteExecution{ID: suite.ID, State: ExecutionNotStarted}
 		if ctx.Err() == nil {
@@ -291,7 +318,30 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	default:
 		firstErr = errors.Join(firstErr, releaseErr)
 	}
+	if out != "" {
+		if err := writeOutResult(out, result); err != nil {
+			firstErr = errors.Join(firstErr, err)
+		}
+	}
 	return result, firstErr
+}
+
+// managedDirectories are the directories an invocation reads or writes besides its
+// output: the workspace root, the validator catalog, and the attempts root that
+// holds the Run, whose listing reads every entry, or the new attempt of a build.
+// An existing Run's attempts root is the directory that holds it, unless that is
+// the working directory, where the attempt directory alone is compared.
+func managedDirectories(request Request) []managedDirectory {
+	attempt := request.Run
+	if request.Build != nil {
+		attempt = lifecycle.LocalAttemptDirectory(request.Build.AttemptsRoot, request.Build.Attempt)
+	}
+	attemptsRoot := filepath.Dir(attempt)
+	if attemptsRoot == "." {
+		attemptsRoot = attempt
+	}
+	return []managedDirectory{{"workspace root", request.WorkspaceRoot}, {"validator catalog", request.Catalog},
+		{"attempts root", attemptsRoot}}
 }
 
 func overallStatus(canceled, released bool, suites []ResultSuite) ResultStatus {
@@ -333,6 +383,9 @@ func resultSuite(suite BoundSuite, execution SuiteExecution) ResultSuite {
 	if execution.Interpreter != "" {
 		interpreter := execution.Interpreter
 		record.Results.Interpreter = &interpreter
+	}
+	if report := execution.Report; report != nil {
+		record.Results.TestReport = &ResultReport{Format: ReportFormatJUnitXML, Path: report.Name, Digest: report.Digest, ByteLength: report.ByteLength}
 	}
 	for _, skipped := range execution.Skipped {
 		record.Results.Skipped = append(record.Results.Skipped, ResultSkippedTest(skipped))

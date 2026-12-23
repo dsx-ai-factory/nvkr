@@ -182,6 +182,18 @@ func TestPublishValidationBuildNames(t *testing.T) {
 			t.Fatalf("both targets published to build %q", buildOf(paths[0]))
 		}
 	})
+	t.Run("the name keeps the finish's nanoseconds", func(t *testing.T) {
+		build := validationOf()
+		build.Finished = build.Finished.Add(123456789 * time.Nanosecond)
+		store := newMemStore()
+		if err := resultspublish.PublishValidation(t.Context(), store, build); err != nil {
+			t.Fatal(err)
+		}
+		want := "1797332400123456789-48803238609-1-" + validationTargetHash
+		if got := buildOf(store.createdPaths()[0]); got != want {
+			t.Fatalf("build %q, want %q", got, want)
+		}
+	})
 	t.Run("the name is the finish time, the run, the attempt and the full hash", func(t *testing.T) {
 		store := newMemStore()
 		if err := resultspublish.PublishValidation(t.Context(), store, validationOf()); err != nil {
@@ -226,6 +238,7 @@ func TestPublishValidationRefusesBeforeAnyWrite(t *testing.T) {
 		code   e.Code
 	}{
 		{"no target id", func(b *resultspublish.ValidationBuild) { b.TargetID = "" }, e.CodeUsage},
+		{"no target id, with a dashboard supplied", func(b *resultspublish.ValidationBuild) { b.TargetID, b.Dashboard = "", "forge" }, e.CodeUsage},
 		{"no suite", func(b *resultspublish.ValidationBuild) { b.Suite = "" }, e.CodeUsage},
 		{"an unknown verdict", func(b *resultspublish.ValidationBuild) { b.Verdict = "canceled" }, e.CodeUsage},
 		{"no verdict", func(b *resultspublish.ValidationBuild) { b.Verdict = "" }, e.CodeUsage},
