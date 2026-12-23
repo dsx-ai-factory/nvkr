@@ -92,9 +92,14 @@ fresh local products on a disposable GitHub-hosted AMD64 runner and invokes the
 existing native Go site/tenant workload and DNS tests. Natural tenant deletion and
 VM/backend/network cleanup must join before success. Product bytes and raw
 deployment captures stay private on that runner; no products are published or
-uploaded. The ARM64 dispatch-and-consume nightly is retired. These trusted-code
-integration results remain outside product lifecycle and v1 qualification
-acceptance (ADR-16/18).
+uploaded. The ARM64 dispatch-and-consume nightly is retired. A second,
+dispatch-only workflow, the NVKE hardware E2E, runs NVKE's hardware site-controller suite on real
+hardware, for a dispatched NVKE commit and version, against a committed NVKR validation plan that names a Release and
+one target for each leg (refused when a release component names another version, or when its tests come from another commit), with the Release's
+NVKR-built outputs pulled by digest; its credentials live in a protected
+environment and its run summary asserts `qualificationAuthority: "none"`. These
+trusted-code integration results remain outside product lifecycle and v1
+qualification acceptance (ADR-16/18).
 
 [ADR-24](adr/0024-imported-validator-catalog.md) separates imported-validator discovery from upstream
 test ownership: registered container commands select named outputs of a completed Run and execute in one
@@ -113,9 +118,11 @@ are implemented with contract tests. Qualification binds the full composition th
 evidence and the production manifest; explicit policies select production/development pairs and bundle-archive
 applicability without deployment claims. Member Release reuse and local composite qualification rehearsal remain
 deferred and refused.
-Production and floating-source nightly use a release composite that adds a publication-bound inventory
-to the same 62 member payloads, for 63 outputs. Development retains the 62-output composite; ADR-26 records this
-explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
+Production and floating-source nightly use a 76-output release composite that adds publication-bound
+inventories, management NKTP, seed PostgreSQL and the architecture-neutral `seed-provisioned` and
+`site-capnico` bundles to the 62 existing member payloads. The management member supplies the native
+in-Run AICR runtime. Development retains the 62-output composite;
+ADR-26 records this explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
 inventory component without member attribution. Its materials bind exact named chart/image packages;
 the graph orders authenticated sibling packaging before inventory production and consuming builds.
 [ADR-34](adr/0034-management-cluster-bundle-inputs.md) owns this producer contract. Current authoring
@@ -438,7 +445,8 @@ with no binding can pass the name check and must still fail AICR resolution. Pro
 and configs in the producer catalog; AICR owns their semantics. Reference bundles carry neither charts nor
 images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
 Secret references are permitted, secret values excluded. Install-time chart archive verification, values
-validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Authored file capture,
+validation and cluster acceptance stay downstream. NVKE's seed PostgreSQL chart 0.1.2 requires a
+separate component and inventory entry from the site's Bitnami chart. Authored file capture,
 manifest identity and staging are implemented; only executable bits enter file-mode identity. Native runtime binding, acquired image indexes and inventory production are implemented. Exact two-platform inventory admission remains a design requirement. No external hosted acceptance follows from these contracts. Other
 inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
@@ -565,7 +573,7 @@ ADR-20's repository-linkage policy.
 | Artifact | Producer/packager → consumer | Exact blob or OCI bytes, separate from logical build identity |
 | Release content and evidence | Release/transport owners → verifier | Noncircular exact content subject and typed proof closure |
 | External test outputs | External producer → descriptive consumer | `testresults` owns bounded descriptions/serialization only; no execution, authentication or qualification authority |
-| Run and Release provenance description | `factory` → `lifecycle` | [ADR-36](adr/0036-run-and-release-provenance-description.md) proposes sharing producer facts with SBOMs and binding the description to the signed Release root. Today lifecycle checks a local test input record. Neither description grants access to payloads. |
+| Run and Release provenance description | `factory` → `lifecycle` | For local Runs, the SBOM writer and v1 description share producer facts. Lifecycle checks the local test input record on replay. Binding the description to the signed Release root remains [proposed](adr/0036-run-and-release-provenance-description.md). Neither description grants access to payloads. |
 | Diagnostic validation selection | User → `validation` → completed Run | Registered suites bound to exact Run outputs in one TestEnvironment (ADR-24); the legacy `test --validation-config` route keeps separate check-instance/suite/harness selection; `lifecycle` authenticates product and tool publications and exports exact executable members; diagnostic execution cannot issue qualification authority |
 | Authenticated receipts | Owning verifier → authorized operation | Bound to exact subjects, roles, and policy; cannot be recreated by parsing |
 
@@ -1199,8 +1207,9 @@ the final release index, so its signature covers each exact bundle and document 
 inventories are separate claims. Selected source tarball assets in executable outputs use the separate
 `archive-content/v1` method to record exact member hashes; this is file composition, not discovered
 package dependencies. For nested qcow-imager executables with `sbomTool`, `mkosi-manifest/v1`
-binds the image's in-build dpkg inventory to the observed EFI digest. It excludes build-host and
-tools-tree packages and does not scan the compressed EFI.
+binds the image's in-build dpkg inventory to the observed EFI digest. Only the open local Run
+that launched the producer holds that report, so hosted generation refuses these outputs. It excludes
+build-host and tools-tree packages and does not scan the compressed EFI.
 Exact file producers use `syft-file-payload/v1` when a catalog scanner is selected;
 each document binds the named producer's observed file digest and scanner pin. A successful scan may discover
 zero packages, including for an executable file, without asserting that no dependencies exist. Publication

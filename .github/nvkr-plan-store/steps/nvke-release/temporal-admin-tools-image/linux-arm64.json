@@ -1,5 +1,5 @@
 {
-  "buildDigest": "sha256:af1fc19858492a42235373c5a4e062bafe09a3704bd3ee070e73f4e4bba9ad83",
+  "buildDigest": "sha256:225fe768fe6bef54f6a2835c1f4e85108f7f2c616ccb3010c9b644a2d581cbd7",
   "components": [
     "temporal-admin-tools-image"
   ],
@@ -15,7 +15,7 @@
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/arm64",
-        "version": "0.25.0-rc.5"
+        "version": "0.25.0-rc.6"
       },
       {
         "id": "verify",
@@ -33,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "temporal-admin-tools-image",
-      "commit": "676e67942b206f4ab4fff02ca8f7a3a5d215850a",
+      "commit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -52,8 +52,8 @@
         "imageParentDigest": "sha256:2c2272b008f1af295b3719963e6feeef64f838d1105d895cf6acfcf96dd31741"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1797293434,
-      "tag": "v0.25.0-rc.5"
+      "sourceDateEpoch": 1797379604,
+      "tag": "v0.25.0-rc.6"
     }
   ]
 }

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
@@ -137,9 +138,35 @@ type ExecuteOptions struct {
 	ReportsOut string
 }
 
+// admitLocalImage admits a toolchain image for the local test environment now
+// (ADR-24 §3): a registry image already in Docker with its pinned bytes for the
+// suite's platform, or pulled for that platform with the caller's Docker
+// configuration; a measured local image only if it is present. Docker may run
+// the suite's platform under emulation.
+func admitLocalImage(ctx context.Context, image, platform string) error {
+	_, err := prepareImage(ctx, image, platform, imageRoute(image))
+	return err
+}
+
+// prepareImage is the container runtime's admission; tests replace it.
+var prepareImage = pipeline.PrepareEmulatedContainerImage
+
+// imageRoute is how a missing toolchain image may be materialized: a registry
+// reference is pinned by digest and may be pulled; a bare digest is a measured
+// local image that cannot be.
+func imageRoute(image string) pipeline.ImageAccess {
+	if canonical.IsDigest(image) {
+		return pipeline.ImageMeasuredLocal
+	}
+	return pipeline.ImageAnonymous
+}
+
 // suiteExecutor is the source and container execution this package delegates to.
 type suiteExecutor struct {
-	admitUser    func() error
+	admitUser func() error
+	// admitImage admits the suite's toolchain image for this environment now,
+	// regardless of how the producing Run was admitted (ADR-24 §3).
+	admitImage   func(ctx context.Context, image, platform string) error
 	importSource func(ctx context.Context, environment []string, directory, repository, commit, tree string, stderr io.Writer) error
 	run          func(ctx context.Context, command pipeline.IsolatedCommand, stdout, stderr io.Writer) error
 	now          func() time.Time
@@ -161,7 +188,7 @@ func (b *BoundValidation) Execute(ctx context.Context, id string, options Execut
 
 // hostExecutor runs suites through the host's container runtime.
 func hostExecutor() suiteExecutor {
-	return suiteExecutor{admitUser: pipeline.AdmitIsolatedCommandUser, importSource: sourcegit.ImportLocal,
+	return suiteExecutor{admitUser: pipeline.AdmitIsolatedCommandUser, admitImage: admitLocalImage, importSource: sourcegit.ImportLocal,
 		run: pipeline.RunIsolatedCommand, now: time.Now, outputLimit: maxSuiteOutputBytes, outputGrace: outputStallGrace}
 }
 
@@ -225,6 +252,15 @@ func (b *BoundValidation) execute(ctx context.Context, id string, options Execut
 // Cleanup runs on every path once the workspace exists.
 func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, options ExecuteOptions, x suiteExecutor, result *SuiteExecution) (returnErr error) {
 	result.Cleanup = CleanupNotRequired
+	// The image is admitted before any input is staged or source imported.
+	if err := x.admitImage(ctx, suite.Image, suite.Platform); err != nil {
+		if coded := (*e.Error)(nil); errors.As(err, &coded) {
+			err = keepCode(err, "admitting toolchain image %s", suite.Image)
+		} else {
+			err = e.Wrap(e.CodePreflightFailed, err, "admitting toolchain image %s", suite.Image)
+		}
+		return setupFailure(ctx, result, err)
+	}
 	if err := os.MkdirAll(options.WorkspaceRoot, 0o700); err != nil {
 		return setupFailure(ctx, result, e.Wrap(e.CodeBuildFailed, err, "creating validation workspace root"))
 	}
@@ -290,7 +326,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	test.Offline, test.Timeout = true, timeout
 	test.Command = substituteAll(suite.Command, references)
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
-		test.Inputs = append(test.Inputs, pipeline.IsolatedMount{Source: staged[role], Target: path.Join(inputsPath, role, suite.Inputs[role].Output)})
+		test.Inputs = append(test.Inputs, pipeline.IsolatedMount{Source: staged[role].path, Target: path.Join(inputsPath, role, suite.Inputs[role].Output)})
 	}
 	// An interpreter that reads a report gets a fresh directory that only the
 	// test command writes, never the cache acquisition also writes, so a report
@@ -421,7 +457,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		}
 	}
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
-		digest, err := fileDigest(ctx, staged[role])
+		digest, err := fileDigest(ctx, staged[role].path)
 		switch {
 		case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 			// Cancellation stops the recheck; it is not evidence of changed bytes.
@@ -433,7 +469,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		case err != nil:
 			result.Status, result.Reason = StatusExecutionError, fmt.Sprintf("input %q could not be rechecked after execution", role)
 			return e.Wrap(e.CodeVerifyFailed, err, "rechecking suite %q input %q", suite.ID, role)
-		case digest != suite.Inputs[role].Digest:
+		case digest != staged[role].digest:
 			result.Status, result.Reason = StatusExecutionError, fmt.Sprintf("input %q bytes changed during execution", role)
 			return e.New(e.CodeVerifyFailed, "suite %q input %q bytes changed during execution", suite.ID, role)
 		}
@@ -461,35 +497,80 @@ func removeWorkspace(workspace string, containerLeft bool) error {
 	return os.RemoveAll(workspace)
 }
 
-// stageInputs writes each input's checked executable to <dir>/<role>/<output>,
-// read-only, and requires its bytes to be the bound build subject.
-func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir string) (map[string]string, error) {
-	staged := map[string]string{}
+// stageInputs writes each input to <dir>/<role>/<output>, read-only: an
+// executable whose bytes must be the bound build subject, or an image archive
+// that must hold the bound manifest. It returns each file's digest, which the
+// recheck after execution compares.
+func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir string) (map[string]stagedInput, error) {
+	staged := map[string]stagedInput{}
 	for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
 		input := suite.Inputs[role]
 		if err := os.MkdirAll(filepath.Join(dir, role), 0o700); err != nil {
 			return nil, e.Wrap(e.CodeBuildFailed, err, "creating input directory")
 		}
 		file := filepath.Join(dir, role, input.Output)
-		destination, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o555)
+		stage := b.stageExecutable
+		if input.Format == lifecycle.OutputOCI {
+			stage = b.stageImage
+		}
+		digest, err := stage(ctx, role, input, file)
 		if err != nil {
-			return nil, e.Wrap(e.CodeBuildFailed, err, "staging input %q", role)
+			return nil, err
 		}
-		hash := sha256.New()
-		member, writeErr := b.run.WriteExecutableMember(ctx, input.Output, input.Component, input.Platform, maxExecutableBytes, io.MultiWriter(destination, hash))
-		closeErr := destination.Close()
-		if writeErr != nil {
-			return nil, codedAs(writeErr, e.CodeVerifyFailed, "staging input %q", role)
-		}
-		if closeErr != nil {
-			return nil, e.Wrap(e.CodeBuildFailed, closeErr, "staging input %q", role)
-		}
-		if member.PayloadDigest != input.Digest || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != input.Digest {
-			return nil, e.New(e.CodeVerifyFailed, "staged input %q is not the bound build subject", role)
-		}
-		staged[role] = file
+		staged[role] = stagedInput{path: file, digest: digest}
 	}
 	return staged, nil
+}
+
+// stagedInput is a staged input file and the SHA-256 of its exact bytes, which
+// the recheck after execution compares.
+type stagedInput struct {
+	path, digest string
+}
+
+// stageExecutable writes the bound member, which must be the bound build subject.
+func (b *BoundValidation) stageExecutable(ctx context.Context, role string, input BoundInput, file string) (string, error) {
+	destination, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o555)
+	if err != nil {
+		return "", e.Wrap(e.CodeBuildFailed, err, "staging input %q", role)
+	}
+	hash := sha256.New()
+	member, writeErr := b.run.WriteExecutableMember(ctx, input.Output, input.Member, input.Platform, maxExecutableBytes, io.MultiWriter(destination, hash))
+	closeErr := destination.Close()
+	if writeErr != nil {
+		return "", codedAs(writeErr, e.CodeVerifyFailed, "staging input %q", role)
+	}
+	if closeErr != nil {
+		return "", e.Wrap(e.CodeBuildFailed, closeErr, "staging input %q", role)
+	}
+	if member.PayloadDigest != input.Digest || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != input.Digest {
+		return "", e.New(e.CodeVerifyFailed, "staged input %q is not the bound build subject", role)
+	}
+	return input.Digest, nil
+}
+
+// stageImage writes the bound image as a single-platform OCI archive named by
+// its version tag; the archive must hold the bound manifest digest.
+func (b *BoundValidation) stageImage(ctx context.Context, role string, input BoundInput, file string) (string, error) {
+	archive, err := b.run.WriteImageArchive(ctx, input.Output, input.Platform, imageArchiveName(input.Output, input.Version), file)
+	if err != nil {
+		return "", codedAs(err, e.CodeVerifyFailed, "staging input %q", role)
+	}
+	if archive.ManifestDigest != input.Digest || archive.Platform != input.Platform {
+		return "", e.New(e.CodeVerifyFailed, "staged input %q is not the bound image", role)
+	}
+	// The suite reads the archive as the host user; nothing may change it.
+	if err := os.Chmod(file, 0o444); err != nil {
+		return "", e.Wrap(e.CodeBuildFailed, err, "staging input %q", role)
+	}
+	digest, err := fileDigest(ctx, file)
+	if err != nil {
+		return "", codedAs(err, e.CodeVerifyFailed, "staging input %q", role)
+	}
+	if digest != archive.ArchiveDigest {
+		return "", e.New(e.CodeVerifyFailed, "staged input %q archive changed while staging", role)
+	}
+	return digest, nil
 }
 
 // outputStallGrace bounds how long forwarding the suite's output may stall

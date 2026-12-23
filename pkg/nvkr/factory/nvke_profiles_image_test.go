@@ -23,13 +23,13 @@ import (
 // external check; inspecting a Dockerfile alone does not establish runtime proof.
 func TestControllerProfilesImageProducerContracts(t *testing.T) {
 	for _, tc := range []struct {
-		name, catalogPath, definitionPath, component, dockerfile string
-		platforms                                                []string
+		name, definitionPath, component, dockerfile string
+		platforms                                   []string
 	}{
-		{"source fixtures", "inputs/catalogs/nvke", "inputs/definitions/diagnostics/controller-profiles.yaml", "nvke-controller-profiles-image", "nvkr-controller-profiles/Dockerfile", []string{"linux/amd64", "linux/arm64"}},
+		{"source fixtures", "inputs/definitions/diagnostics/controller-profiles.yaml", "nvke-controller-profiles-image", "nvkr-controller-profiles/Dockerfile", []string{"linux/amd64", "linux/arm64"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cat, _ := controllerCatalogFixture(t, filepath.Join("../../..", tc.catalogPath))
+			cat, _ := controllerCatalogFixture(t)
 			stack, err := catalog.ApplyStack(cat)
 			if err != nil {
 				t.Fatal(err)

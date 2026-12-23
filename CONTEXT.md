@@ -234,8 +234,10 @@ and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
 File capture, staging, inventory production and name/kind checks are implemented.
-The Run-built runtime route is implemented, with local ARM64 execution evidence;
-the complete management bundle remains unexercised. Seed PostgreSQL awaits NVKE input.
+The Run-built runtime route has local ARM64 execution evidence. Both production and nightly Release
+Plans select `management-seed-provisioned` and `management-site-capnico`. The seed uses NVKE's
+PostgreSQL chart 0.1.2 separately from the site's Bitnami chart. Plan selection does not establish
+publication or installation.
 _Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:
@@ -508,16 +510,17 @@ The workflow job that runs a target's inputs. It is named by a planners entry an
 _Avoid_: Planner, harness
 
 **Provenance description**:
-Proposed in [ADR-36](docs/adr/0036-run-and-release-provenance-description.md). A generated account of
-each Run or Release output's producers, native children, members and supporting evidence. A signed Release
-root binds the producer's claims. Reading them does not verify the payload.
+A generated account of each output's producers, native children, members and supporting evidence.
+Local Runs implement v1 and share producer facts with the SBOM writer.
+[ADR-36](docs/adr/0036-run-and-release-provenance-description.md) proposes binding the description
+to a signed Release root. Reading a description does not verify the payload.
 _Avoid_: SLSA predicate, provenance index, artifact receipt
 
 **Test input record**:
 Today every complete local Run writes `test-inputs.json` describing its named outputs and their producers.
 The planned form omits observations. Lifecycle checks the completed form against the replayed Plan and
 verified bytes. The record grants no access to those bytes and carries no qualification authority.
-ADR-36 proposes to keep reading this format for older Runs.
+Lifecycle adapts the record in memory without rewriting older Runs. For an index, only shared producer facts survive.
 _Avoid_: Validation plan, test result, artifact receipt
 
 **Validator catalog**:
@@ -699,7 +702,14 @@ site/tenant workload and DNS tests. Natural tenant deletion and VM, backend and
 network cleanup must join before success. Product bytes and raw deployment captures
 stay private on that runner; no products are published or uploaded. Its unsigned
 outcomes are diagnostics, not release qualification or a seventh lifecycle object
-(ADR-16/18). The ARM64 dispatch-and-consume nightly is retired.
+(ADR-16/18). The ARM64 dispatch-and-consume nightly is retired. A second, dispatch-only
+workflow, the NVKE hardware E2E, runs NVKE's hardware site-controller suite on real hardware, for a subject
+the dispatch names by NVKE commit and version, against an NVKR validation plan that the run generates from the Release the dispatch names, with one
+target for each leg (refused when a release component names another version, or when its tests come from another commit). Each leg stages the NVKR-built outputs
+its target names, pulled by digest; a node image another CI run published is named as not NVKR-built. It holds the hardware site's credentials only in a protected
+environment, publishes and gates nothing, and its run summary asserts
+`qualificationAuthority: "none"` (ADR-18). It does not publish node images: each is served at the HTTPS location its plan names, and
+until NVKR's own boot-asset publication serves it, an operator copies it there by hand.
 _Avoid_: Nightly qualification, qualified runtime, product fleet operator
 
 **Clearance**:
@@ -745,8 +755,9 @@ push jobs; generation reports that limit. Hosted signing requires the admitted p
 and reader/writer profiles in ADR-33. Export files remain provider Run artifacts for seven days across those
 profiles. Hosted keyless signing and push have no recorded external acceptance Run.
 NVKE's InstallManifest contract is proposed in [lia-campbell/nvke PR #4](https://github.com/lia-campbell/nvke/pull/4),
-not yet in NVKE. Its `install-seed` and `install-site` bundles are not NVKR Release outputs today, so a real
-maintained NVKE Release cannot fill the file. Schema conformance tests use synthetic Release facts.
+not yet in NVKE. Its `install-seed` and `install-site` bundles are distinct from the management outputs
+`management-seed-provisioned` and `management-site-capnico`. The maintained Release Plans lack the required
+`install-seed` output, so schema conformance tests use synthetic Release facts.
 [ADR-33](docs/adr/0033-release-export.md) owns the decision, syntax, limits and evidence.
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 

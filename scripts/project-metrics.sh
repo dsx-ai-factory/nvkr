@@ -8,7 +8,10 @@ set -Eeuo pipefail
 repo=dsx-ai-factory/nvkr
 api=repos/$repo/actions
 scripts=$(dirname "$0")
-out=${2:?usage: project-metrics.sh harvest|collect|scorecard OUTPUT_DIRECTORY}
+usage="[NVKR-E-USAGE] usage: project-metrics.sh harvest|collect|scorecard OUTPUT_DIRECTORY"
+case ${1:-} in harvest|collect|scorecard) ;; *) echo "$usage" >&2; exit 2 ;; esac
+[[ -n ${2:-} ]] || { echo "$usage" >&2; exit 2; }
+out=$2
 trap 'echo "[NVKR-E-VERIFY-FAILED] project metrics failed at line $LINENO" >&2' ERR
 
 metrics() {
@@ -102,8 +105,8 @@ gate_runs() {
 # today. Page long timelines separately so a busy PR cannot lose removals.
 # Updates can move a PR across a cursor. Read each number once; a PR that
 # moved ahead of the cursor is picked up by the next weekly recomputation.
-queue_events() {
-  local start cursor next number timeline query previous
+pull_requests() {
+  local start cursor next number timeline query visited timeline_visited
   start=$(metrics '$now | weeks[0] | midnight' -nr --argjson now "$now")
   timeline='timelineItems(first:100,after:$timelineCursor,
     itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
@@ -113,9 +116,13 @@ queue_events() {
   query='query($cursor:String,$timelineCursor:String){
     repository(owner:"dsx-ai-factory",name:"nvkr"){
       pullRequests(first:50,after:$cursor,baseRefName:"main",orderBy:{field:UPDATED_AT,direction:DESC}){
-        pageInfo{hasNextPage endCursor} nodes{number updatedAt '"$timeline"'}}}}'
+        pageInfo{hasNextPage endCursor} nodes{number updatedAt createdAt mergedAt author{__typename}
+          ready:timelineItems(first:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
+          '"$timeline"'}}}}'
   cursor=null
+  visited=$'\n'
   : > "$tmp/seen"
+  : > "$tmp/merged"
   while :; do
     read_api graphql --raw-field "query=$query" --field "cursor=$cursor" |
       metrics '.data.repository.pullRequests | connection
@@ -124,29 +131,106 @@ queue_events() {
         | .nodes |= (unique_by(.number) | map(select(.number as $n | $seen | index($n) == null)))' \
         -ec --slurpfile seen "$tmp/seen" > "$tmp/prs"
     jq '.nodes[].number' "$tmp/prs" >> "$tmp/seen"
+    metrics 'merged_prs($start;$now)' -c --argjson start "$start" --argjson now "$now" \
+      < "$tmp/prs" >> "$tmp/merged"
     metrics '.nodes[] | .number as $pr | .timelineItems | queue_events($pr;$start;$now)' \
       -c --argjson start "$start" --argjson now "$now" < "$tmp/prs"
     jq -r '.nodes[] | select(.timelineItems.pageInfo.hasNextPage)
       | [.number,.timelineItems.pageInfo.endCursor] | @tsv' "$tmp/prs" > "$tmp/overflow"
     while read -r number next; do
+      timeline_visited=$'\n'
       while [[ -n $next ]]; do
+        # A cursor seen earlier in this traversal would page forever.
+        [[ $timeline_visited != *$'\n'"$next"$'\n'* ]] ||
+          { echo "repeated timeline cursor for pull request #$number" >&2; false; }
+        timeline_visited+=$next$'\n'
         read_api graphql --raw-field 'query=query($number:Int!,$timelineCursor:String!){
           repository(owner:"dsx-ai-factory",name:"nvkr"){pullRequest(number:$number){'"$timeline"'}}}' \
           --field "number=$number" --raw-field "timelineCursor=$next" |
           metrics '.data.repository.pullRequest.timelineItems | connection' -ec > "$tmp/more"
         metrics 'queue_events($pr;$start;$now)' -c --argjson pr "$number" \
           --argjson start "$start" --argjson now "$now" < "$tmp/more"
-        previous=$next
         next=$(jq -r 'select(.pageInfo.hasNextPage) | .pageInfo.endCursor' "$tmp/more")
-        [[ $next != "$previous" ]]
       done
     done < "$tmp/overflow"
-    previous=$cursor
     cursor=$(metrics 'select(.pageInfo.hasNextPage and all(.nodes[]; (.updatedAt|timestamp) >= $start))
       | .pageInfo.endCursor' -r --argjson start "$start" < "$tmp/prs")
-    [[ $cursor != "$previous" ]]
     if [[ -z $cursor ]]; then break; fi
+    [[ $visited != *$'\n'"$cursor"$'\n'* ]] ||
+      { echo "repeated pull request cursor" >&2; false; }
+    visited+=$cursor$'\n'
   done
+}
+
+# Blame only removed parent lines. Multiple -L ranges let git walk a
+# file's history once, even if a repair touched many separate hunks.
+# A Git-detected rename is diffed blob to blob against its destination, so
+# moving a file repairs nothing and only its edited lines count.
+repair_lines() {
+  local sha path line count expected actual cause src dst listed=
+  local -a ranges moved
+  while IFS= read -r -d '' sha && IFS= read -r -d '' path; do
+    if [[ $sha != "$listed" ]]; then
+      git -C "$scripts/.." diff --no-ext-diff --raw -z -M -l0 --diff-filter=R "$sha^" "$sha" > "$tmp/renames"
+      listed=$sha
+    fi
+    moved=()
+    # Rename records only: status, source and destination.
+    while IFS= read -r -d '' _ && IFS= read -r -d '' src && IFS= read -r -d '' dst; do
+      if [[ $src == "$path" ]]; then moved=("$dst"); break; fi
+    done < "$tmp/renames"
+    # Exact blobs: a destination pathspec could also match deleted files below it.
+    if [[ ${#moved[@]} == 1 ]]; then
+      git -C "$scripts/.." diff --no-ext-diff --no-textconv -U0 "$sha^:$path" "$sha:${moved[0]}" > "$tmp/diff"
+    else
+      git -C "$scripts/.." --literal-pathspecs diff --no-ext-diff --no-textconv --no-renames -U0 \
+        "$sha^" "$sha" -- "$path" > "$tmp/diff"
+    fi
+    ranges=()
+    expected=0
+    while IFS= read -r line; do
+      if [[ $line =~ ^@@\ -([0-9]+)(,([0-9]+))?\ \+ ]]; then
+        count=${BASH_REMATCH[3]:-1}
+        if [[ $count != 0 ]]; then
+          ranges+=(-L "${BASH_REMATCH[1]},+$count")
+          expected=$((expected + count))
+        fi
+      fi
+    done < "$tmp/diff"
+    if [[ ${#ranges[@]} == 0 && ${#moved[@]} == 1 ]]; then
+      continue
+    elif [[ ${#ranges[@]} == 0 ]]; then
+      echo 'expected deleted lines in repair diff' >&2
+      return 1
+    fi
+    git -C "$scripts/.." --literal-pathspecs blame --porcelain "${ranges[@]}" "$sha^" -- "$path" > "$tmp/lines"
+    actual=0
+    while IFS=' ' read -r cause _; do
+      if [[ $cause =~ ^[0-9a-f]{40}$ ]]; then
+        printf '%s %s\n' "$sha" "$cause"
+        actual=$((actual + 1))
+      fi
+    done < "$tmp/lines"
+    if [[ $actual != "$expected" ]]; then
+      echo 'incomplete repair attribution' >&2
+      return 1
+    fi
+  done
+}
+
+history() {
+  local start main
+  [[ $(git -C "$scripts/.." rev-parse --is-shallow-repository) == false ]] || { echo 'full history required' >&2; return 1; }
+  main=$(git -C "$scripts/.." rev-parse --verify --end-of-options "${METRICS_MAIN_REF:-refs/remotes/origin/main}^{commit}") ||
+    { echo 'cannot resolve main history' >&2; return 1; }
+  start=$(metrics '$now | weeks[0] | midnight' -nr --argjson now "$now")
+  git -C "$scripts/.." log --no-show-signature --first-parent --numstat --no-renames -z --format='%x00%H %ct %s' \
+    --since-as-filter="@$start" "$main" |
+    metrics 'changes($start;$now)' -Rsec --argjson start "$start" --argjson now "$now" > "$tmp/changes"
+  jq -j 'select(.kind == "fix" or .kind == "revert") | .sha as $sha | .paths[] | $sha,"\u0000",.,"\u0000"' \
+    "$tmp/changes" | repair_lines |
+    jq -Rsc 'split("\n") | map(select(length > 0)) | group_by(.)[]
+      | (.[0]|split(" ")) as $ids | {fix:$ids[0], cause:$ids[1], lines:length}' > "$tmp/blame"
 }
 
 daily_samples() {
@@ -182,11 +266,13 @@ collect() {
   mkdir "$out/public"
   jq -sec 'if length == 1 then .[0] else error("expected one thresholds file") end' \
     "$thresholds" > "$tmp/config"
+  history
   gate_runs > "$tmp/gate.json"
-  queue_events > "$tmp/queue.jsonl"
+  pull_requests > "$tmp/queue.jsonl"
   daily_samples > "$tmp/daily.json"
-  metrics 'report($now; $gate[0]; $daily[0]; $queue)[]' \
+  metrics 'report($now; $gate[0]; $daily[0]; $queue; $merged; $changes; $blame)[]' \
     -ec --argjson now "$now" --slurpfile gate "$tmp/gate.json" --slurpfile queue "$tmp/queue.jsonl" \
+    --slurpfile merged "$tmp/merged" --slurpfile changes "$tmp/changes" --slurpfile blame "$tmp/blame" \
     --slurpfile daily "$tmp/daily.json" \
     < "$tmp/config" > "$tmp/series"
   jq -r .week_start "$tmp/series" > "$tmp/weeks"
@@ -207,8 +293,13 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$out"
 case $1 in
   harvest)
+    if [[ -e $out/ci-test-daily.json ]]; then
+      echo "[NVKR-E-USAGE] $out/ci-test-daily.json already exists; set METRICS_OUT to a new directory" >&2
+      exit 2
+    fi
     harvest > "$tmp/daily"
-    mv "$tmp/daily" "$out/ci-test-daily.json"
+    mv -n "$tmp/daily" "$out/ci-test-daily.json"
+    [[ ! -e $tmp/daily ]] || { echo "[NVKR-E-USAGE] $out/ci-test-daily.json already exists" >&2; exit 2; }
     ;;
   collect) collect ;;
   *) echo '[NVKR-E-USAGE] expected harvest, collect or scorecard' >&2; exit 2 ;;

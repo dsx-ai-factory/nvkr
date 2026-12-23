@@ -18,7 +18,7 @@ import (
 const factoryFixture = `package fixture
 import("fmt";"os";"testing")
 func TestExact(t *testing.T){t.Parallel();t.Run("child",func(t *testing.T){t.Parallel();if os.Getenv("NVKR_SHARD_FIXTURE_FAIL")=="1"{t.Fatal("injected shard failure")}})}
-func TestExactSuffix(t *testing.T){}
+func TestExactSuffix(t *testing.T){if os.Getenv("GIT_ALLOW_PROTOCOL")!="file"{t.Fatal("expected file-only Git")}}
 func Example(){fmt.Println("example ran")
 // Output: example ran
 }
@@ -119,7 +119,7 @@ func TestRealMatrix(t *testing.T) {
 		}
 		return log, err
 	}
-	baseline, err := execute([]string{"go", "test", "-json", "-count=1", "-timeout=10s", "./..."}, env)
+	baseline, err := execute([]string{"go", "test", "-json", "-count=1", "-timeout=10s", "./..."}, append(env, "GIT_ALLOW_PROTOCOL=file"))
 	if err != nil {
 		t.Fatalf("baseline %s %v", diagnostics.String(), err)
 	}
@@ -150,6 +150,8 @@ func TestRealMatrix(t *testing.T) {
 		}
 	}
 	actual := map[[3]string]int{}
+	// The sharder must narrow a permissive parent environment.
+	env = append(env, "GIT_ALLOW_PROTOCOL=https:file")
 	var failureCommand []string
 	var want map[[3]string]int
 	exact := [3]string{module + "pkg/nvkr/factory", "TestExact", "pass"}

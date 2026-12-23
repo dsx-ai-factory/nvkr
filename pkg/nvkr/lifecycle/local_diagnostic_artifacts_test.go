@@ -9,10 +9,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -116,6 +118,87 @@ func TestLocalDiagnosticArtifactsCaptureAndNestedStream(t *testing.T) {
 			if output.Len() != 0 {
 				t.Fatal("rejected member wrote partial output before admission")
 			}
+		})
+	}
+}
+
+// Image archives are written only for one exact single-platform OCI output,
+// named by a canonical tag; every refusal comes before the destination exists.
+func TestLocalDiagnosticArtifactsImageArchiveAdmission(t *testing.T) {
+	owner, _, _ := localDiagnosticFixture(t)
+	const name = "nvkr.invalid/cli:v1.2.3"
+	for _, tc := range []struct {
+		name, output, platform, imageName string
+		code                              e.Code
+	}{
+		{"missing output", "other", "linux/amd64", name, e.CodeVerifyFailed},
+		// The fixture's only output is an executable, not an image.
+		{"not an image", "cli", "linux/amd64", name, e.CodeEngineCapability},
+		{"unsupported platform", "cli", "darwin/arm64", name, e.CodeEngineCapability},
+		{"empty output", "", "linux/amd64", name, e.CodeUsage},
+		{"untagged name", "cli", "linux/amd64", "nvkr.invalid/cli", e.CodeUsage},
+		{"digest name", "cli", "linux/amd64", "nvkr.invalid/cli@sha256:" + strings.Repeat("a", 64), e.CodeUsage},
+		{"uppercase repository", "cli", "linux/amd64", "nvkr.invalid/CLI:v1", e.CodeUsage},
+		{"invalid tag", "cli", "linux/amd64", "nvkr.invalid/cli:v1+build", e.CodeUsage},
+		{"unimportable tag", "cli", "linux/amd64", "nvkr.invalid/cli:-rc1", e.CodeUsage},
+		// The parser rewrites docker.io, so the archive would carry another name.
+		{"rewritten registry", "cli", "linux/amd64", "docker.io/library/cli:v1", e.CodeUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "image.tar")
+			_, err := owner.WriteImageArchive(t.Context(), tc.output, tc.platform, tc.imageName, out)
+			assertCode(t, err, tc.code)
+			if _, err := os.Lstat(out); !os.IsNotExist(err) {
+				t.Fatal("refused archive exposed output", err)
+			}
+		})
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := owner.WriteImageArchive(t.Context(), "cli", "linux/amd64", name, filepath.Join(t.TempDir(), "image.tar"))
+	if err == nil {
+		t.Fatal("closed owner wrote an archive")
+	}
+}
+
+// An image output's archive holds a single-platform image's own manifest, or
+// an image index's one child for the requested platform.
+func TestHeldImageManifest(t *testing.T) {
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	image := delivery.PublicationOutput{Output: delivery.Output{Name: "controller", Kind: OutputOCI, Digest: digest("a"), OS: "linux", Arch: "arm64"}}
+	index := delivery.PublicationOutput{Output: delivery.Output{Name: "controller", Kind: OutputOCI, Digest: digest("b"),
+		ImageIndex: &delivery.ImageIndexBinding{Children: []delivery.ImageIndexChildBinding{
+			{Platform: "linux/amd64", ManifestDigest: digest("c")}, {Platform: "linux/arm64", ManifestDigest: digest("d")},
+		}}}}
+	twice := index
+	twice.ImageIndex = &delivery.ImageIndexBinding{Children: append(slices.Clone(index.ImageIndex.Children), index.ImageIndex.Children[1])}
+	executable := image
+	executable.Kind = OutputExecutable
+	for _, tc := range []struct {
+		name     string
+		output   delivery.PublicationOutput
+		platform string
+		want     string
+		code     e.Code
+	}{
+		{"image", image, "linux/arm64", digest("a"), ""},
+		{"image-other-platform", image, "linux/amd64", "", e.CodeEngineCapability},
+		{"index-amd64", index, "linux/amd64", digest("c"), ""},
+		{"index-arm64", index, "linux/arm64", digest("d"), ""},
+		{"index-no-child", index, "linux/riscv64", "", e.CodeEngineCapability},
+		{"index-two-children", twice, "linux/arm64", "", e.CodeVerifyFailed},
+		{"not-an-image", executable, "linux/arm64", "", e.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := heldImageManifest(tc.output, tc.platform)
+			if tc.code == "" {
+				if err != nil || got != tc.want {
+					t.Fatalf("manifest %q: %v", got, err)
+				}
+				return
+			}
+			assertCode(t, err, tc.code)
 		})
 	}
 }
@@ -259,41 +342,5 @@ func TestLocalDiagnosticArtifactsContextAdmission(t *testing.T) {
 	sentinel := e.New(e.CodeUnavailable, "observer failed")
 	if err := owner.WithDiagnosticOperation(t.Context(), func(context.Context, LocalDiagnosticDescription) error { return sentinel }); err != sentinel {
 		t.Fatalf("coded callback error changed: %v", err)
-	}
-}
-
-func TestLocalDiagnosticArtifactsPlanIsDetachedCapturedPlan(t *testing.T) {
-	owner, _, _ := localDiagnosticFixture(t)
-	description, err := owner.Description()
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := owner.Plan()
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest, err := plan.Digest()
-	if err != nil || digest != description.PlanDigest {
-		t.Fatalf("captured Plan digest %q differs from Run Plan digest %q: %v", digest, description.PlanDigest, err)
-	}
-	if len(plan.Builds) == 0 {
-		t.Fatal("captured Plan has no builds")
-	}
-	plan.Builds[0].Name = "poison"
-	again, err := owner.Plan()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if digest, err := again.Digest(); err != nil || digest != description.PlanDigest {
-		t.Fatal("caller mutated the captured Plan")
-	}
-	if err := owner.Close(); err != nil {
-		t.Fatal(err)
-	}
-	_, err = owner.Plan()
-	assertCode(t, err, e.CodeGateUnmet)
-	for _, zero := range []*LocalDiagnosticArtifacts{nil, {}} {
-		_, err := zero.Plan()
-		assertCode(t, err, e.CodeGateUnmet)
 	}
 }

@@ -46,7 +46,8 @@ jobs:
           sudo -n timeout --kill-after=10s 300s rm -rf -- \
             /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
           df -Pm "$RUNNER_TEMP"
-      - name: Check out the dispatched NVKR branch
+      - &checkout-nvkr
+        name: Check out the dispatched NVKR branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -66,12 +67,14 @@ jobs:
           commit=$(git -C nvke-source rev-parse HEAD)
           printf 'NVKR_NVKE_E2E_SOURCE_COMMIT=%s\n' "$commit" >> "$GITHUB_ENV"
           printf 'NVKR commit: %s\n\nNVKE commit: %s\n' "$GITHUB_SHA" "$commit" >> "$GITHUB_STEP_SUMMARY"
-      - name: Set up the repository's Go toolchain
+      - &setup-go
+        name: Set up the repository's Go toolchain
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: .go-version
           cache: false
-      - name: Set up container-backed Buildx
+      - &setup-buildx
+        name: Set up container-backed Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver: docker-container
@@ -130,12 +133,13 @@ jobs:
           (( remaining > 125 * 60 ))
           go -C demos/nvke test ./internal/nvkedemo -run '^TestEndToEnd$' -count=1 -v \
             -exec "env --chdir \"$GITHUB_WORKSPACE\"" -timeout "${remaining}s" 2>&1 |
-            tee "$RUNNER_TEMP/nightly-e2e.log"
-      - name: Summarize nightly failure
+            tee "$RUNNER_TEMP/nightly-test.log"
+      - &summarize-failure
+        name: Summarize nightly failure
         if: failure()
         run: |
           set -euo pipefail
-          log="$RUNNER_TEMP/nightly-e2e.log"
+          log="$RUNNER_TEMP/nightly-test.log"
           {
             echo '### Nightly failure: last phases and coded errors'
             echo
@@ -147,6 +151,27 @@ jobs:
                 found = 1
               } END { if (!found) print "No phase or error code recorded. See the test log." }' "$log" | tail -n 200
             else
-              echo 'No regular E2E log available. See the failed step.'
+              echo 'No regular test log available. See the failed step.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  nightly-preflight:
+    if: github.event_name != 'schedule' || github.repository == 'dsx-ai-factory/nvkr'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    # Allow ten minutes for setup and compilation outside the 80-minute test.
+    timeout-minutes: 90
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - *checkout-nvkr
+      - *setup-go
+      - *setup-buildx
+      - name: Check native build preparation with catalog pins
+        run: |
+          set -euo pipefail
+          make nightly-preflight 2>&1 | tee "$RUNNER_TEMP/nightly-test.log"
+      - *summarize-failure

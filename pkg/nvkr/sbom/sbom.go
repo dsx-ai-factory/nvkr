@@ -19,6 +19,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
@@ -268,7 +269,8 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		}
 		return c
 	}
-	if !nc.FromSource {
+	producer := provenance.ProducerFacts(nc)
+	if producer.Source == nil {
 		// A declared Tier-4 exclusion is recorded, never claimed as from-source.
 		component := Component{
 			Type: "application", Name: nc.Name,
@@ -280,14 +282,13 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		sort.Slice(component.Properties, func(i, j int) bool { return component.Properties[i].Name < component.Properties[j].Name })
 		return component
 	}
-	sourceProperty := Property{Name: "nvkr:repo", Value: nc.Repo}
-	purlValue := purl(nc.Repo, nc.Commit)
+	source := producer.Source
 	props := []Property{
 		{Name: "nvkr:fromSource", Value: "true"},
-		sourceProperty,
-		{Name: "nvkr:commit", Value: nc.Commit},
-		{Name: "nvkr:tag", Value: nc.Tag},
-		{Name: "nvkr:treeHash", Value: nc.TreeHash},
+		{Name: "nvkr:repo", Value: source.Repository},
+		{Name: "nvkr:commit", Value: source.Commit},
+		{Name: "nvkr:tag", Value: producer.SourceTag},
+		{Name: "nvkr:treeHash", Value: source.Tree},
 		toolchainProperty(nc, arch),
 		{Name: "nvkr:outputType", Value: nc.OutputType},
 	}
@@ -295,8 +296,8 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 	c := Component{
 		Type:       "application",
 		Name:       nc.Name,
-		Version:    catalog.NormalizeVersion(nc.Tag),
-		PURL:       purlValue,
+		Version:    catalog.NormalizeVersion(producer.SourceTag),
+		PURL:       purl(source.Repository, source.Commit),
 		Properties: props,
 	}
 	if artifactHash != "" {

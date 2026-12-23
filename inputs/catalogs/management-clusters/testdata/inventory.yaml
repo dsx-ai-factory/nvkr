@@ -5,11 +5,11 @@
 apiVersion: aicr.run/v1beta1
 kind: ArtifactInventory
 metadata:
-  name: management-site-fixture
+  name: management-fixture
 artifacts:
 - name: capnico-chart
   type: chart
-  reference: oci://registry.invalid/charts/capi-provider-nico
+  reference: oci://registry.invalid/charts/capnico-chart
   version: 0.3.0
   manifestDigest: sha256:076e30c584753958482e4fe3474349704ee9a6304cf7f335c6e307c7adaed02e
   archiveDigest: sha256:2674c8a5a94a9d33c6efa4e8ad1c6db911d8b9653bb588e146cf21296329e460
@@ -49,10 +49,15 @@ artifacts:
   reference: oci://registry.invalid/images/cert-manager-webhook-image
   version: fixture
   manifestDigest: sha256:e40ea79af476fd1e903131af435eec93b82171c8acdb932ba058a0542b7842ca
+- name: cluster-api-provider-provisioned
+  type: image
+  reference: oci://registry.invalid/images/cluster-api-provider-provisioned
+  version: fixture
+  manifestDigest: sha256:356ff5b440147aa9fe15d1774a2099f5fefbbb20a3375b2666d1a6f4afdf33e5
 - name: controller-chart
   type: chart
-  reference: oci://registry.invalid/charts/nvke-controller
-  version: 0.25.0-rc.5
+  reference: oci://registry.invalid/charts/controller-chart
+  version: 0.25.0-rc.6
   manifestDigest: sha256:e4fd032c3e71b278a99daeb1979c390a03da800bba47a8dabc4e046f849e338e
   archiveDigest: sha256:e06cb3765af8831dbd5dca864c31338931a6698469628168d95f9f8477c3f628
 - name: controller-profiles
@@ -67,50 +72,50 @@ artifacts:
   manifestDigest: sha256:fae57b3f655d10dbec1b02ec44ff4b07ffc0ece27691f9c19962e51ad1cb29ac
 - name: nktp
   type: chart
-  reference: oci://registry.invalid/charts/nktp
+  reference: oci://registry.invalid/charts/management-nktp
   version: 0.4.0
   manifestDigest: sha256:21e2c822a5a722bbf7f39ff1dbcc07d801e44429bf120664886e0bfa41b5bd1d
   archiveDigest: sha256:c8acaaddf3bab0834dcfd9e269f6e6a74d6ad9f77c29044ceda94196ff3969d1
 - name: nktp-collector-image
   type: image
-  reference: oci://ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s
-  version: 0.166.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-collector-image
+  version: fixture
+  manifestDigest: sha256:67830fb547270364ebe1374ebf972a1390e3d865533ad3734e67adce8351255b
 - name: nktp-kube-state-metrics-image
   type: image
-  reference: oci://registry.k8s.io/kube-state-metrics/kube-state-metrics
-  version: v2.21.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-kube-state-metrics-image
+  version: fixture
+  manifestDigest: sha256:fb2a2dff81a965cf7baff6b40306e86d2cfc6a70f8cab6d62ca6fa541f78211e
 - name: nktp-kubectl-image
   type: image
-  reference: oci://registry.k8s.io/kubectl
-  version: v1.35.11
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-kubectl-image
+  version: fixture
+  manifestDigest: sha256:241e7b3ff7de829ff731b40bbf251f186f204bbba1ae390cbc0e7a6ee060a523
 - name: nktp-lgtm-image
   type: image
-  reference: oci://docker.io/grafana/otel-lgtm
-  version: 0.42.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-lgtm-image
+  version: fixture
+  manifestDigest: sha256:fe82a29acc76312c82ea1ba0ae9ea48e1f6a7b6f271078934e2a1c37bb61f397
 - name: nktp-metrics-server-image
   type: image
-  reference: oci://registry.k8s.io/metrics-server/metrics-server
-  version: v0.9.1
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-metrics-server-image
+  version: fixture
+  manifestDigest: sha256:5560f7e713988f3f3711cdf4d6dde4df6565177f40ccb9b8f2367192d3e463bc
 - name: nktp-node-exporter-image
   type: image
-  reference: oci://quay.io/prometheus/node-exporter
-  version: v1.13.1
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-node-exporter-image
+  version: fixture
+  manifestDigest: sha256:5e4589777f1e10879cd1e08812f0882e208a9888bbfaf455cd66e752fc08d114
 - name: nktp-operator-image
   type: image
-  reference: oci://ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator
-  version: 0.162.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-operator-image
+  version: fixture
+  manifestDigest: sha256:06ad7dc051202f5320d802537eb3896ccf25b19fae61d49069ea598c8374ed4d
 - name: nktp-target-allocator-image
   type: image
-  reference: oci://ghcr.io/open-telemetry/opentelemetry-operator/target-allocator
-  version: 0.162.0
-  manifestDigest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  reference: oci://registry.invalid/images/management-nktp-target-allocator-image
+  version: fixture
+  manifestDigest: sha256:0f1be8b1090df95b3b0c446766414808ffe8c6e8b71634865dde122be0c76f13
 - name: nvke-controller
   type: image
   reference: oci://registry.invalid/images/nvke-controller
@@ -127,6 +132,23 @@ artifacts:
   reference: oci://registry.invalid/images/postgresql-image
   version: fixture
   manifestDigest: sha256:1f830d7ee7e4579de52477130abe56b369e86f9c2ea402069c2788c2c3c39ee7
+- name: provisioned-provider-chart
+  type: chart
+  reference: oci://registry.invalid/charts/provisioned-provider-chart
+  version: 0.1.0
+  manifestDigest: sha256:1c47818f3d90cef1994cd29bee5406b8e9ba1e5452029d154b359f4a9698b3c6
+  archiveDigest: sha256:26fdac6e34f3f3e8784f8a3ef9b7d48db296ccb534f115b5d4f837d7ba7005ad
+- name: seed-postgresql
+  type: chart
+  reference: oci://registry.invalid/charts/seed-postgresql
+  version: 0.1.2
+  manifestDigest: sha256:1810fd522f1cf5f9a72b3aad7f2f234dd0b18bbdfb85e2097daebfd1605764cf
+  archiveDigest: sha256:21f47bb0d8c707a9b4382ab387de0b177b7a234f36ba5aa0b567f5a6d7782a4e
+- name: seed-postgresql-image
+  type: image
+  reference: oci://registry.invalid/images/seed-postgresql-image
+  version: fixture
+  manifestDigest: sha256:988f3a7710549b597c28e1c67aaf096e08975c469275d9aa1a7a51164e4b72ce
 - name: spiffe-csi-image
   type: image
   reference: oci://registry.invalid/images/spiffe-csi-image

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -22,11 +23,7 @@ import (
 )
 
 func TestGenerateFilesUsesLifecycleInputsForSupportedHostedEngines(t *testing.T) {
-	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	definition := "docs/examples/nvke-module-tags/definition.yaml"
 	environments := map[string]string{
 		factory.EngineGitHub: "docs/examples/nvke-module-tags/environment-github.yaml",
@@ -62,11 +59,7 @@ func TestGenerateFilesHonorsProjectionSelectionOnlyAtTopLevel(t *testing.T) {
 	_, err := GenerateRuntimeFiles(selected, "missing-definition.yaml", "missing-environment.yaml", "test", factory.EngineGitHub, untouched, true)
 	assertCode(t, err, nvkrerr.CodeEngineCapability)
 
-	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	definition, environment := "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-github.yaml"
 	root := t.TempDir()
 	if _, err := GenerateFiles(context.Background(), definition, environment, "test (deadbeef)", factory.EngineGitHub, root, false); err != nil {

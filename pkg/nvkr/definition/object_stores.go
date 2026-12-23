@@ -27,8 +27,8 @@ type ObjectStoreDestination struct {
 
 // S3ObjectStoreDestination authors exactly one expected bucket owner:
 // ExpectedBucketOwner is the literal twelve-digit owner committed with the
-// Environment, and ExpectedBucketOwnerRef names a GitHub variable the
-// publication job reads at run time.
+// Environment, and ExpectedBucketOwnerRef names a GitHub secret the
+// publication job reads at run time. RoleRef names the workload role's secret.
 type S3ObjectStoreDestination struct {
 	Region                 string `json:"region"`
 	Endpoint               string `json:"endpoint,omitempty"`
@@ -105,7 +105,7 @@ func (environment Environment) validateObjectStores() error {
 		if (destination.S3.RoleRef == "") != (environment.LocalPublication != nil) {
 			return e.New(e.CodeTrustPolicyMissing, "object store %q: the local publication profile uses run-time credentials and every other route a workload role", destination.Name)
 		}
-		// A local Run has no GitHub variables to resolve an owner reference from.
+		// A local Run has no GitHub secrets to resolve an owner reference from.
 		if environment.LocalPublication != nil && destination.S3.ExpectedBucketOwnerRef != "" {
 			return e.New(e.CodeTrustPolicyMissing, "object store %q: the local publication profile requires a literal expected bucket owner", destination.Name)
 		}
@@ -196,13 +196,13 @@ func (destination ObjectStoreDestination) Validate() error {
 	// route except the local publication profile, whose own admission requires a
 	// literal loopback endpoint.
 	if s3.RoleRef != "" && (!githubCredentialRefPattern.MatchString(s3.RoleRef) || strings.HasPrefix(strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")), "GITHUB_")) {
-		return e.New(e.CodeTrustPolicyMissing, "S3 workload role must reference github:VARIABLE_NAME")
+		return e.New(e.CodeTrustPolicyMissing, "S3 workload role must reference github:SECRET_NAME")
 	}
 	if s3.ExpectedBucketOwnerRef != "" {
 		owner := strings.ToUpper(strings.TrimPrefix(s3.ExpectedBucketOwnerRef, "github:"))
 		if !githubCredentialRefPattern.MatchString(s3.ExpectedBucketOwnerRef) || strings.HasPrefix(owner, "GITHUB_") ||
 			owner == strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")) {
-			return e.New(e.CodeTrustPolicyMissing, "S3 expected bucket owner must reference its own github:VARIABLE_NAME")
+			return e.New(e.CodeTrustPolicyMissing, "S3 expected bucket owner must reference its own github:SECRET_NAME")
 		}
 	}
 	limits := destination.EffectiveTransfer()

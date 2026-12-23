@@ -11,7 +11,6 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
@@ -223,7 +222,9 @@ func admitSuite(r Registration, environment testEnvironment) error {
 	}
 	for _, role := range slices.Sorted(maps.Keys(r.Inputs)) {
 		input := r.Inputs[role]
-		if input.Format != lifecycle.OutputExecutable || input.Component != factory.ArtifactTestComponent {
+		// v1 binds only the NVKE CLI; v2 binds an executable or image of any component.
+		image := input.Format == lifecycle.OutputOCI && r.APIVersion == registrationV2
+		if (input.Format != lifecycle.OutputExecutable && !image) || (r.APIVersion == registrationV1 && input.Component != v1Component) {
 			return e.New(e.CodeEngineCapability, "input role %q requires an unsupported format or component", role)
 		}
 		// Definition output names are single file names, staged as /inputs/<role>/<output>.

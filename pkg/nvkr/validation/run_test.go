@@ -47,6 +47,7 @@ func newRunFixture(t *testing.T) *runFixture {
 	run := fixtureRun()
 	run.payload = fixturePayload
 	run.description.Outputs[0].BuildSubjects[0].Digest = payloadDigest(fixturePayload)
+	run.provenance.Outputs[0].Producers[0].Members[0].Digest = payloadDigest(fixturePayload)
 	return &runFixture{t: t, run: run, executor: &fakeExecutor{t: t, tick: time.Date(2026, 11, 30, 0, 0, 0, 0, time.FixedZone("PST", -8*3600))}}
 }
 

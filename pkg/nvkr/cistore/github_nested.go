@@ -5,9 +5,11 @@ package cistore
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 )
 
 const maxNestedSelections = 2000
+const maxReportedLocatorNames = 10
 
 // DownloadGitHubNested restores exactly a Plan-selected set of nested archives.
 // It admits the entire fresh provider index, all exact request/member bindings
@@ -167,9 +170,32 @@ func readNestedIndex(ctx context.Context, request Request, index string, selecti
 		return nil, safeIOError(ctx, e.CodeVerifyFailed, "closing nested CI locator index")
 	}
 	if len(locators) != len(selections) {
-		return nil, e.New(e.CodeReleaseIncomplete, "nested CI index is missing selected artifact locators")
+		missing := make([]string, 0, len(selections)-len(locators))
+		for name := range selections {
+			if _, found := locators[name]; !found {
+				missing = append(missing, name)
+			}
+		}
+		return nil, e.New(e.CodeReleaseIncomplete, "nested CI index is missing selected artifact locators: %s", formatLocatorNames(missing))
 	}
 	return locators, nil
+}
+
+func formatLocatorNames(names []string) string {
+	slices.Sort(names)
+	remaining := max(0, len(names)-maxReportedLocatorNames)
+	if remaining > 0 {
+		names = names[:maxReportedLocatorNames]
+	}
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = strconv.QuoteToASCII(name)
+	}
+	result := strings.Join(quoted, ", ")
+	if remaining > 0 {
+		result += fmt.Sprintf(" and %d more", remaining)
+	}
+	return result
 }
 
 func readNestedArtifactDirectory(ctx context.Context, parent *os.File, name string, request Request, allowEarlier bool) (Locator, error) {

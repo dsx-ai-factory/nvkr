@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -158,9 +160,13 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Share only Git transport. The catalog still verifies both locked trees
-	// and derives the chart pins on every compile. A filtered offline run
-	// must not fetch, and a failed fetch must not retry once per row.
+	// Compile every pair locally. The extended matrix substitutes the actual
+	// locked NVKE commits for the local deploy fixture, sharing only transport.
+	var fixture string
+	if !testutil.Extended() {
+		fixture = nvkefixture.Root(t)
+		nvkefixture.RebindNightly(t, fixture)
+	}
 	const repo = "https://github.com/dsx-ai-factory/nvke"
 	mirror := t.TempDir()
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
@@ -191,6 +197,8 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 		t.Run(tc.Definition+"/"+tc.Environment, func(t *testing.T) {
 			if slices.Contains(pairs[:offline], tc) || tc.Definition == "nvidia-workload-identity/imds-agent.yaml" {
 				t.Setenv("PATH", t.TempDir()) // Offline rows must not need Git.
+			} else if fixture != "" {
+				t.Chdir(fixture)
 			} else {
 				if err := fetch(); err != nil {
 					t.Fatal(err)
@@ -205,6 +213,16 @@ func TestCompileAuthoredDefinitions(t *testing.T) {
 			// CompileFiles uses both lifecycle loaders for plain inputs and captures
 			// pinned members for composites, which LoadDefinition alone refuses.
 			plan, err := lifecycle.CompileFiles(t.Context(), "inputs/definitions/"+tc.Definition, "inputs/environments/"+tc.Environment, "test")
+			if tc.Definition == "nvke/management.yaml" {
+				// The core member supplies the shared provisioned-provider chart
+				// runtime. The seed chart cannot run without that composite edge.
+				coded, ok := errors.AsType[*e.Error](err)
+				if plan != nil || !ok || coded.Code != e.CodeEngineCapability ||
+					err.Error() != `[NVKR-E-ENGINE-CAPABILITY] source producer "seed-postgresql-chart" lacks its native runtime producer` {
+					t.Fatalf("want standalone management member refusal, got %v", err)
+				}
+				return
+			}
 			if tc.Definition == "demo/tools/darwin-arm64.json" {
 				// The simulator needs CGO, which the unprepared Darwin OCI route refuses.
 				coded, ok := errors.AsType[*e.Error](err)

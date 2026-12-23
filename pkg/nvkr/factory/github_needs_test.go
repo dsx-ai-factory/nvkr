@@ -107,13 +107,16 @@ func TestGitHubResultCollectorsHaveStableExactMembership(t *testing.T) {
 	}
 }
 
-// Fill every widest-layout bucket to at most 63 jobs, so count alone decides
-// whether the finalizer token budget admits the layout.
-func githubUniformResultFixture(count int) map[string][]string {
+// Fill every widest-layout bucket to at most 63 jobs, so the job and runner
+// counts alone decide whether the finalizer token budget admits the layout.
+func githubUniformResultFixture(count, runners int) map[string][]string {
 	full := map[string][]string{}
 	filled := map[string]int{}
 	for index := 0; len(full[githubFinalizerJobID]) < count; index++ {
 		id := fmt.Sprintf("uniform-%05d", index)
+		if index < runners {
+			id = "build-runner-" + id
+		}
 		if bucket := githubResultCollectorID(id, 64); filled[bucket] < 63 {
 			filled[bucket]++
 			full[id] = nil
@@ -124,43 +127,63 @@ func githubUniformResultFixture(count int) map[string][]string {
 }
 
 // The generation-time guard must admit exactly the layouts the finalizer parser
-// accepts for GitHub-shaped all-success reports.
+// accepts for GitHub-shaped all-success reports. With 64 collectors a layout
+// costs 2 + 14*64 + 8*jobs + 2*runners tokens against the 32768 limit.
 func TestGitHubResultCollectorTokenGuardMatchesFinalizerParser(t *testing.T) {
-	const largest = 3983 // (32768 - 2 - 14*64) / 8
-	projection, err := projectGitHubNeeds(t.Context(), githubUniformResultFixture(largest), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(projection.Collectors) != 64 {
-		t.Fatalf("fixture uses %d collectors, want the widest layout", len(projection.Collectors))
-	}
-	report := map[string]any{}
-	for id, members := range projection.Collectors {
-		needs := map[string]any{}
-		statuses := make([]string, 0, len(members))
-		for _, member := range members {
-			needs[member] = map[string]any{"result": "success", "outputs": map[string]string{}}
-			statuses = append(statuses, "success")
-		}
-		results, err := json.MarshalIndent(needs, "", "  ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		report[id] = map[string]any{"result": "success", "outputs": map[string]string{
-			"results": string(results), "statuses": strings.Join(statuses, " ")}}
-	}
-	raw, err := json.MarshalIndent(report, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := parseGitHubCollectedProviderResults(t.Context(), string(raw), projection.Full[githubFinalizerJobID], projection.Collectors)
-	if err != nil || len(got) != largest {
-		t.Fatalf("finalizer rejected the largest admitted layout: %d results, %v", len(got), err)
-	}
-	got2, err := projectGitHubNeeds(t.Context(), githubUniformResultFixture(largest+1), false)
-	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if got2 != nil {
-		t.Fatal("over-budget collector set returned a partial projection")
+	for _, test := range []struct {
+		name          string
+		jobs, runners int
+		admitted      bool
+	}{
+		// 32768 tokens exactly: the largest layout the parser accepts.
+		{"at limit", 3983, 3, true},
+		// One more runner pin adds only its two tokens, so the pin accounting alone refuses it.
+		{"runner pins over limit", 3983, 4, false},
+		{"jobs over limit", 3984, 0, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			projection, err := projectGitHubNeeds(t.Context(), githubUniformResultFixture(test.jobs, test.runners), false)
+			if !test.admitted {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if projection != nil {
+					t.Fatal("over-budget collector set returned a partial projection")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(projection.Collectors) != 64 {
+				t.Fatalf("fixture uses %d collectors, want the widest layout", len(projection.Collectors))
+			}
+			report := map[string]any{}
+			for id, members := range projection.Collectors {
+				needs := map[string]any{}
+				statuses := make([]string, 0, len(members))
+				for _, member := range members {
+					outputs := map[string]string{}
+					if strings.HasPrefix(member, "build-runner-") {
+						outputs["runner-pin"] = strings.Repeat("a", 64) + ":" + strings.Repeat("b", 64)
+					}
+					needs[member] = map[string]any{"result": "success", "outputs": outputs}
+					statuses = append(statuses, "success")
+				}
+				results, err := json.MarshalIndent(needs, "", "  ")
+				if err != nil {
+					t.Fatal(err)
+				}
+				report[id] = map[string]any{"result": "success", "outputs": map[string]string{
+					"results": string(results), "statuses": strings.Join(statuses, " ")}}
+			}
+			raw, err := json.MarshalIndent(report, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := parseGitHubCollectedProviderResults(t.Context(), string(raw), projection.Full[githubFinalizerJobID], projection.Collectors)
+			if err != nil || len(got) != test.jobs {
+				t.Fatalf("finalizer rejected the largest admitted layout: %d results, %v", len(got), err)
+			}
+		})
 	}
 }
 

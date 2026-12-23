@@ -68,11 +68,14 @@ ifeq ($(shell uname -s),Linux)
 nightly-preflight: build demo-test-bin
 	"$(DEMO_TEST_BIN)" -test.list '^TestNightlyPreflight$$' | grep -Fx TestNightlyPreflight
 	NVKR_NIGHTLY_PREFLIGHT=1 "$(DEMO_TEST_BIN)" -test.run '^TestNightlyPreflight$$' -test.v -test.timeout=80m
-else ifeq ($(filter ci-check nightly-preflight,$(MAKECMDGOALS)),ci-check)
-	@echo 'SKIP nightly-preflight: native Linux and Docker required; CI checks both architectures.'
 else
 	@echo 'ERROR: nightly-preflight requires native Linux and Docker' >&2; exit 1
 endif
+
+.PHONY: verify-ovn-repository
+verify-ovn-repository: go-version-check ## Select the native NVKE disk, build OVN debs, import them and compare the Packages index (Linux, Docker).
+	@go test -list '^TestOVNRepositoryReplay$$' ./pkg/nvkr/factory | grep -Fx TestOVNRepositoryReplay
+	NVKR_VERIFY_OVN_REPOSITORY=1 go test -count=1 -v -timeout=125m -run '^TestOVNRepositoryReplay$$' ./pkg/nvkr/factory
 
 .PHONY: demo-check
 demo-check: go-version-check ## Check the separate NVKE demo module (format, vet, build, test, lint, vulnerabilities).
@@ -171,7 +174,7 @@ export METRICS_OUT
 metrics-harvest: ## Summarize yesterday's last green push test streams.
 	bash scripts/project-metrics.sh harvest "$$METRICS_OUT"
 
-metrics: ## Collect weekly Merge Gate metrics into a fresh METRICS_OUT directory.
+metrics: ## Collect weekly project metrics into a fresh METRICS_OUT directory.
 	bash scripts/project-metrics.sh collect "$$METRICS_OUT"
 
 # Optional diagnostic, not an admission gate. A failed collection returns nonzero.
@@ -199,6 +202,11 @@ ci-test-shard: go-version-check ## Build the CI shard runner with direct signal 
 .PHONY: test-shard
 test-shard: ci-test-shard ## Reproduce one CI test shard (TEST_SHARD_GROUP and TEST_SHARD_INDEX required).
 	exec ./bin/nvkr-ci-test-shard --group '$(TEST_SHARD_GROUP)' --index '$(TEST_SHARD_INDEX)' --timeout '$(GO_TEST_TIMEOUT)'
+
+.PHONY: test-upstream-pins
+test-upstream-pins: go-version-check ## Compare Packer files and NVKE inputs with the pinned public sources.
+	NVKR_TEST_EXTENDED=1 go test -count=1 -timeout=4m -p=1 \
+		./toolchains/nvkr-packer ./pkg/nvkr/catalog ./pkg/nvkr/lifecycle/inputcontract
 
 .PHONY: test-race
 test-race: ## Opt-in race detection and coverage for the default suite.
@@ -443,7 +451,7 @@ check: go-version-check fmt-check definitions-location-check license-header-chec
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
 CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint continue-on-error-check test-workflow-scripts \
-	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom nightly-preflight
+	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test test-upstream-pins demo-hello demo-check test-boot-s3 test-file-sbom
 
 # Native Linux prepares authenticated diagnostic inputs. A standalone caller can
 # provide matching AICR and chart archives for its host; this does not prove a Run.

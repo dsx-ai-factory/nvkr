@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
@@ -20,20 +21,17 @@ import (
 // These maintained-catalog checks preserve exact pinned upstream filenames.
 // They are not framework requirements for customer catalogs or component names.
 func TestNVKEControllerPinnedChartFilename(t *testing.T) {
-	for _, tc := range []struct{ catalog, source, component string }{
-		{"../../../inputs/catalogs/nvke", "nvke-helm", "nvke-controller-chart"},
-		{"../../../inputs/catalogs/nvke", "nvke-controller-helm", "nvke-controller-chart-local-site"},
+	cat := nvkefixture.Catalog(t)
+	for _, tc := range []struct{ source, component string }{
+		{"nvke-helm", "nvke-controller-chart"},
+		{"nvke-controller-helm", "nvke-controller-chart-local-site"},
 	} {
-		t.Run(tc.catalog, func(t *testing.T) {
-			cat, err := catalog.LoadContext(t.Context(), catalog.Dir(tc.catalog))
-			if err != nil {
-				t.Fatal(err)
-			}
+		t.Run(tc.source, func(t *testing.T) {
 			pin, err := cat.SourcePin(tc.source)
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, err := os.ReadFile(filepath.Join(tc.catalog, "registry.yaml"))
+			raw, err := os.ReadFile("../../../inputs/catalogs/nvke/registry.yaml")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,10 +101,6 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Only [nvke-os, nvke-spire-agent-source] may use the IMDS revision.
-			// Remove this exception; tracked in
-			// https://github.com/dsx-ai-factory/nvkr/issues/839.
-			exceptions := []string{"nvke-os", "nvke-spire-agent-source"}
 			releaseSource, err := cat.SourcePin("nvke-cni-calico-source")
 			if err != nil {
 				t.Fatal(err)
@@ -118,15 +112,15 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 				{"nvke-cni-calico", "nvke-cni-calico-source"},
 				{"nvke-kubeadm-distro", "nvke-kubeadm-distro-source"},
 				{"nvke-spire-agent", "nvke-spire-agent-source"},
+				{"nvke-node-sysconfig", "nvke-node-sysconfig-source"},
+				{"nvke-node-boot", "nvke-node-sysconfig-source"},
+				{"nvke-node-identity", "nvke-node-sysconfig-source"},
 			} {
 				pin, err := cat.SourcePin(selection.source)
 				if err != nil {
 					t.Fatal(err)
 				}
 				wantSource := releaseSource
-				if slices.Contains(exceptions, selection.source) {
-					wantSource = selectedSource
-				}
 				if pin.Tag != wantSource.Tag || pin.Commit != wantSource.Commit || pin.TreeHash != wantSource.TreeHash || pin.SourceDateEpoch != wantSource.SourceDateEpoch {
 					t.Fatalf("%s must share its selected source identity, got %+v, want %+v", selection.source, pin, wantSource)
 				}

@@ -115,7 +115,7 @@ func TestNightlyPreflightRejectsKeepFirst(t *testing.T) {
 }
 
 // removePreflightAttempt removes the attempt directory and toolchain image one run
-// creates, so repeated make ci-check runs do not accumulate several GiB each.
+// creates, so repeated make nightly-preflight runs do not accumulate several GiB each.
 // Removal is best effort: a leftover is logged with its path, not a failure.
 func removePreflightAttempt(t testing.TB, env []string, repository, attempt string) {
 	t.Helper()

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/testutil"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -263,7 +264,7 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 		{"inputs/definitions/demo/arm64-nvidia-tcg.json", "local-arm64-tcg.json", true, factory.TierStaticUnqualified},
 		{"inputs/definitions/demo/arm64-nvidia-local-kvm.json", "local-arm64-kvm.json", true, factory.TierStaticUnqualified},
 		{"inputs/definitions/demo/arm64-upstream-local-kvm.json", "local-arm64-kvm.json", true, factory.TierStaticUnqualified},
-		{"inputs/definitions/management-clusters/site-capnico-local-arm64.json", "local-management-arm64.json", false, factory.TierLocalExecution},
+		{"inputs/definitions/management-clusters/management-local-arm64.json", "local-management-arm64.json", false, factory.TierLocalExecution},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			path := tc.file
@@ -287,7 +288,7 @@ func TestLaptopARM64CatalogCompilation(t *testing.T) {
 			if plan.Qualification != tc.tier {
 				t.Fatalf("qualification = %s, want %s", plan.Qualification, tc.tier)
 			}
-			if tc.file == "inputs/definitions/management-clusters/site-capnico-local-arm64.json" {
+			if tc.file == "inputs/definitions/management-clusters/management-local-arm64.json" {
 				assertManagementIndexPlatforms(t, plan)
 			}
 			if tc.complete {
@@ -338,7 +339,7 @@ func assertPlanOutputNames(t *testing.T, plan *factory.Plan, doc authored.Defini
 
 func TestLaptopManagementDefinitionMembership(t *testing.T) {
 	t.Chdir("../../..")
-	doc, err := authored.LoadDefinition(t.Context(), "inputs/definitions/management-clusters/site-capnico-local-arm64.json")
+	doc, err := authored.LoadDefinition(t.Context(), "inputs/definitions/management-clusters/management-local-arm64.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,14 +347,14 @@ func TestLaptopManagementDefinitionMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := slices.Collect(maps.Values(cat.Components["management-inventory-arm64"].Materials))
-	want = append(want, "site-capnico")
+	want := slices.Collect(maps.Values(cat.Components["management-inventory"].Materials))
+	want = append(want, "seed-provisioned", "site-capnico")
 	slices.Sort(want)
 	assertLaptopOutputNames(t, doc, want)
 }
 
 func TestLaptopARM64OSExecutionClassAdmission(t *testing.T) {
-	t.Chdir("../../..")
+	t.Chdir(nvkefixture.Root(t))
 	definitionPath := "inputs/definitions/diagnostics/demo-arm64/os.json"
 	d, err := authored.LoadDefinition(t.Context(), definitionPath)
 	if err != nil {
@@ -398,7 +399,9 @@ func TestLaptopARM64OSExecutionClassAdmission(t *testing.T) {
 }
 
 func TestLaptopAMD64OSExecutionClassAdmission(t *testing.T) {
-	t.Chdir("../../..")
+	root := nvkefixture.Root(t)
+	nvkefixture.RebindNightly(t, root)
+	t.Chdir(root)
 	definitionPath := "inputs/definitions/demo/amd64-nvidia-local-kvm.json"
 	d, err := authored.LoadDefinition(t.Context(), definitionPath)
 	if err != nil {
@@ -462,6 +465,7 @@ func assertManagementIndexPlatforms(t *testing.T, plan *factory.Plan) {
 		"cert-manager-controller-image":            "cert-manager-controller-image",
 		"cert-manager-startupapicheck-image":       "cert-manager-startupapicheck-image",
 		"cert-manager-webhook-image":               "cert-manager-webhook-image",
+		"cluster-api-provider-provisioned":         "cluster-api-provider-provisioned",
 		"controller-profiles":                      "nvke-nico-reference-profiles",
 		"csi-node-driver-registrar-image":          "csi-node-driver-registrar-image",
 		"management-nktp-collector-image":          "management-nktp-collector-image",
@@ -474,6 +478,7 @@ func assertManagementIndexPlatforms(t *testing.T, plan *factory.Plan) {
 		"management-nktp-target-allocator-image":   "management-nktp-target-allocator-image",
 		"nvke-controller":                          "nvke-controller",
 		"postgresql-image":                         "postgresql-image",
+		"seed-postgresql-image":                    "seed-postgresql-image",
 		"spiffe-csi-image":                         "spiffe-csi-image",
 		"spire-agent-image":                        "spire-agent-image",
 		"spire-bash-image":                         "spire-bash-image",

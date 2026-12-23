@@ -14,13 +14,32 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
+
+const nightlyComposerScript = `mkdir -p /src/nvkr-output/bin
+export PATH="/src/nvkr-output/bin:/src/.nvkr-tools/go/bin:$PATH"
+(
+  cd /src/os-image
+  GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=vendor GOPROXY=off CGO_ENABLED=0 \
+    go build -trimpath -o /src/nvkr-output/bin/nvke-os ./cmd/nvke-os
+)
+exec python3 /src/os-image/packer/scripts/compose-image-inputs.py \
+  --version "${NVKR_SOURCE_TAG:?}" \
+  --architecture {{.Arch}} \
+  --materials-dir /nvkr/inputs/materials \
+  --source-files-dir /src/os-image/files \
+  --output /src/nvkr-output/image-inputs.tar \
+  --source-date-epoch "$SOURCE_DATE_EPOCH"
+`
 
 func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 	// Reuse the owning pin-set fixture: only its temporary lock follows the local
@@ -29,7 +48,7 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture, commit := controllerCatalogFixture(t, "../../../inputs/catalogs/nvke")
+	fixture, commit := controllerCatalogFixture(t)
 	source := strings.TrimSuffix(strings.TrimPrefix(os.Getenv("GIT_CONFIG_KEY_0"), "url."), ".insteadOf")
 	if err := os.Symlink(source, source+".git"); err != nil {
 		t.Fatal(err)
@@ -79,34 +98,7 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 	}
 	const definitionPath = "inputs/definitions/demo/amd64-nvidia-local-kvm.json"
 	const environmentPath = "inputs/environments/local-amd64-kvm.json"
-	// The fixture changed the site source pins. Rebind its copied producers and
-	// predecessor while retaining the authored nightly compiler and stamp templates.
-	site, err := catalog.LoadContext(t.Context(), catalog.Dir(directory))
-	if err != nil {
-		t.Fatal(err)
-	}
-	overlayPath := "inputs/catalogs/nvke/variants/nightly-go.json"
-	overlay, err := catalog.LoadOverlayContext(t.Context(), overlayPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	overlay.RequiresCatalogDigest, err = site.SnapshotDigest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, replacement := range overlay.Components {
-		component := replacement.Component
-		fixture := site.Components[name]
-		component.Commit, component.Tag, component.TreeHash = fixture.Commit, fixture.Tag, fixture.TreeHash
-		component.SourceDate = fixture.SourceDate
-	}
-	rawOverlay, err := json.Marshal(overlay)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(overlayPath, rawOverlay, 0600); err != nil {
-		t.Fatal(err)
-	}
+	nvkefixture.RebindNightly(t, root)
 	// Exercise an implicit candidate from a stack different from the shared tools.
 	definition, err := authored.LoadDefinition(t.Context(), definitionPath)
 	if err != nil {
@@ -312,6 +304,38 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 				t.Fatalf("independent component %s changed", name)
 			}
 			if name == "nvke-image-inputs" {
+				if want := []string{"bash", "-ec", nightlyComposerScript}; !slices.Equal(component.BuildCommand, want) {
+					t.Fatalf("nightly composer command differs from the complete contract: %q", component.BuildCommand)
+				}
+				wantMaterials := map[string]string{
+					"agent": "nvke-agent", "calico": "nvke-cni-calico", "doca-ovs": "nvke-doca-ovs",
+					"kubeadm-distro": "nvke-kubeadm-distro", "ovn": "nvke-cni-ovn", "spire-agent": "nvke-spire-agent",
+					"nvke-node-boot": "nvke-node-boot", "nvke-node-identity": "nvke-node-identity", "nvke-node-sysconfig": "nvke-node-sysconfig",
+				}
+				if !maps.Equal(component.Materials, wantMaterials) {
+					t.Fatalf("nightly composer materials: %v, want %v", component.Materials, wantMaterials)
+				}
+				found := false
+				for _, node := range build.Graph.Nodes {
+					if node.Kind != ir.KindBuild || node.Component != name {
+						continue
+					}
+					found = true
+					want := []string{"bash", "-ec", strings.ReplaceAll(nightlyComposerScript, "{{.Arch}}", "amd64")}
+					if !slices.Equal(node.Command, want) {
+						t.Fatalf("compiled nightly composer command: %q, want %q", node.Command, want)
+					}
+					env := make(map[string]string)
+					for _, variable := range node.Env {
+						env[variable.Name] = variable.Value
+					}
+					if env["NVKR_SOURCE_TAG"] != commit || env["SOURCE_DATE_EPOCH"] != strconv.FormatInt(fixturePin.SourceDateEpoch, 10) {
+						t.Fatal("compiled composer must use the captured version and buildEnv source epoch")
+					}
+				}
+				if !found {
+					t.Fatal("missing compiled nightly composer node")
+				}
 				covered := false
 				for _, scope := range scopes {
 					if slices.Contains(scope.Outputs, build.Name) && slices.Contains(scope.Components, name) && (component.ToolchainFromRun || scope.Pin != "" && scope.Pin == component.ToolchainImages["amd64"]) {
@@ -320,9 +344,6 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 				}
 				if !covered {
 					t.Fatal("current-main material producer is outside local toolchain preparation")
-				}
-				if component.Materials["doca-ovs"] != "nvke-doca-ovs" {
-					t.Fatal("source preparation lost the authored DOCA material edge")
 				}
 				if !reflect.DeepEqual(component.Platforms, []string{"linux/amd64", "linux/arm64"}) {
 					t.Fatal("current-main material producer lost declared platforms")

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
@@ -21,7 +22,8 @@ import (
 // directory. Rejection and substitution tests build their invalid records explicitly.
 func runInspectionFixture(t *testing.T, attempt string) (root, record string, raw []byte) {
 	t.Helper()
-	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", attempt)
+	prepared, err := lifecycle.PrepareCapturedFiles(t.Context(), nvkefixture.Root(t),
+		"docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", attempt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +134,7 @@ func TestReadOnlyModesRejectBeforeInputOrOutput(t *testing.T) {
 }
 
 func TestRunInspectionFailureIsDescriptiveAndDoesNotExposeCause(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "failed-inspection")
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,7 @@ components:
           memoryMiB: 10240
         timeoutSeconds: 21600
       builderType: vm-image
-      commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
+      commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
       disk:
         encryption: none
         format: qcow2
@@ -69,10 +69,10 @@ components:
       platforms:
       - linux/arm64
       repo: https://github.com/dsx-ai-factory/nvke.git
-      sourceDateEpoch: 1797293434
-      tag: v0.25.0-rc.5
+      sourceDateEpoch: 1797379604
+      tag: v0.25.0-rc.6
       toolchainFromRun: true
-      treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+      treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
       vendorCommand:
       - bash
       - -ec
@@ -115,6 +115,26 @@ components:
         printf '%s\n' "$pins" | sha256sum --quiet -c - || {
           echo 'agent module pins changed during vendoring' >&2; exit 1;
         }
+        # nvke-os publish owns the signed suite. Its module replaces ../agent;
+        # protect both modules' source pins while capturing its offline vendor tree.
+        cd ../os-image
+        pins="$(sha256sum go.mod go.sum ../agent/go.mod ../agent/go.sum)"
+        GOPROXY="${proxy}|${proxy}/|${proxy}//,direct" \
+          timeout --kill-after=10s 540s go mod download || {
+            status=$?; echo 'os-image module download failed or exceeded 540s' >&2; exit "$status";
+          }
+        printf '%s\n' "$pins" | sha256sum --quiet -c - || {
+          status=$?; echo 'os-image module pins changed during download' >&2; exit "$status";
+        }
+        GOPROXY=off timeout --kill-after=10s 60s go mod verify || {
+          status=$?; echo 'os-image module cache verification failed or exceeded 60s' >&2; exit "$status";
+        }
+        GOPROXY=off timeout --kill-after=10s 180s go mod vendor || {
+          status=$?; echo 'os-image offline vendoring failed or exceeded 180s' >&2; exit "$status";
+        }
+        printf '%s\n' "$pins" | sha256sum --quiet -c - || {
+          status=$?; echo 'os-image module pins changed during vendoring' >&2; exit "$status";
+        }
 kind: CatalogOverlay
 name: nvke-os-arm64-native-kvm
-requiresCatalogDigest: sha256:320ffce41a3a1d08c93828a4c65ece8a5f34ca94eafce66191ff6b4a9d984321
+requiresCatalogDigest: sha256:d5b6c28e56aca71ad4a60f11b4729bc5a349a27c3366bf188a64f5ee2bb8d577

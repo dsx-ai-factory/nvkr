@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
 
@@ -688,6 +689,8 @@ esac
 
 func TestLocalToolchainScopesFromMaintainedInputs(t *testing.T) {
 	t.Chdir("..")
+	root := nvkefixture.Root(t)
+	nvkefixture.RebindNightly(t, root)
 	bindings, err := factory.LoadLocalToolchainBindings(t.Context(), "toolchains/nvkr-packer/local-bindings.json")
 	if err != nil {
 		t.Fatal(err)
@@ -698,7 +701,7 @@ func TestLocalToolchainScopesFromMaintainedInputs(t *testing.T) {
 		{"arm64-upstream-local-kvm", "arm64"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, _, err := factory.CaptureCompileFiles(t.Context(), ".", "inputs/definitions/demo/"+tc.name+".json", "inputs/environments/local-"+tc.arch+"-kvm.json", "test")
+			plan, _, err := factory.CaptureCompileFiles(t.Context(), root, "inputs/definitions/demo/"+tc.name+".json", "inputs/environments/local-"+tc.arch+"-kvm.json", "test")
 			if err != nil {
 				t.Fatal(err)
 			}

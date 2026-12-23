@@ -273,7 +273,7 @@ var reviewedActions = func() map[string]uploadPolicy {
 	for _, name := range []string{
 		"actions/checkout", "actions/create-github-app-token", "actions/dependency-review-action",
 		"actions/download-artifact", "actions/github-script", "actions/setup-go", "actions/setup-node", "actions/stale",
-		"aws-actions/configure-aws-credentials", "docker/setup-buildx-action", "dorny/paths-filter",
+		"aws-actions/configure-aws-credentials", "docker/login-action", "docker/setup-buildx-action", "dorny/paths-filter",
 		"google-github-actions/auth",
 		"github/codeql-action/analyze", "github/codeql-action/init",
 		"golangci/golangci-lint-action", "peter-evans/create-pull-request",
@@ -316,6 +316,11 @@ func publicUploadAllowed(filename string, step storageWorkflowStep) bool {
 		// Pages passes the directory to tar verbatim, including whitespace.
 		return publicArtifactDirectory(paths)
 	case checkArtifact:
+		// This manual diagnostic retains fixture-only bundles and scope records.
+		// It never executes an NVKR publication or accepts a product output path.
+		if filename == "management-arm64-diagnostic.yaml" && step.ID == "diagnostic-evidence" && paths == "${{ runner.temp }}/management-arm64-evidence" {
+			return true
+		}
 		if step.ID == "index" && paths == locatorPath {
 			return slices.ContainsFunc(reviewedBundles, func(bundle string) bool {
 				return filename == ".github/"+bundle+"/actions/ci-upload/action.yml"
@@ -354,6 +359,27 @@ func publicUploadAllowed(filename string, step storageWorkflowStep) bool {
 		}
 	}
 	return included
+}
+
+func TestManagementFixtureUploadScope(t *testing.T) {
+	const evidence = "${{ runner.temp }}/management-arm64-evidence"
+	for _, tc := range []struct {
+		name, workflow, id, path string
+		want                     bool
+	}{
+		{"fixture", "management-arm64-diagnostic.yaml", "diagnostic-evidence", evidence, true},
+		{"other workflow", "build.yml", "diagnostic-evidence", evidence, false},
+		{"other step", "management-arm64-diagnostic.yaml", "other", evidence, false},
+		{"additional product", "management-arm64-diagnostic.yaml", "diagnostic-evidence", evidence + "\nout/", false},
+		{"other directory", "management-arm64-diagnostic.yaml", "diagnostic-evidence", "${{ runner.temp }}/management-products", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			step := storageWorkflowStep{ID: tc.id, Uses: "actions/upload-artifact@v7", With: map[string]any{"path": tc.path}}
+			if got := publicUploadAllowed(tc.workflow, step); got != tc.want {
+				t.Fatalf("fixture upload admission = %t, want %t", got, tc.want)
+			}
+		})
+	}
 }
 
 func publicArtifactDirectory(name string) bool {

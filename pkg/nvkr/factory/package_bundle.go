@@ -54,11 +54,6 @@ func executeBundlePackage(ctx context.Context, plan *Plan, node Node, output Art
 		return err
 	}
 	if selected.Kind == "oci-layout" {
-		clone := *plan
-		clone.Graph.Artifacts = nil
-		for _, id := range sortedKeys(artifacts) {
-			clone.Graph.Artifacts = append(clone.Graph.Artifacts, artifacts[id])
-		}
 		for _, input := range inputs {
 			instruction, err := producerInstructionFor(plan, input)
 			if err != nil {
@@ -67,7 +62,7 @@ func executeBundlePackage(ctx context.Context, plan *Plan, node Node, output Art
 			if len(instruction.Materials) == 0 {
 				continue
 			}
-			materials, err := observeBuildMaterials(ctx, &clone, planNode(plan, input.Producer))
+			materials, err := observeProducerMaterialsWithLimits(ctx, plan, planNode(plan, input.Producer), productionProducerMaterialLimits, false, artifacts)
 			if err != nil {
 				return err
 			}
@@ -84,8 +79,6 @@ func executeBundlePackage(ctx context.Context, plan *Plan, node Node, output Art
 				return e.New(e.CodeVerifyFailed, "bundle producer material binding differs from observed closure")
 			}
 		}
-	}
-	if selected.Kind == "oci-layout" {
 		_, err := delivery.ImportObservedBundleLayout(ctx, output.Path, selected.Path, result.SHA256)
 		return err
 	}

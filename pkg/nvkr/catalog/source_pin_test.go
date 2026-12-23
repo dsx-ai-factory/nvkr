@@ -20,8 +20,8 @@ func TestSourceComponentsLoadsFetchConsumerBindings(t *testing.T) {
 	if err != nil || !slices.Contains(names, "nvke-agent") || slices.Contains(names, "ubuntu-installer-iso-amd64") {
 		t.Fatalf("source-built consumer projection = %v, %v", names, err)
 	}
-	// Candidate declarations own membership: rebinding a producer to one of the
-	// two admitted source names intentionally changes its exception membership.
+	// Candidate declarations own descriptive membership: rebinding a producer
+	// changes the projection even when both sources select the same revision.
 	for _, source := range []string{"nvke-os", "nvke-cni-calico-source"} {
 		t.Run(source, func(t *testing.T) {
 			registry := `apiVersion: nvkr.dev/catalog/v3

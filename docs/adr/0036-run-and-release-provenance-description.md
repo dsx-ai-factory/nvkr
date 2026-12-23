@@ -1,10 +1,13 @@
 # ADR-36 — Run and Release provenance description
 
 - **Decision status:** Proposed (revised 2026-12-17), pending named-decider ratification.
-- **Implementation maturity:** Local Runs have a test input record and a checked executable provider.
-  The general description, consumer migration and Release publication proposed here are not implemented.
-- **Acceptance-test maturity:** Local test input contracts only. No hosted Run, Release or suite acceptance claimed.
-- **Deciders:** njhensley (proposed), with the validation owners named in `.github/CODEOWNERS` as required approvers.
+- **Implementation maturity:** Local Runs share producer facts with the SBOM writer and expose the v1
+  description for preview and captured diagnostics. They still store `test-inputs.json`. Validator
+  binding of registrations `v1` and `v2` reads the description on existing and build-first local Runs,
+  including `v2`'s `versionStamp` and `member` selectors, image inputs and the child of an image index.
+  v7 Run records and Release publication remain proposed.
+- **Acceptance-test maturity:** Local contract tests only. No hosted Run, Release or suite acceptance claimed.
+- **Deciders:** njhensley (proposed).
 - **Index:** ADR-36 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical serialization), ADR-03 (coded errors), ADR-09 (production provenance),
   ADR-13 (evidence), ADR-16 (release gates), ADR-17 (lifecycle), ADR-20 (publication), ADR-24 (validator
@@ -27,7 +30,7 @@ distinction and make every Release consumer depend on a test interface.
 
 ### 1. Build finalization owns the producing revision
 
-For each component NVKR builds from source, factory derives one revision (repository, commit and tree
+For each component NVKR builds from source, `provenance` derives one revision (repository, commit and tree
 hash) and its source tag from checked, resolved build inputs for the exact output name and native
 platform. The SBOM writer serializes them as `nvkr:repo`, `nvkr:commit`, `nvkr:treeHash` and `nvkr:tag`.
 The provenance description uses the same values. The tag is a label and pins nothing, but consumers that
@@ -77,7 +80,10 @@ and bound the actual bytes read before decoding, for both local Runs and Release
 
 ### 3. Open the Run or Release through lifecycle
 
-`Provenance()` and `Output(name, platform).Producer(component)` are design names, not available APIs.
+For local Runs, `PreparedRun.PreviewProvenance()` describes the planned native builds.
+`CaptureLocalDiagnosticArtifacts` checks the saved Run and returns a handle with `Provenance()` and
+`Output(name, platform)`. The selected output's `Producer(component)` returns detached facts subject
+to §4. Existing capture restrictions still apply. The Release handle remains design only.
 The caller opens a captured local Run or a digest-pinned Release with a Verification Policy. Lifecycle
 returns a handle for that identity. Consumers can inspect its description and select an exact producer.
 Existing inspection and export workflows can present these facts. No new command group is needed.
@@ -86,8 +92,17 @@ Existing inspection and export workflows can present these facts. No new command
 |---|---|
 | Build-first admission | Preview planned producers without observations. A preview cannot supply bytes or establish completion. Bind again after a successful build. |
 | Local diagnostic capture | Replay captured inputs with a compatible compiler, check completion and output bytes, and recompute the description. This establishes no Release membership. |
-| Release planning | Authenticate the signed root under policy and check the [ADR-20 membership](0020-artifact-publication-and-target-configuration.md#proposed-release-provenance-member) and SBOM bindings. Return root-authenticated producer claims only. |
-| Release execution | Before staging, perform the ADR-16 artifact-publication check under policy, including required signatures, attestations, SBOMs and payloads. Serve only the selected bytes from that same checked publication. |
+| Release planning | Authenticate the signed root under policy and check the [ADR-20 membership](0020-artifact-publication-and-target-configuration.md#proposed-release-provenance-member) and SBOM bindings. Return root-authenticated producer claims only. Read aggregate entries without opening output-local roots. |
+| Release execution | Before staging, perform the ADR-16 artifact-publication check under policy, including required signatures, attestations, SBOMs and payloads. For a per-output v6 Release, the check includes re-checking each aggregate entry against its output-local root. Serve only the selected bytes from that same checked publication. |
+
+Planning has a bounded limit. It trusts each aggregate entry as signed and does not compare it with the
+output's own `provenance.json`. If assembly copies a wrong fact that passes the aggregate and SBOM
+checks, such as a rendered stamp, planning can return that fact and a plan can name it. Release
+execution's re-check refuses that Release with `verify-failed` before any selected byte is staged or
+streamed, so lifecycle does not stage or stream bytes from that mismatched Release. An executor
+that pulls by a plan's digest without opening the Release through lifecycle does not run the re-check
+(ADR-32 §3–4). Planning and the re-check both read only the Release's own signed records.
+[Issue 958](https://github.com/dsx-ai-factory/nvkr/issues/958) tracks extending the re-check to planning.
 
 The handle streams or stages the selected bytes. Lifecycle holds them through use, owns cancellation and
 cleanup, and refuses access after close. A detached description, path or `verified` flag grants no access.
@@ -114,8 +129,8 @@ with the new schema, infer missing child facts or treat historical admission as 
 Checked replay of a legacy record does not derive child facts on its own. The adapter serves only the
 shared facts of the checked projection. A lookup that needs a fact that the projection omits for the selected
 child, such as a stamp or revision that differs between children, returns `provenance-missing` before
-staging. The remedy is a new v7 Run. No current consumer loses access: today's catalog selector already refuses
-an index output.
+staging. The remedy is a new v7 Run. No current consumer loses access: the catalog selector refuses an
+executable index, and binds an image index's child only from the shared facts the adapter serves.
 
 Once local consumers migrate, all three variants use `nvkr.dev/run/v7` for new local Runs (ADR-01 §5).
 Preserve the composition record for composites and the pinned boot inventories for complete selective
@@ -134,7 +149,7 @@ handoff. Do not rewrite a Run or Release.
 Consumers share one lookup without depending on compiler internals. The new Run record and publication
 root versions change their respective identities and require readers for older versions. The description
 does not change Build, Plan or release-content identity or issue a receipt. Core owns the producer
-contract; validation owners review the fixed consumer fixtures. Changes require both approvals.
+contract; the repository write team reviews the fixed consumer fixtures.
 
 ## Alternatives considered
 
@@ -160,9 +175,16 @@ Deliver the changes in this order:
      each refusal. A missing `versionStamp` selector fails registration loading with `usage`. At binding,
      a missing named stamp or member returns `provenance-missing`, and an ambiguous producer or member
      match returns `NVKR-E-AMBIGUOUS`. The preview carries planned producers and their stamps, so a
-     build-first Run returns stamp and producer refusals before any build starts. Member names come from
-     observation, so member refusals happen after the build and before any byte is staged. Keep the
-     ADR-24 `v1` cases, including the legacy alias and conflicting stamps.
+     build-first Run returns stamp and producer refusals before any build starts. While a Run stores the
+     historical record, build-first reads lifecycle's recorded preview, which names the members the Run will
+     attribute, so a member it will not attribute is also refused before the build; only the member's digest
+     waits for binding. Once Runs record native provenance, member names come from observation, and member
+     refusals happen after the build and before any byte is staged. Keep the
+     ADR-24 `v1` cases, including the legacy alias and conflicting stamps. The `v1` and `v2` parts,
+     including image staging and native child selection for an image index, are done; an executable
+     index is still refused as `engine-capability`. In both, a `versionStamp` is required wherever its
+     value is read, a named stamp or member the Run will not record is refused before the build, and the
+     observed member's digest is still checked against the build subject at binding.
 2. Implement Release publication and readers together. Test root binding, conflicting sources, missing
    or substituted members, legacy missing facts and the distinction between planning and payload checks.
    Test matching revisions with different source tags (ADR-32 §3).
@@ -173,7 +195,7 @@ Deliver the changes in this order:
    1 and signed in attempt 2, and output B prepared in 2 and signed in 3, assembled in attempt 3. Require
    success, with each aggregate entry keeping its own root reference, invocation IDs and local facts. A
    reader that rejects every aggregate, or that transposes the preparation and signing IDs, fails this
-   case. Build the two reader rejection cases below with a test signer under a test trust root that
+   case. Build the three reader rejection cases below with a test signer under a test trust root that
    skips the writer's pre-signing checks, so the root authenticates and only the named reader check can
    refuse it. Each case asserts the refusing check and the field it names, not just the code:
    - Scope: each aggregate-only field in an output-local document, an output-local document without a
@@ -182,6 +204,20 @@ Deliver the changes in this order:
    - Preparation ID: an authenticated output-local root whose signed preparation invocation, and so its
      verified receipt, differs from its `provenance.json` preparation ID. The preparation-ID comparison
      refuses with `verify-failed`; the success case above is the matching control.
+   - Entry facts: a Release with outputs A and B and every root reference, invocation ID and other
+     binding intact, in three variants. B's local record has two named stamps. B's aggregate entry
+     changes one stamp's value, omits one stamp, or adds a third. Request only output A. Release
+     execution's re-check refuses with `verify-failed`, names B and the differing, omitted or added
+     stamp, and stages or streams no byte of A, so a re-check of only the selected output fails this
+     case. The control is the success case above run through Release execution, with B carrying the
+     same two named stamps in both records. Also run the differing-stamp variant through Release
+     planning for B's producer: it returns the aggregate's stamp, reading the signed aggregate and its
+     bound SBOMs (§3). Run planning with a cold cache and record every registry request (manifest,
+     blob or signature lookup). First assert that the planning trace contains the aggregate and bound
+     SBOM reads, so the recorder is on planning's read path. Then assert that no request addresses
+     A's or B's output-local root reference. The same recorder, in the Release execution variants
+     above, must record a request for B's output-local root. The differing-stamp result and absence of
+     output-local root requests record the current limit and change with issue 958.
 
    Test the writer's signing step separately, with no bypass. The signer is a recording double, and
    the publisher is a recording publisher. Prepare and pin a root in attempt 1. The fixture

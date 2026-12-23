@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// The provisioned-provider chart retains its independently reviewed commit pin.
-// Migrating its packaging stream to the maintained release is a separate change.
+// The provisioned-provider and seed PostgreSQL charts retain their independently reviewed
+// commit pin. Migrating their packaging stream to the maintained release is a separate change.
 const nvkeProvisionedChartSource = "nvke-provisioned-provider"
 
 // Local-KVM and TCG overlays retain this release until their own reviewed change.
@@ -59,7 +59,8 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 				t.Fatal(err)
 			}
 			if directory == "nvke" {
-				const chart = "cluster-api-provider-provisioned-chart"
+				const provider = "cluster-api-provider-provisioned-chart"
+				const seed = "seed-postgresql-chart"
 				const runtime = "provisioned-provider-chart-runtime"
 				source := registry.Sources[nvkeProvisionedChartSource]
 				pin := lock.Pins[nvkeProvisionedChartSource]
@@ -74,11 +75,16 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 					}
 				}
 				slices.Sort(consumers)
-				if !slices.Equal(consumers, []string{chart, runtime}) {
-					t.Fatalf("%s consumers: got %v, want [%s %s]", nvkeProvisionedChartSource, consumers, chart, runtime)
+				if want := []string{provider, runtime, seed}; !slices.Equal(consumers, want) {
+					t.Fatalf("%s consumers: got %v, want %v", nvkeProvisionedChartSource, consumers, want)
 				}
-				if got := registry.Components[chart].ToolchainTool; got != runtime {
-					t.Fatalf("%s toolchainTool: got %q, want %q", chart, got, runtime)
+				for _, chart := range []string{provider, seed} {
+					if got := registry.Components[chart].ToolchainTool; got != runtime {
+						t.Fatalf("%s toolchainTool: got %q, want %q", chart, got, runtime)
+					}
+				}
+				if recipe := registry.Components[seed].SourceRecipe; recipe == nil || recipe.CommitVersion != "0.1.2" {
+					t.Fatalf("%s must package chart version 0.1.2", seed)
 				}
 			}
 			if directory == "node-images" {
@@ -125,6 +131,90 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 	}
 }
 
+func TestSeedPostgreSQLPackaging(t *testing.T) {
+	const root = "../../../inputs/catalogs/nvke"
+	bound, err := BindContext(t.Context(), Dir(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := readRegistry(bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := LoadLockContext(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images, err := LoadLockContext(t.Context(), "../../../inputs/catalogs/runtime-dependencies")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := images.Artifacts["seed-postgresql-image"].ImageParentDigest
+	pin := lock.Pins[nvkeProvisionedChartSource]
+	// Match the argument count as well as the text: no expected operand contains spaces.
+	// Native management checks inspect the actual archive from the pinned tree.
+	const helm = `#!/bin/sh
+case "$#:$*" in
+  "3:show chart controller/deploy/charts/postgresql") printf '%s\n' "$METADATA" ;;
+  "5:show values controller/deploy/charts/postgresql --jsonpath {.image.digest}") printf '%s\n' "$DIGEST" ;;
+  "4:package controller/deploy/charts/postgresql --destination charts") printf '%s\n' "$*" > packaged ;;
+  *) printf 'unexpected helm arguments: %s\n' "$*" >&2; exit 2 ;;
+esac
+`
+	const metadata = "name: postgresql\nversion: 0.1.2"
+	const invalidChart = "expected dependency-free postgresql"
+	for _, tc := range []struct{ name, version, metadata, entry, digest, refusal string }{
+		{"pinned", "0.1.2", metadata, "", parent, ""},
+		{"wrong stream", "0.1.3", metadata, "", parent, invalidChart + " 0.1.3"},
+		{"wrong name", "0.1.2", "name: postgres\nversion: 0.1.2", "", parent, invalidChart},
+		{"dependency", "0.1.2", metadata + "\ndependencies:\n- name: other", "", parent, invalidChart},
+		{"dependency lock", "0.1.2", metadata, "Chart.lock", parent, invalidChart},
+		{"vendored charts", "0.1.2", metadata, "charts", parent, invalidChart},
+		{"changed image", "0.1.2", metadata, "", "sha256:" + strings.Repeat("f", 64), "image differs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recipe := *registry.Components["seed-postgresql-chart"].SourceRecipe
+			recipe.CommitVersion = tc.version
+			c := Component{FromSource: true, Tag: pin.Tag, Commit: pin.Commit, SourceRecipe: &recipe}
+			argv, path, err := c.renderedSourceRecipe()
+			if err != nil || path != "charts/postgresql-"+tc.version+".tgz" {
+				t.Fatalf("rendered artifact %q, error %v", path, err)
+			}
+			dir := t.TempDir()
+			chart := filepath.Join(dir, "controller/deploy/charts/postgresql")
+			if err := os.MkdirAll(chart, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			switch tc.entry {
+			case "Chart.lock":
+				if err := os.WriteFile(filepath.Join(chart, tc.entry), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "charts":
+				if err := os.Mkdir(filepath.Join(chart, tc.entry), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "helm"), []byte(helm), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"),
+				"METADATA="+tc.metadata, "DIGEST="+tc.digest)
+			output, err := cmd.CombinedOutput()
+			args, readErr := os.ReadFile(filepath.Join(dir, "packaged"))
+			if tc.refusal != "" {
+				if err == nil || !strings.Contains(string(output), tc.refusal) || !os.IsNotExist(readErr) {
+					t.Fatalf("expected refusal before packaging: %s (%v, %v)", output, err, readErr)
+				}
+			} else if err != nil || readErr != nil || string(args) != "package controller/deploy/charts/postgresql --destination charts\n" {
+				t.Fatalf("expected unmodified chart: %q %s (%v, %v)", args, output, err, readErr)
+			}
+		})
+	}
+}
+
 func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 	release := nvkeReleasePin(t)
 	paths, err := filepath.Glob("../../../inputs/catalogs/node-images/variants/*")
@@ -140,7 +230,7 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			// Frozen image builds must retain the matching composer, whose fixed
 			// binding set predates the three OS configuration packages.
 			switch filepath.Base(path) {
-			case "nvidia-tcg.json", "nvidia-local-kvm.json", "upstream-local-kvm.json", "nvidia-amd64-kvm.json", "native-local-kvm.json", "current-main-doca-ovs.json":
+			case "nvidia-tcg.json", "nvidia-local-kvm.json", "upstream-local-kvm.json", "native-local-kvm.json", "current-main-doca-ovs.json":
 				composer := overlay.Components["nvke-image-inputs"].Component
 				if composer == nil {
 					t.Fatal("frozen image overlay must pin its matching composer")
@@ -154,8 +244,12 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			// Source-role copies follow the release; frozen copies keep their reviewed pins.
 			tag, commit := nvkeFrozenTag, nvkeFrozenCommit
 			tree, epoch := nvkeFrozenTree, nvkeFrozenEpoch
-			if filepath.Base(path) == "ubuntu24.json" {
+			if filepath.Base(path) == "ubuntu24.json" || filepath.Base(path) == "nvidia-amd64-kvm.json" {
 				tag, commit, tree, epoch = release.Tag, release.Commit, release.TreeHash, release.SourceDateEpoch
+			}
+			// Replacing only the disk keeps the base composer, so its fixes reach the nightly.
+			if filepath.Base(path) == "nvidia-amd64-kvm.json" && (len(overlay.Components) != 1 || overlay.Components["nvke-node-image-amd64"].Component == nil) {
+				t.Fatal("AMD64 KVM overlay must replace only the node image")
 			}
 			if filepath.Base(path) == "current-main-doca-ovs.json" {
 				if overlay.Name != "nvke-current-main-doca-ovs" || len(overlay.Components) != 1 || overlay.Components["nvke-image-inputs"].Component == nil {
@@ -199,10 +293,7 @@ func TestNVKENightlyConsumersStayReleaseAligned(t *testing.T) {
 	} {
 		t.Run(tc.directory, func(t *testing.T) {
 			root := filepath.Join("../../../inputs/catalogs", tc.directory)
-			base, err := LoadContext(t.Context(), Dir(root))
-			if err != nil {
-				t.Fatal(err)
-			}
+			base := recordedTestCatalog(t, root)
 			overlay, err := LoadOverlayContext(t.Context(), filepath.Join(root, "variants/nightly-go.json"))
 			if err != nil {
 				t.Fatal(err)

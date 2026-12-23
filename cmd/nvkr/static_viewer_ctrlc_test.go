@@ -27,7 +27,7 @@ func (s *committedViewerScreen) Show() {
 }
 
 func TestGenerationCommitSurvivesReadOnlyViewerCtrlC(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	root := t.TempDir()
 	workflow := filepath.Join(root, ".github", "workflows", "nvkr-run.yml")
 	var committed []byte

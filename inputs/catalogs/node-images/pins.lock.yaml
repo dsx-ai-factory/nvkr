@@ -35,40 +35,40 @@ pins:
     tag: v1.15.0
     treeHash: b9c85948e417d42d7529d2306f1b80db61c629ae
   nvke-cni-calico-source:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-cni-ovn-source:
     commit: 8af51273d52dfa07454435d18d37230e582d797a
     sourceDateEpoch: 1792137152
     tag: v2.4.2
     treeHash: c4a54b0b3b615e5bd6df2d591451d7ab03dffc08
   nvke-doca-ovs-source:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-kubeadm-distro-source:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-node-sysconfig-source:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-os:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   nvke-spire-agent-source:
-    commit: 676e67942b206f4ab4fff02ca8f7a3a5d215850a
-    sourceDateEpoch: 1797293434
-    tag: v0.25.0-rc.5
-    treeHash: f53622ff93ce8ebc632a7a60f955617273ac45fb
+    commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
+    sourceDateEpoch: 1797379604
+    tag: v0.25.0-rc.6
+    treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
   ovn-kubernetes:
     commit: 8af51273d52dfa07454435d18d37230e582d797a
     sourceDateEpoch: 1792137152

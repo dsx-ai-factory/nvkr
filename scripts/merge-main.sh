@@ -76,7 +76,7 @@ check_pipeline() {
     'cmd/**' 'client/**' 'internal/**' 'pkg/**'
     'go.mod' 'go.sum' '.go-version' 'toolchains/**' 'Makefile'
     'scripts/gate-plan-identities.sh' 'scripts/check-plan-index.sh'
-    'scripts/ci-download-modules.sh'
+    'scripts/ci-download-modules.sh' 'scripts/ci-retry-fetch.sh'
     '.github/workflows/merge-gate.yaml'
   )
   local missing merge merges status

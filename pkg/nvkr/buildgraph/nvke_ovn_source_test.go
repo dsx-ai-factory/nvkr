@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -78,6 +79,44 @@ func TestNVKEOVNBuilderPinBindings(t *testing.T) {
 	}
 }
 
+// The upstream 1.4 stream remains independently selectable, even though the
+// maintained image-inputs selection uses the NVIDIA fork. Compile its complete
+// material closure on both architectures without acquiring or building sources.
+func TestNVKEOVNDiagnosticGraphs(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			cat := loadNodeImageCatalog(t)
+			selected := []string{"nvke-cni-ovn-diagnostic", "ovn-kube-ubuntu-diagnostic", "ovn-kubernetes-chart-diagnostic"}
+			resolved, err := buildgraph.Resolve(cat, buildgraph.Selection{Components: selected, Platform: "linux/" + arch})
+			if err != nil {
+				t.Fatal(err)
+			}
+			graph, err := buildgraph.CompileWithRuntimeTools(resolved, nil, fixtureRuntimeProducers(resolved))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var builds []string
+			for _, node := range graph.Nodes {
+				if node.Kind != ir.KindBuild {
+					continue
+				}
+				builds = append(builds, node.Component)
+				if node.Platform != "linux/"+arch {
+					t.Fatalf("diagnostic producer platform = %q", node.Platform)
+				}
+				if node.Component == "nvke-cni-ovn-diagnostic" &&
+					(len(node.Materials) != 2 || node.Materials[0].Binding != "ovn-chart" || node.Materials[1].Binding != "ovn-image") {
+					t.Fatalf("diagnostic bundle lost its chart/image materials: %+v", node.Materials)
+				}
+			}
+			slices.Sort(builds)
+			if !slices.Equal(builds, selected) {
+				t.Fatalf("diagnostic builds = %v, want %v", builds, selected)
+			}
+		})
+	}
+}
+
 func loadOVNForkCatalog(t *testing.T) *catalog.Catalog {
 	t.Helper()
 	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/ovn/nvidia"))
@@ -126,10 +165,7 @@ func TestNVKEOVNForkLocalDiskSelection(t *testing.T) {
 	}, fixtureRuntimeProducers(resolved)); err != nil {
 		t.Fatal(err)
 	}
-	profiles, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	profiles := nvkefixture.Catalog(t)
 	profile := profiles.Components["nvke-local-profiles-nvidia"]
 	raw, err := os.ReadFile("../../../inputs/catalogs/nvke/patches/local-profile.patch")
 	if err != nil {

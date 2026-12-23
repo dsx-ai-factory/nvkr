@@ -171,7 +171,7 @@ func assertNoPrivateToolchainPreparation(t *testing.T, bundle *GeneratedBundle) 
 
 func TestMaintainedNamedPrivateImageCredentialBoundary(t *testing.T) {
 	// The combined and nightly bundles share their assertions with
-	// TestMaintainedGitHubBundles. Keep both disk-family namespaces covered too.
+	// checkMaintainedGitHubBundle. Keep both disk-family namespaces covered too.
 	nvkeSplitRepository(t)
 	for _, bundleName := range []string{"disks", "disks-ubuntu24"} {
 		t.Run(bundleName, func(t *testing.T) {

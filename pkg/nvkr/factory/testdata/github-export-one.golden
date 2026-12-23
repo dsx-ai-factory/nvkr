@@ -16,7 +16,7 @@ runs:
     - name: 'Install NVKR runner'
       run: |
         set -eu
-        export CGO_ENABLED=0 GOBIN="$RUNNER_TEMP/nvkr-runner"
+        export GOTOOLCHAIN=local CGO_ENABLED=0 GOBIN="$RUNNER_TEMP/nvkr-runner"
         go install -trimpath -ldflags '-X main.version=test -X main.commit=deadbeef' ./cmd/nvkr
         mv "$GOBIN/nvkr" nvkr-exec
       shell: bash -e {0}
@@ -32,6 +32,7 @@ runs:
         if-no-files-found: error
         retention-days: 7
         nvkr-ci-storage-write-token: ${{ inputs.nvkr-ci-storage-write-token }}
+      id: nvkr-runner
 inputs:
   runner-artifact:
     description: Same-Run helper artifact name
@@ -39,6 +40,10 @@ inputs:
   nvkr-ci-storage-write-token:
     description: Dedicated private CI credential, forwarded only to its transfer steps
     required: true
+outputs:
+  runner-pin:
+    description: Same-Run carrier and executable SHA-256
+    value: ${{ steps.nvkr-runner.outputs.runner-pin }}
 --- .github/nvkr-run/actions/ci-bootstrap-download/action.yml
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
@@ -56,146 +61,175 @@ inputs:
   path:
     description: Original generated transport setting path
     required: false
-  pattern:
-    description: Original generated transport setting pattern
-    required: false
-  merge-multiple:
-    description: Original generated transport setting merge-multiple
-    required: false
-  if-no-files-found:
-    description: Original generated transport setting if-no-files-found
-    required: false
-  include-hidden-files:
-    description: Original generated transport setting include-hidden-files
-    required: false
-  retention-days:
-    description: Original generated transport setting retention-days
-    required: false
-  run-id:
-    description: Original generated transport setting run-id
-    required: false
-  attempt:
-    description: Original generated transport setting attempt
-    required: false
 outputs:
   download-path:
-    description: Requested private transfer destination
-    value: ${{ inputs.path }}
+    description: Verified runner destination
+    value: .
 runs:
   using: composite
   steps:
-    - name: Provision the pinned Go bootstrap
-      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-      with:
-        go-version-file: .go-version
-        cache: "false"
-    - name: Build private transport helper
-      shell: bash
-      env:
-        GOTOOLCHAIN: local
-      run: |-
-        set +x +v
-        set -eu
-        if [[ "${RUNNER_TEMP:-}" != /* ]] || [ ! -d "$RUNNER_TEMP" ] || ! command -v go >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
-          printf 'NVKR-E-ENGINE-CAPABILITY: private bootstrap requires a runner temporary directory, Go and timeout\n' >&2
-          exit 29
-        fi
-        cache=$(mktemp -d "$RUNNER_TEMP/nvkr-ci-bootstrap-XXXXXXXX") || {
-          printf 'NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed\n' >&2
-          exit 21
-        }
-        cleanup() { chmod -R u+w "$cache" && rm -rf -- "$cache"; }
-        trap 'cleanup || { printf "%s\n" "NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed" >&2; exit 21; }' EXIT
-        canceled=0 child=''
-        cancel() { canceled=1; if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || :; fi; }
-        trap cancel INT TERM
-        env -i PATH="$PATH" HOME="${HOME:-}" ${TMPDIR+TMPDIR="$TMPDIR"} ${GOROOT+GOROOT="$GOROOT"} \
-          CGO_ENABLED=0 GOTOOLCHAIN=local GOENV=off GOWORK=off GOCACHE="$cache/build" GOMODCACHE="$cache/modules" \
-          timeout --kill-after=5s 900s bash -eu -s -- "$cache" "$PWD/.nvkr/ci-bootstrap/nvkr-exec" '-X main.version=test -X main.commit=deadbeef' <<'SH' &
-        cache=$1 output=$2 linker=$3
-        # Keep the group leader alive until timeout escalates, even if Go exits on TERM.
-        trap 'sleep 10' INT TERM
-        download() {
-          for attempt in 1 2 3; do
-            if go mod download "$@" </dev/null > "$cache/download.json"; then cat "$cache/download.json"; return 0; fi
-          done
-          return 1
-        }
-        regular_manifest() { [ ! -L "$1" ] && [ -f "$1" ] && [ "$(wc -c < "$1")" -le 4194304 ]; }
-        mkdir "$cache/inputs" "$cache/original"
-        for name in go.mod go.sum; do
-          regular_manifest "$name"
-          cp "$name" "$cache/original/$name"
-          chmod 400 "$cache/original/$name"
-          cp "$name" "$cache/inputs/$name"
-        done
-        check_manifests() {
-          for name in go.mod go.sum; do
-            regular_manifest "$name" && regular_manifest "$cache/inputs/$name" || return 1
-            cmp "$cache/original/$name" "$name" && cmp "$cache/original/$name" "$cache/inputs/$name" || return 1
-          done
-        }
-        modfile="-modfile=$cache/inputs/go.mod"
-        download "$modfile"
-        check_manifests
-        mkdir -p "${output%/*}"
-        GOPROXY=off GOSUMDB=off go build -mod=readonly "$modfile" -trimpath -ldflags "$linker" -o "$output" ./cmd/nvkr </dev/null || exit 1
-        check_manifests
-        SH
-        child=$!
-        if [ "$canceled" -eq 1 ]; then cancel; fi
-        result=0
-        while :; do
-          wait "$child" && { result=0; break; } || result=$?
-          # A trap interrupts wait; retain caches and wait again until timeout exits.
-          if [ "$canceled" -eq 0 ] || ! kill -0 "$child" 2>/dev/null; then break; fi
-        done
-        child=''
-        if ! cleanup && ! cleanup; then result=1; fi
-        trap - EXIT
-        if [ "$canceled" -eq 1 ]; then result=143; fi
-        case "$result" in
-          0) ;;
-          124|137|143|130) printf 'NVKR-E-TIMEOUT: private bootstrap acquisition or compilation canceled or timed out\n' >&2; exit 31 ;;
-          *) printf 'NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed\n' >&2; exit 21 ;;
-        esac
-    - name: Create a fresh locator directory
-      id: directory
-      shell: bash
-      run: |-
-        set -eu
-        directory=$(mktemp -d "$RUNNER_TEMP/nvkr-ci-index.XXXXXX")
-        printf 'path=%s\n' "$directory" >> "$GITHUB_OUTPUT"
-    - name: Download metadata and private locators
-      shell: bash
-      env:
-        NVKR_CI_REPOSITORY_TOKEN: ${{ github.token }}
-        NVKR_CI_INDEX: ${{ steps.directory.outputs.path }}
-        NVKR_CI_NAME: ${{ inputs.name }}
-        NVKR_CI_PATTERN: ${{ inputs.pattern }}
-        NVKR_CI_MERGE: ${{ inputs.merge-multiple || 'false' }}
-        NVKR_CI_RUN: ${{ inputs.run-id }}
-        NVKR_CI_ATTEMPT: ${{ inputs.attempt }}
-      run: |-
-        set -eu
-        allow_earlier=true
-        if [ -n "$NVKR_CI_RUN" ]; then allow_earlier=false; fi
-        exec ./.nvkr/ci-bootstrap/nvkr-exec factory github ci-fetch-locators --index-dir "$NVKR_CI_INDEX" --name "$NVKR_CI_NAME" --pattern "$NVKR_CI_PATTERN" --merge-multiple="$NVKR_CI_MERGE" --run-id "$NVKR_CI_RUN" --attempt "$NVKR_CI_ATTEMPT" --allow-earlier-attempts="$allow_earlier"
-    - name: Restore metadata and private payloads
+    - name: Pull and verify private NVKR runner
       shell: bash
       env:
         NVKR_CI_STORAGE_TOKEN: ${{ inputs.nvkr-ci-storage-read-token }}
         NVKR_CI_REPOSITORY_TOKEN: ${{ github.token }}
         NVKR_CI_STORAGE_USER: ${{ env.NVKR_CI_STORAGE_READ_USER }}
-        NVKR_CI_INDEX: ${{ steps.directory.outputs.path }}
-        NVKR_CI_DESTINATION: ${{ inputs.path }}
-        NVKR_CI_RUN: ${{ inputs.run-id }}
-        NVKR_CI_ATTEMPT: ${{ inputs.attempt }}
+        NVKR_CI_NAME: ${{ inputs.name }}
+        NVKR_CI_PATH: ${{ inputs.path }}
       run: |-
-        set -eu
-        allow_earlier=true
-        if [ -n "$NVKR_CI_RUN" ]; then allow_earlier=false; fi
-        exec ./.nvkr/ci-bootstrap/nvkr-exec factory github ci-download --index-dir "$NVKR_CI_INDEX" --destination "${NVKR_CI_DESTINATION:-.}" --run-id "$NVKR_CI_RUN" --attempt "$NVKR_CI_ATTEMPT" --allow-earlier-attempts="$allow_earlier"
+        set +x +v
+        set -Eeuo pipefail
+        umask 077
+        fail() { printf '%s\n' 'NVKR-E-VERIFY-FAILED: private runner verification failed' >&2; exit 22; }
+        unavailable() { printf 'NVKR-E-ENGINE-CAPABILITY: %s\n' "$1" >&2; exit 29; }
+        require_tools() {
+          local tool
+          for tool in "$@"; do
+            command -v "$tool" >/dev/null || unavailable "missing runner tool: $tool"
+          done
+        }
+        trap fail ERR
+        [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_SERVER_URL:-}" == https://github.com ]] || unavailable "expected GitHub.com Actions"
+        [[ -n "${GITHUB_REPOSITORY:-}" && -n "${NVKR_CI_NAME:-}" ]] || unavailable "missing repository or runner name"
+        [[ "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]*$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]*$ ]] || unavailable "invalid Run context"
+        require_tools jq sha256sum tr
+        fetch_failed() { printf '%s\n' 'NVKR-E-FETCH-FAILED: private runner download failed' >&2; exit 20; }
+        untrusted() { printf '%s\n' 'NVKR-E-TRUST-POLICY-MISSING: private runner access policy not satisfied' >&2; exit 25; }
+        require_tools curl tar base64 mktemp rm awk sleep wc cat ln mv
+        [[ -n "${RUNNER_TEMP:-}" && -n "${GITHUB_REPOSITORY_ID:-}" ]] || unavailable "missing GitHub runner context"
+        [[ "${NVKR_CI_PATH:-}" == . ]] || unavailable "runner destination must be ".
+        [[ -n "${NVKR_CI_REPOSITORY_TOKEN:-}" ]] || untrusted
+        [[ "${NVKR_RUNNER_PIN:-}" =~ ^([0-9a-f]{64}):([0-9a-f]{64})$ ]] || fail
+        manifest=sha256:${BASH_REMATCH[1]}
+        binary=${BASH_REMATCH[2]}
+        tmp=$(mktemp -d "$RUNNER_TEMP/nvkr-runner.XXXXXXXX")
+        stage=
+        trap 'rm -rf -- "$tmp" ${stage:+"$stage"}' EXIT
+        repo=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+        package=${repo#*/}/ci-artifacts
+        owner=${GITHUB_REPOSITORY%/*}
+        user=${NVKR_CI_STORAGE_USER:-}
+        token=${NVKR_CI_STORAGE_TOKEN:-}
+        platform=false
+        retry_budget=300
+        slept=0
+        [[ -n "$user" && ${#user} -le 256 && ! "$user" =~ [:[:space:][:cntrl:]] ]] || untrusted
+        for credential in "$token" "$NVKR_CI_REPOSITORY_TOKEN"; do
+          [[ -n "$credential" && ${#credential} -le 16384 && ! "$credential" =~ [[:space:][:cntrl:]] ]] || untrusted
+        done
+        # Read a header from the final response only; --location dumps every hop.
+        # A repeated header yields a value that no caller accepts.
+        header() {
+          awk -v name="$1" '/^HTTP\// {value = ""; count = 0}
+            {colon = index($0, ":")}
+            colon > 1 && tolower(substr($0, 1, colon - 1)) == name {
+              value = substr($0, colon + 1); sub(/^[ \t]+/, "", value); sub(/[ \t\r]+$/, "", value); count++
+            }
+            END {print (count > 1 ? "repeated" : value)}' "$tmp/headers"
+        }
+        # RFC 9110 Retry-After is delay seconds or an HTTP-date. Measure a date
+        # against the same response's Date header, falling back to the local clock.
+        # Collect the parses: jq 1.6 lets a streamed try swallow a later error.
+        retry_date() {
+          LC_ALL=C jq -nr --arg at "$1" --arg date "$(header date)" '
+            def epoch: . as $value |
+              [("%a, %d %b %Y %H:%M:%S GMT", "%A, %d-%b-%y %H:%M:%S GMT", "%a %b %e %H:%M:%S %Y") as $format |
+                try ($value | strptime($format) | mktime)] | if length == 0 then error("invalid HTTP date") else .[0] end;
+            ($at | epoch) - (if $date == "" then now | floor else $date | epoch end) | if . < 0 then 0 else . end'
+        }
+        # The first argument names the refusal for a 404: fetch_failed or untrusted.
+        get() {
+          local missing=$1 auth=$2 output=$3 status delay wait
+          shift 3
+          for delay in 2 4 8 0; do
+            if status=$(printf 'Authorization: %s\n' "$auth" | curl -q --fail --silent --proto '=https' \
+                --connect-timeout 10 --max-time 120 --header @- --output "$tmp/$output" \
+                --dump-header "$tmp/headers" --write-out '%{http_code}' "$@"); then
+              [[ "$status" == 200 ]] || fetch_failed
+              return 0
+            else
+              [[ $? == 22 ]] || fetch_failed
+              [[ "$status" != 404 ]] || "$missing"
+              [[ $delay != 0 ]] || fetch_failed
+            fi
+            case "$status" in
+              429) delay=$((delay * 30)) ;;
+              500|502|503|504) ;;
+              *) fetch_failed ;;
+            esac
+            wait=$(header retry-after)
+            if [[ -n "$wait" && ! "$wait" =~ ^[0-9]+$ ]]; then
+              wait=$(retry_date "$wait") || fetch_failed
+            fi
+            if [[ -n "$wait" ]]; then
+              # Bound the digits after leading zeros, so 0007 is 7 and 0121 still exceeds the cap.
+              [[ "$wait" =~ ^0*([0-9]{1,3})$ ]] || fetch_failed
+              wait=$((10#${BASH_REMATCH[1]}))
+              if (( wait > delay )); then delay=$wait; fi
+            fi
+            [[ $delay -le 120 ]] && (( slept + delay <= retry_budget )) || fetch_failed
+            slept=$((slept + delay))
+            sleep "$delay"
+          done
+        }
+        api() {
+          get "$1" "Bearer $2" "$3" --max-time 30 --max-filesize 1048576 \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/$4"
+        }
+        api fetch_failed "$NVKR_CI_REPOSITORY_TOKEN" source "repos/$GITHUB_REPOSITORY"
+        kind=$(jq -er --arg owner "$owner" --argjson platform "$platform" '
+          def private: .private == true and ((has("visibility") | not) or .visibility == "private" or .visibility == "internal");
+          select((.id | tostring) == env.GITHUB_REPOSITORY_ID and .full_name == env.GITHUB_REPOSITORY and
+            .owner.login == $owner and ($platform == false or private)) |
+          if .owner.type == "Organization" then "orgs" elif .owner.type == "User" then "users" else empty end' "$tmp/source") || untrusted
+        # ADR-18: a package the storage credential cannot see is an access refusal, not a transport failure.
+        api untrusted "$token" package "$kind/$owner/packages/container/${package%/*}%2Fci-artifacts"
+        jq -e --arg name "$package" --arg owner "$owner" --argjson platform "$platform" '
+          .name == $name and .package_type == "container" and (.owner.login | ascii_downcase) == ($owner | ascii_downcase) and
+          (.visibility == "private" or .visibility == "internal") and
+          (.repository == null or ($platform and (.repository |
+            (.id | type == "number" and . > 0 and . == floor) and (.full_name | test("^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$")) and
+            .private == true and ((has("visibility") | not) or .visibility == "private" or .visibility == "internal"))))' "$tmp/package" >/dev/null || untrusted
+        basic=$(printf '%s:%s' "$user" "$token" | base64 | tr -d '\n')
+        get fetch_failed "Basic $basic" token --max-filesize 65536 "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo/ci-artifacts:pull"
+        bearer=$(jq -er '.token | select(type == "string" and length > 0 and (test("[[:cntrl:]]") | not))' "$tmp/token")
+        registry="https://ghcr.io/v2/$repo/ci-artifacts"
+        fetch() {
+          local digest=$1 output=$2 limit=$3 endpoint=$4
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail
+          get fetch_failed "Bearer $bearer" "$output" --location --max-redirs 3 --max-filesize "$limit" \
+            --header 'Accept: application/vnd.oci.image.manifest.v1+json, application/octet-stream' \
+            "$registry/$endpoint/$digest"
+          printf '%s  %s\n' "${digest#sha256:}" "$tmp/$output" | sha256sum -c - >/dev/null
+        }
+        fetch "$manifest" manifest 1048576 manifests
+        layer=$(jq -er 'select(.schemaVersion == 2 and .mediaType == "application/vnd.oci.image.manifest.v1+json" and
+          .config.mediaType == "application/vnd.oci.image.config.v1+json" and (.layers | length) == 1 and
+          .layers[0].mediaType == "application/vnd.nvkr.ci-carrier.chunk.v1+octet-stream") | .layers[0].digest' "$tmp/manifest")
+        config=$(jq -er '.config.digest' "$tmp/manifest")
+        fetch "$config" config 1048576 blobs
+        size=$(jq -er --argjson bytes "$(wc -c < "$tmp/config")" 'select(.config.size == $bytes) |
+          .layers[0].size | select(type == "number" and . > 0 and . <= 1073741824 and . == floor)' "$tmp/manifest")
+        jq -e --arg digest "$layer" --argjson size "$size" --args '
+          (.config.Labels["nvkr.dev/ci-carrier"] | fromjson) |
+          .schemaVersion == "nvkr.dev/ci-carrier/v2" and .archiveDigest == $digest and .archiveSize == $size and .paths == ($ARGS.positional | sort) and
+          .request.repository == env.GITHUB_REPOSITORY and .request.runId == env.GITHUB_RUN_ID and
+          .request.name == env.NVKR_CI_NAME and (.request.attempt | test("^[1-9][0-9]*$")) and
+          (.request.attempt | tonumber) <= (env.GITHUB_RUN_ATTEMPT | tonumber)' nvkr-exec < "$tmp/config" >/dev/null
+        fetch "$layer" runner.tar "$size" blobs
+        test "$(wc -c < "$tmp/runner.tar")" -eq "$size"
+        tar -xOf "$tmp/runner.tar" nvkr-exec > "$tmp/nvkr-exec"
+        test -s "$tmp/nvkr-exec"
+        printf '%s  %s\n' "$binary" "$tmp/nvkr-exec" | sha256sum -c - >/dev/null
+        [[ ! -e nvkr-exec && ! -L nvkr-exec ]] || fail
+        stage=$(mktemp -d ./.nvkr-runner.XXXXXXXX)
+        cat "$tmp/nvkr-exec" > "$stage/nvkr-exec"
+        printf '%s  %s\n' "$binary" "$stage/nvkr-exec" | sha256sum -c - >/dev/null
+        ln -n -- "$stage/nvkr-exec" nvkr-exec || fail
+        if [[ ! -f nvkr-exec || -L nvkr-exec ]]; then
+          [[ ! nvkr-exec/nvkr-exec -ef "$stage/nvkr-exec" ]] || rm -f -- nvkr-exec/nvkr-exec
+          fail
+        fi
 --- .github/nvkr-run/actions/ci-download/action.yml
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
@@ -337,6 +371,9 @@ outputs:
   artifact-digest:
     description: Locator index artifact-digest
     value: ${{ steps.index.outputs.artifact-digest }}
+  runner-pin:
+    description: Private runner manifest and executable SHA-256
+    value: ${{ steps.pin.outputs.runner-pin }}
 runs:
   using: composite
   steps:
@@ -374,6 +411,42 @@ runs:
         include-hidden-files: "true"
         if-no-files-found: error
         retention-days: ${{ inputs.retention-days || '7' }}
+    - name: Record private runner digests
+      id: pin
+      if: ${{ success() && startsWith(inputs.name, 'nvkr-exec-') }}
+      env:
+        NVKR_CI_LOCATOR: ${{ steps.store.outputs.locator_path }}
+        NVKR_CI_NAME: ${{ inputs.name }}
+      shell: bash
+      run: |-
+        set +x +v
+        set -Eeuo pipefail
+        umask 077
+        fail() { printf '%s\n' 'NVKR-E-VERIFY-FAILED: private runner verification failed' >&2; exit 22; }
+        unavailable() { printf 'NVKR-E-ENGINE-CAPABILITY: %s\n' "$1" >&2; exit 29; }
+        require_tools() {
+          local tool
+          for tool in "$@"; do
+            command -v "$tool" >/dev/null || unavailable "missing runner tool: $tool"
+          done
+        }
+        trap fail ERR
+        [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_SERVER_URL:-}" == https://github.com ]] || unavailable "expected GitHub.com Actions"
+        [[ -n "${GITHUB_REPOSITORY:-}" && -n "${NVKR_CI_NAME:-}" ]] || unavailable "missing repository or runner name"
+        [[ "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]*$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]*$ ]] || unavailable "invalid Run context"
+        require_tools jq sha256sum tr
+        [[ -n "${NVKR_CI_LOCATOR:-}" && -n "${GITHUB_OUTPUT:-}" ]] || fail
+        [[ -f nvkr-exec && ! -L nvkr-exec && -s nvkr-exec ]] || fail
+        reference=$(jq -er 'select(.request.repository == env.GITHUB_REPOSITORY and
+          .request.runId == env.GITHUB_RUN_ID and .request.attempt == env.GITHUB_RUN_ATTEMPT and
+          .request.name == env.NVKR_CI_NAME) | .reference' "$NVKR_CI_LOCATOR")
+        jq -e '.archiveSize | type == "number" and . > 0 and . <= 1073741824 and . == floor' "$NVKR_CI_LOCATOR" >/dev/null ||
+          unavailable "private runner archive exceeds the 1073741824-byte single-layer pull limit"
+        package=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+        digest=${reference##*@sha256:}
+        [[ "$reference" == "ghcr.io/$package/ci-artifacts@sha256:$digest" && "$digest" =~ ^[0-9a-f]{64}$ ]] || fail
+        binary=$(sha256sum nvkr-exec)
+        printf 'runner-pin=%s:%s\n' "$digest" "${binary%% *}" >> "$GITHUB_OUTPUT"
 --- .github/nvkr-run/actions/jobs/preflight-images-ubuntu-latest/part-1/action.yml
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
@@ -829,6 +902,9 @@ jobs:
         with:
           runner-artifact: 'nvkr-exec-ubuntu-latest'
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
+        id: nvkr-runner
+    outputs:
+      runner-pin: ${{ steps.nvkr-runner.outputs.runner-pin }}
   preflight-images-ubuntu-latest:
     name: 'Observe image reader availability (ubuntu-latest)'
     runs-on: 'ubuntu-latest'
@@ -841,17 +917,16 @@ jobs:
         uses: ./.github/nvkr-run/actions/jobs/preflight-images-ubuntu-latest/part-1
         with:
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+        env:
+          NVKR_RUNNER_PIN: ${{ needs['build-runner-ubuntu-latest'].outputs.runner-pin }}
       - name: Observe exact image manifests
         timeout-minutes: 3
         run: ./nvkr-exec factory github preflight-images --plan .github/nvkr-run/plan.json --runner ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
   nvkr-process-other-fetch-kubectl-other-bu-e8e777343d40:
     name: 'Build and prepare other'
     runs-on: 'ubuntu-latest'
     timeout-minutes: 360
-    needs: [preflight-images-ubuntu-latest]
+    needs: [build-runner-ubuntu-latest, preflight-images-ubuntu-latest]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *checkout-workflow-source
@@ -862,6 +937,8 @@ jobs:
         with:
           runner-artifact: 'nvkr-exec-ubuntu-latest'
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+        env:
+          NVKR_RUNNER_PIN: ${{ needs['build-runner-ubuntu-latest'].outputs.runner-pin }}
       - &operation-execute-node-part-1
         name: execute node part-1
         uses: ./.github/nvkr-run/actions/shared/execute-node
@@ -911,7 +988,7 @@ jobs:
     name: 'Acquire pinned cosign'
     runs-on: 'ubuntu-latest'
     timeout-minutes: 60
-    needs: [preflight-images-ubuntu-latest]
+    needs: [build-runner-ubuntu-latest, preflight-images-ubuntu-latest]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *checkout-workflow-source
@@ -924,7 +1001,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-other'
     runs-on: 'ubuntu-latest'
     timeout-minutes: 240
-    needs: [nvkr-process-other-fetch-kubectl-other-bu-e8e777343d40, nvkr-tool-cosign]
+    needs: [build-runner-ubuntu-latest, nvkr-process-other-fetch-kubectl-other-bu-e8e777343d40, nvkr-tool-cosign]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -964,7 +1041,7 @@ jobs:
     name: 'Build and prepare tools'
     runs-on: 'ubuntu-latest'
     timeout-minutes: 360
-    needs: [preflight-images-ubuntu-latest]
+    needs: [build-runner-ubuntu-latest, preflight-images-ubuntu-latest]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     steps:
       - *checkout-workflow-source
@@ -982,7 +1059,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-tools'
     runs-on: 'ubuntu-latest'
     timeout-minutes: 240
-    needs: [nvkr-process-tools-fetch-containerd-tools-e03cc8df6a7e, nvkr-tool-cosign]
+    needs: [build-runner-ubuntu-latest, nvkr-process-tools-fetch-containerd-tools-e03cc8df6a7e, nvkr-tool-cosign]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -1001,7 +1078,7 @@ jobs:
     name: 'Assemble, publish, sign and verify release'
     runs-on: 'ubuntu-latest'
     timeout-minutes: 240
-    needs: [nvkr-process-attest-sboms-output-other-pu-717d3c72ef80, nvkr-process-attest-sboms-output-tools-pu-51854c90a20f]
+    needs: [build-runner-ubuntu-latest, nvkr-process-attest-sboms-output-other-pu-717d3c72ef80, nvkr-process-attest-sboms-output-tools-pu-51854c90a20f]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:

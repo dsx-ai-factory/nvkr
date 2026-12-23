@@ -16,7 +16,7 @@ consumers move together. Producer keys and pins keep their existing contracts.
 | [`capnico`](capnico/registry.yaml) | Cluster API provider for NICo; its own upstream repository and release selection |
 | [`kubernetes-conformance`](kubernetes-conformance/registry.yaml) | Kubernetes test-version cohorts and Hydrophone; selected independently of the NVKE controller release |
 | [`local-path-provisioner`](local-path-provisioner/registry.yaml) | Rancher provisioner release, chart and helper-image pins |
-| [`management-clusters`](management-clusters/README.md) | Shared management recipe tree, `site-capnico` config and native AICR v1.5.0 producers; Definition wiring and the seed config are pending |
+| [`management-clusters`](management-clusters/README.md) | Shared management recipe tree and native AICR v1.5.0 producers; the release composite selects `seed-provisioned` and `site-capnico` |
 | [`nico`](nico/registry.yaml) | Infra-controller release with NICo/Core/Flow products; independent of NVKE |
 | [`nvidia-workload-identity`](nvidia-workload-identity/registry.yaml) | DSX IMDS NodeAttestor agent executable; independently pinned WLI source and builders, shared action declarations; independent build-only bundle outside NVKE composite membership |
 | [`node-images`](node-images/registry.yaml) | OS-image material and builder cohorts, with release and diagnostic variants and ordered overlays |
@@ -56,8 +56,10 @@ regenerate those copies and their predecessor bindings after editing their owner
 [ADR-34](../../docs/adr/0034-management-cluster-bundle-inputs.md) assigns one shared external AICR tree to
 `management-clusters/recipes/` and one config per bundle to `management-clusters/configs/`. The [catalog guide](management-clusters/README.md) describes the implemented site config
 and its fixture checks. The producer registry and lock stay at that catalog's root;
-a fixture inventory belongs in `testdata/`, outside captured recipe files. Product owners review recipe
-values, bindings, install order and roles; NVKR maintainers own tool pins and execution contracts.
+a fixture inventory belongs in `testdata/`, outside captured recipe files.
+[CODEOWNERS](../../.github/CODEOWNERS) requests review from `@dsx-ai-factory/nvke-write` for recipe
+and config changes, including values, bindings, install order and roles. NVKR maintainers own tool pins and
+execution contracts.
 
 Declared `files` subtrees are excluded from producer-registry discovery, including maintenance. A non-NVKR
 `recipes/registry.yaml` is read as AICR data; an NVKR registry inside an owned subtree is rejected as an

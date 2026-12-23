@@ -92,7 +92,7 @@ func TestLocalPresentationModeAdmissionBeforeInputs(t *testing.T) {
 }
 
 func TestLocalPresentationModesPreserveOwningOutcome(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	for _, ownerCode := range []e.Code{"", e.CodeBuildFailed, e.CodeTimeout} {
 		for _, mode := range []string{"plain", "json", "tui"} {
 			t.Run(string(ownerCode)+"/"+mode, func(t *testing.T) {
@@ -159,7 +159,7 @@ func TestLocalPresentationModesPreserveOwningOutcome(t *testing.T) {
 }
 
 func TestLocalJSONDiagnosticsAndFrozenRequirements(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestLocalJSONDiagnosticsAndFrozenRequirements(t *testing.T) {
 }
 
 func TestLocalDryRunTUIUsesStaticViewerAndNoColor(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	for _, envColor := range []bool{false, true} {
 		t.Run(map[bool]string{false: "flag", true: "environment"}[envColor], func(t *testing.T) {
 			if envColor {
@@ -240,7 +240,7 @@ func TestLocalDryRunTUIUsesStaticViewerAndNoColor(t *testing.T) {
 }
 
 func TestLocalAutoDryRunStaysPlainOnEligibleTerminal(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	var out bytes.Buffer
 	execute := func(_ context.Context, prepared *lifecycle.PreparedRun, options lifecycle.LocalOptions) (*lifecycle.Run, error) {
 		if !options.DryRun || options.Stdout != &out {
@@ -274,7 +274,7 @@ func (w failingRunWriter) Write(raw []byte) (int, error) {
 }
 
 func TestCheckedLocalResultFailurePreservesRetainedOutcome(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	owner := e.New(e.CodeImmutableViolation, "private cleanup failure")
 	for _, jsonMode := range []bool{false, true} {
 		for _, cleanupFailure := range []bool{false, true} {
@@ -310,7 +310,7 @@ func TestCheckedLocalResultFailurePreservesRetainedOutcome(t *testing.T) {
 }
 
 func TestLocalPresentationFailureDoesNotReplaceBuildCode(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	owner := e.New(e.CodeBuildFailed, "producer failed")
 	reporting := e.New(e.CodePreflightFailed, "terminal failed")
 	var out bytes.Buffer
@@ -330,7 +330,7 @@ func TestLocalPresentationFailureDoesNotReplaceBuildCode(t *testing.T) {
 }
 
 func TestLocalJSONResultIsDeterministicAndCleanupDistinct(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "summary-test")
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +356,7 @@ func TestLocalJSONResultIsDeterministicAndCleanupDistinct(t *testing.T) {
 }
 
 func TestLocalJSONResultRejectsUnknownOwnerDescriptionsBeforeWriting(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	prepared, err := lifecycle.PrepareFiles(t.Context(), "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "projection-test")
 	if err != nil {
 		t.Fatal(err)
@@ -404,7 +404,7 @@ func TestLocalJSONRejectedInputReportsNoInventedAttempt(t *testing.T) {
 }
 
 func TestLocalPresentationForwardsVerbose(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	for _, verbose := range []bool{false, true} {
 		name := "default"
 		if verbose {

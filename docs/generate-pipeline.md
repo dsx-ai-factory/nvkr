@@ -755,6 +755,21 @@ and `file@project` are not allowed. The provider project's `ci_config_path` must
 It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
 Any other value returns `verify-failed`.
 
+To keep operator-internal jobs out of a public export, use a separate project-local root and Environment
+for each tree. For example, keep an internal root and its Environment out of the export, and ship a
+public root and example Environment. Set each Environment's `gitlab.ciConfigPath` to its own root.
+Configure each GitLab project's `ci_config_path` to match. The internal root can use the `bridge` layout
+for its repository jobs. The public root can use `single-include`. Create each selected root before
+generation as a regular file at a clean relative path outside `.gitlab/nvkr-run/`, without symlinks in
+the path. Generate and review each tree's bundle with its matching Environment. Both use the fixed
+`.gitlab/nvkr-run/` namespace; different CI root paths do not create separate bundle namespaces in one
+tree. Generate the public tree's bundle from its public Environment rather than copying the internal
+bundle unchanged. Review the generated Plan for internal configuration before exporting. The export
+owner must exclude the internal root, Environment, and other internal files. Choosing a CI path does not
+perform the export. The `bridge` layout refuses root-level `include` and a second trigger, including in
+hidden templates. Same-root optional includes are not supported. This approach uses separate roots.
+Generation alone does not prove hosted execution.
+
 Create the selected operator-owned root before the first generation, including for the default layout.
 Select the root layout with `gitlab.rootLayout`. The default `single-include` layout remains valid unchanged
 and requires no migration. Keep its root with only one local include of `.gitlab/nvkr-run/pipeline.yml`.

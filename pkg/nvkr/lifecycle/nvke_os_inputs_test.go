@@ -88,9 +88,9 @@ func TestNVKEOSExecutionModesSelectArchitectureSpecificDiskMaterials(t *testing.
 			}
 			if !slices.Equal(build.Components, []string{
 				"dsx-imds-node-attestor-agent",
-				"nvke-agent-diagnostic", "nvke-cni-calico-diagnostic", "nvke-cni-ovn-diagnostic", "nvke-doca-ovs", "nvke-image-inputs-diagnostic", "nvke-kubeadm-distro-diagnostic",
-				"nvke-node-boot", "nvke-node-identity", test.root, "nvke-node-sysconfig", test.patched, "nvke-spire-agent", "ovn-kube-ubuntu-diagnostic",
-				"ovn-kubernetes-chart-diagnostic", test.installer,
+				"nvke-agent-diagnostic", "nvke-cni-calico-diagnostic", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs-diagnostic", "nvke-kubeadm-distro-diagnostic",
+				"nvke-node-boot", "nvke-node-identity", test.root, "nvke-node-sysconfig", test.patched, "nvke-spire-agent", "ovn-kube-ubuntu",
+				"ovn-kubernetes-chart", test.installer,
 			}) {
 				t.Fatalf("selected component graph = %v", build.Components)
 			}

@@ -6,7 +6,7 @@ package observation
 import "slices"
 
 const runtimeIdentityAbsentDetail = "container runtime identity was not observed"
-const runtimeDigestAbsentDetail = "container runtime digest was not observed"
+const runtimeDigestAbsentDetail = "container runtime image ID yields no named digest"
 
 // Each rule reports one missing measurement per snapshot, regardless of how
 // many rows match. These gaps say nothing about whether a list was complete.

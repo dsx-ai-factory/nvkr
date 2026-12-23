@@ -481,11 +481,10 @@ records the remaining limits.
 ## Management-bundle inputs
 
 The [management-cluster catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/management-clusters/README.md)
-contains a shared AICR tree with the `site-capnico` config. Its explicit native
+contains a shared AICR tree with `seed-provisioned` and `site-capnico` configs. Its explicit native
 producers emit an inventory, a resolved recipe file and an architecture-neutral
 OCI bundle. Definitions bind the runtime as a Run-built internal tool. The
-catalog guide describes matching inventory, credentials and fixture checks;
-seed content awaits the PostgreSQL choice in issue 622.
+catalog guide describes matching inventory, credentials and fixture checks.
 
 [ADR-34](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0034-management-cluster-bundle-inputs.md)
 defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
@@ -563,6 +562,8 @@ versionStamp:
 
 These are build inputs, not labels added after the build. For a pinned tag such as `v0.24.1`,
 `.ModuleTag` is `v0.24.1`; `.Version` is `0.24.1`.
+A `vm-image` producer gets no build environment, so the catalog rejects `versionStamp` on it. Packer
+variables take literal values, not stamp templates.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding
 component-specific names to NVKR's environment allowlist:

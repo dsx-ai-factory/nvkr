@@ -49,8 +49,7 @@ name: Merge Gate
 # which means a merge that is individually clean can still break a derived
 # artifact elsewhere in the tree — nothing re-checks the paths the PR did not
 # touch. The push run is that watchdog. Merge groups also check the combined
-# queue commit. Nightly preflight runs only on matching PRs and manual
-# dispatches: a cold toolchain build must not hold up the merge queue.
+# queue commit.
 #
 # This workflow does not establish who can bypass live repository rules; verify
 # bypass grants in repository settings when evaluating merge policy.
@@ -93,7 +92,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # Except for preflight, force every category on outside pull requests.
+    # Force every category on outside pull requests.
     # Path filtering exists to keep PR feedback cheap by diffing against the
     # base; a push to main has no such base, and a watchdog that only re-checks
     # the paths a merge happened to touch would miss exactly the case it is
@@ -101,12 +100,12 @@ jobs:
     # would diff against an empty range, skip every check, and let the gate go
     # green having verified nothing.
     outputs:
-      preflight: ${{ github.event_name == 'workflow_dispatch' && 'true' || github.event_name != 'pull_request' && 'false' || steps.changes.outputs.preflight }}
       management: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.management }}
       demo: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.demo }}
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}
       actions: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.actions }}
       pipeline: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.pipeline }}
+      pins: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.pins }}
       notices: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.notices }}
       docs: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.docs }}
       test-matrix: ${{ steps.test-matrix.outputs.matrix }}
@@ -138,34 +137,6 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           filters: |
-            preflight:
-              # Both native demo selections, their catalogs and Packer bootstrap.
-              - 'inputs/definitions/demo/{amd64,arm64}-nvidia-local-kvm.json'
-              - 'inputs/environments/local-{amd64,arm64}-kvm.json'
-              - 'inputs/catalogs/{capnico,node-images,nvke,ovn/nvidia,runtime-dependencies,tools,tools/packer-runtime}/{registry,pins.lock}.yaml'
-              - 'inputs/catalogs/shared/*.yaml'
-              - 'inputs/catalogs/{nvke,tools}/variants/nightly-go.json'
-              - 'inputs/catalogs/node-images/variants/{native-local-kvm,native-nvidia,nvidia-amd64-kvm}.json'
-              - 'inputs/catalogs/{node-images,nvke,ovn/nvidia,tools}/**/*.{patch,sh,tmpl}'
-              - 'toolchains/nvkr-packer/{Dockerfile,*.sh,*.json}'
-              - 'scripts/nvke-os-plan.jq'
-              - 'demos/nightly-nvke.yaml'
-              - 'demos/nvke/internal/nvkedemo/!(*_test).go'
-              # The preflight test and its configuration helper.
-              - 'demos/nvke/internal/nvkedemo/{e2e,nightly_preflight}_test.go'
-              # Match production plan, compile and local build code, not *_test.go.
-              - 'cmd/nvkr/{factory,factory_local_toolchain,plan_views}.go'
-              - 'pkg/nvkr/{definition,buildgraph,derivedoutput,lifecycle,material,planview,target}/!(*_test).go'
-              - 'pkg/nvkr/factory/{local,compile}!(*_test).go'
-              - 'pkg/nvkr/factory/{build_plan,execute,plan_carrier,validate}.go'
-              # In-repo packages the toolchain coverage comparison imports.
-              - 'pkg/nvkr/{canonical,catalog,execution,ir,errors,internal/heldfile}/!(*_test).go'
-              - 'go.{mod,sum}'
-              - 'demos/nvke/go.{mod,sum}'
-              - '.go-version'
-              - 'Makefile'
-              - '.github/workflows/merge-gate.yaml'
-              - '.github/workflows/nvkr-nightly.yml'
             management:
               - 'inputs/catalogs/management-clusters/**'
               - 'inputs/catalogs/nvke/**'
@@ -174,6 +145,7 @@ jobs:
               - 'inputs/catalogs/runtime-dependencies/**'
               - 'inputs/catalogs/tools/**'
               - 'scripts/*management*'
+              - 'scripts/ci-retry-fetch.sh'
               - 'Makefile'
               - '.github/workflows/merge-gate.yaml'
             demo:
@@ -232,6 +204,18 @@ jobs:
               # `make license-header-check` also covers the stamped files here
               # (dependabot, issue templates, the other workflows).
               - '.github/**'
+            pins:
+              # Cover all authored pairs and the packages and tools used to compile them.
+              - 'inputs/**'
+              - 'internal/**'
+              - 'pkg/**'
+              - 'scripts/**'
+              - 'toolchains/**'
+              - '.github/workflows/merge-gate.yaml'
+              - 'Makefile'
+              - 'go.mod'
+              - 'go.sum'
+              - '.go-version'
             actions:
               - '.github/actionlint.yaml'
               - '.github/workflows/**'
@@ -280,6 +264,7 @@ jobs:
               - 'scripts/check-plan-index.sh'
               # workflows-regen and notices-regen run this download prerequisite.
               - 'scripts/ci-download-modules.sh'
+              - 'scripts/ci-retry-fetch.sh'
               - '.github/workflows/merge-gate.yaml'
             notices:
               # The linked-module set derives from the full import graph of
@@ -290,6 +275,7 @@ jobs:
               - 'THIRD_PARTY_NOTICES.md'
               - 'scripts/gen-notices.sh'
               - 'scripts/ci-download-modules.sh'
+              - 'scripts/ci-retry-fetch.sh'
               - 'internal/gennotices/**'
               - 'go.mod'
               - 'go.sum'
@@ -643,6 +629,80 @@ jobs:
             ${{ runner.temp }}/go-test.jsonl
           retention-days: 7
           if-no-files-found: error
+
+  upstream-pins:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.pins == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Fetch pinned NVKE and Packer sources
+        id: fetch-pins
+        timeout-minutes: 5
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_COUNT: '0'
+          GIT_TERMINAL_PROMPT: '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Accept only full commits. The checkout cannot select the network destinations.
+          nvke=$(yq -er '.pins.nvke.commit' inputs/catalogs/nvke/pins.lock.yaml)
+          deploy=$(yq -er '.pins."nvke-deploy".commit' inputs/catalogs/nvke/pins.lock.yaml)
+          runtime=$(yq -er '.pins."nvkr-runtime".commit' inputs/catalogs/tools/packer-runtime/pins.lock.yaml)
+          for pin in "$nvke" "$deploy" "$runtime"; do
+            [[ $pin =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid source commit' >&2; exit 1; }
+          done
+          fetch() {
+            local directory=$1 repo=$2 status
+            shift 2
+            for attempt in 1 2; do
+              if timeout --kill-after=5s 60s git -C "$directory" -c credential.helper= fetch \
+                --depth=1 --no-tags --no-recurse-submodules --no-write-fetch-head -- \
+                "https://github.com/dsx-ai-factory/$repo.git" "$@" 2>"$RUNNER_TEMP/fetch.log"; then
+                return 0
+              else
+                status=$?
+              fi
+              cat "$RUNNER_TEMP/fetch.log" >&2
+              if [[ $attempt == 2 ]] || { [[ $status != 124 ]] &&
+                ! grep -Eiq 'timed out|timeout|connection reset|early EOF|HTTP [5][0-9]{2}|error: 5[0-9]{2}|could not resolve host' "$RUNNER_TEMP/fetch.log"; }; then
+                return "$status"
+              fi
+            done
+          }
+          git init --bare --template= -q "$RUNNER_TEMP/nvke"
+          fetch "$RUNNER_TEMP/nvke" nvke "$nvke:refs/heads/nvke" "$deploy:refs/heads/nvke-deploy"
+          fetch . nvkr "$runtime"
+      - *restore-modules
+      - *download-modules
+      - name: Compare Packer and NVKE inputs with upstream pins
+        id: check-pins
+        timeout-minutes: 5
+        env:
+          GIT_ALLOW_PROTOCOL: file
+          GIT_CONFIG_COUNT: '2'
+          GIT_CONFIG_KEY_0: url.${{ runner.temp }}/nvke.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/dsx-ai-factory/nvke
+          GIT_CONFIG_KEY_1: url.${{ runner.temp }}/nvke.insteadOf
+          GIT_CONFIG_VALUE_1: https://github.com/dsx-ai-factory/nvke.git
+        run: make test-upstream-pins
+
+  upstream-pins-skip:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.pins != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: echo 'Upstream pin inputs unchanged'
 
   hello:
     needs: [check-paths]
@@ -1102,38 +1162,6 @@ jobs:
     steps:
       - run: echo 'Management catalog inputs unchanged'
 
-  nightly-preflight:
-    needs: [check-paths]
-    if: needs.check-paths.outputs.preflight == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    # Allow ten minutes for setup and compilation outside the test budget.
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: .go-version
-          cache: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          driver: docker-container
-          cache-binary: false
-      - run: make nightly-preflight
-
-  nightly-preflight-skip:
-    needs: [check-paths]
-    if: needs.check-paths.outputs.preflight != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: echo 'Nightly build preparation not required for this event or change'
-
   gate:
     if: always()
     needs:
@@ -1142,6 +1170,8 @@ jobs:
       - lint
       - vulnerabilities
       - tests
+      - upstream-pins
+      - upstream-pins-skip
       - hello
       - boot-s3
       - file-sbom
@@ -1160,8 +1190,6 @@ jobs:
       - docs-skip
       - management-catalog
       - management-catalog-skip
-      - nightly-preflight
-      - nightly-preflight-skip
     runs-on: ubuntu-latest
     # Allow runner finalization after the checks; a one-minute job budget can
     # expire even after this script reports success.
@@ -1204,10 +1232,10 @@ jobs:
             | [
                 {skip: "check-skip", jobs: ["check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom"],
                  run: flag($paths.code; "code classification")},
+                {skip: "upstream-pins-skip", jobs: ["upstream-pins"],
+                 run: flag($paths.pins; "pins classification")},
                 {skip: "management-catalog-skip", jobs: ["management-catalog"],
                  run: flag($paths.management; "management classification")},
-                {skip: "nightly-preflight-skip", jobs: ["nightly-preflight"],
-                 run: flag($paths.preflight; "preflight classification")},
                 {skip: "demo-skip", jobs: ["demo"],
                  run: flag($paths.demo; "demo classification")},
                 {skip: "actionlint-skip", jobs: ["actionlint"],

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -80,14 +81,9 @@ func TestLifecycleOutputsCompileOnlySelectedProducers(t *testing.T) {
 }
 
 func TestDefinitionAndEnvironmentHaveIndependentIdentity(t *testing.T) {
-	definitionPath, err := filepath.Abs(filepath.Join("..", "..", "..", "docs/examples/nvke-module-tags/definition.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	environmentPath, err := filepath.Abs(filepath.Join("..", "..", "..", "docs/examples/nvke-module-tags/environment-local.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := nvkefixture.Root(t)
+	definitionPath := filepath.Join(root, "docs/examples/nvke-module-tags/definition.yaml")
+	environmentPath := filepath.Join(root, "docs/examples/nvke-module-tags/environment-local.yaml")
 	definition, err := LoadDefinition(context.Background(), definitionPath)
 	if err != nil {
 		t.Fatal(err)

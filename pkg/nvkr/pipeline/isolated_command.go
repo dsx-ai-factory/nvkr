@@ -44,8 +44,9 @@ type IsolatedMount struct {
 // /inputs, and Reports, when set, is writable at /reports. Offline removes all
 // network access. Callers choose the command, environment, inputs, report
 // directory and network for each phase; they cannot add other mounts, devices
-// or privileges. The caller establishes the image pin: Image is passed
-// to the runtime unchanged and must already be a digest-qualified reference.
+// or privileges. The caller establishes and admits the image pin: Image is
+// passed to the runtime unchanged, must already be a digest-qualified
+// reference and present, and is never pulled at launch.
 type IsolatedCommand struct {
 	Image, Platform string
 	Source, Cache   string
@@ -133,7 +134,9 @@ var dockerProxyVariables = []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "
 	"FTP_PROXY", "ftp_proxy", "NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"}
 
 func (c IsolatedCommand) arguments(name string) []string {
-	args := []string{"run", "--name", name, "--rm", "--init", "--platform", c.Platform,
+	// The caller admitted the image; launching never pulls, so an evicted or
+	// replaced image cannot be materialized implicitly.
+	args := []string{"run", "--pull", "never", "--name", name, "--rm", "--init", "--platform", c.Platform,
 		"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "--workdir", path.Join(IsolatedSourcePath, c.WorkingDirectory),
 		"--tmpfs", isolatedTempPath + ":rw,exec,mode=1777", "--mount", isolatedMount(c.Source, IsolatedSourcePath, true),

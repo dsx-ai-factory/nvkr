@@ -26,7 +26,7 @@ var (
 	// Jobs only GitHub can run; `make ci-check` does not reproduce them.
 	providerOnlyJobs = []string{"analyze"} // CodeQL analysis and result upload.
 	// Actions that prepare a job without checking anything.
-	provisioningActions = []string{"actions/checkout@", "actions/setup-go@", "actions/setup-node@", "actions/upload-artifact@", "docker/setup-buildx-action@"}
+	provisioningActions = []string{"actions/checkout@", "actions/setup-go@", "actions/setup-node@", "actions/upload-artifact@"}
 	// Actions that run a make target's check through a hosted wrapper, with
 	// the only inputs they may set: another input could narrow the check.
 	targetActions = map[string]struct {
@@ -37,6 +37,7 @@ var (
 	}
 	// Run steps that prepare sources, install a tool or report results, keyed by job and step name.
 	supportSteps = [][2]string{
+		{"upstream-pins", "Fetch pinned NVKE and Packer sources"},
 		{"workflows-regen", "Fetch public NVKE validation inputs"},
 		{"workflows-regen", "Compare maintained Plan identities"},
 		{"docs", "Install Fern CLI"},

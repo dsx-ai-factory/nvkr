@@ -53,7 +53,7 @@ type mergeGateWorkflow struct {
 	Jobs map[string]mergeGateJob `json:"jobs"`
 }
 
-var mergeGateCategories = []string{"management", "preflight", "demo", "code", "actions", "pipeline", "notices", "docs"}
+var mergeGateCategories = []string{"management", "demo", "code", "actions", "pipeline", "pins", "notices", "docs"}
 
 func TestMergeGateQueueAdmission(t *testing.T) {
 	workflow := readMergeGateWorkflow(t)
@@ -79,12 +79,29 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 	if changes < 0 || classifier.Steps[changes].If != "github.event_name == 'pull_request'" {
 		t.Fatal("merge groups must not invoke PR path filtering")
 	}
+	raw, _ := classifier.Steps[changes].With["filters"].(string)
+	var filters map[string][]string
+	if err := yaml.Unmarshal([]byte(raw), &filters); err != nil {
+		t.Fatal(err)
+	}
+	categories := slices.Sorted(slices.Values(mergeGateCategories))
+	if got := slices.Sorted(maps.Keys(filters)); !slices.Equal(got, categories) {
+		t.Fatalf("path filters = %v, want %v", got, categories)
+	}
+	for _, path := range []string{"inputs/**", "internal/**", "pkg/**", "scripts/**", "toolchains/**",
+		"Makefile", "go.mod", "go.sum", ".go-version", ".github/workflows/merge-gate.yaml"} {
+		if !slices.Contains(filters["pins"], path) {
+			t.Errorf("upstream-pins must watch %s", path)
+		}
+	}
+	outputs := append(categories, "test-matrix")
+	slices.Sort(outputs)
+	if got := slices.Sorted(maps.Keys(classifier.Outputs)); !slices.Equal(got, outputs) {
+		t.Fatalf("check-paths outputs = %v, want %v", got, outputs)
+	}
 	for _, category := range mergeGateCategories {
 		t.Run(category, func(t *testing.T) {
 			want := "${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs." + category + " }}"
-			if category == "preflight" {
-				want = "${{ github.event_name == 'workflow_dispatch' && 'true' || github.event_name != 'pull_request' && 'false' || steps.changes.outputs.preflight }}"
-			}
 			if classifier.Outputs[category] != want {
 				t.Fatalf("%s classification = %q, want %q", category, classifier.Outputs[category], want)
 			}
@@ -92,89 +109,123 @@ func TestMergeGateQueueAdmission(t *testing.T) {
 	}
 }
 
-func TestNightlyPreflightInputs(t *testing.T) {
-	jobs := readMergeGateJobs(t)
-	var filters map[string][]string
-	for _, step := range jobs["check-paths"].Steps {
-		if step.ID == "changes" {
-			raw, _ := step.With["filters"].(string)
-			if err := yaml.Unmarshal([]byte(raw), &filters); err != nil {
-				t.Fatal(err)
-			}
+func TestMergeGateUpstreamPins(t *testing.T) {
+	job := readMergeGateJobs(t)["upstream-pins"]
+	fetch := mergeGateStepByID(t, job, "fetch-pins")
+	check := mergeGateStepByID(t, job, "check-pins")
+	if job.TimeoutMinutes != 10 || fetch.TimeoutMinutes != 5 || check.TimeoutMinutes != 5 ||
+		check.Run != "make test-upstream-pins" || check.Env["GIT_ALLOW_PROTOCOL"] != "file" {
+		t.Fatal("expected bounded prefetch followed by the file-only upstream comparison")
+	}
+	for key, want := range map[string]string{
+		"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+		"GIT_CONFIG_COUNT": "0", "GIT_TERMINAL_PROMPT": "0",
+	} {
+		if got := fetch.Env[key]; got != want {
+			t.Errorf("fetch-pins %s = %q, want %q", key, got, want)
 		}
 	}
-	want := []string{
-		"inputs/definitions/demo/{amd64,arm64}-nvidia-local-kvm.json",
-		"inputs/environments/local-{amd64,arm64}-kvm.json",
-		"inputs/catalogs/{capnico,node-images,nvke,ovn/nvidia,runtime-dependencies,tools,tools/packer-runtime}/{registry,pins.lock}.yaml",
-		"inputs/catalogs/shared/*.yaml",
-		"inputs/catalogs/{nvke,tools}/variants/nightly-go.json",
-		"inputs/catalogs/node-images/variants/{native-local-kvm,native-nvidia,nvidia-amd64-kvm}.json",
-		"inputs/catalogs/{node-images,nvke,ovn/nvidia,tools}/**/*.{patch,sh,tmpl}",
-		"toolchains/nvkr-packer/{Dockerfile,*.sh,*.json}",
-		"scripts/nvke-os-plan.jq",
-		"demos/nightly-nvke.yaml",
-		"demos/nvke/internal/nvkedemo/!(*_test).go",
-		"demos/nvke/internal/nvkedemo/{e2e,nightly_preflight}_test.go",
-		"cmd/nvkr/{factory,factory_local_toolchain,plan_views}.go",
-		"pkg/nvkr/{definition,buildgraph,derivedoutput,lifecycle,material,planview,target}/!(*_test).go",
-		"pkg/nvkr/factory/{local,compile}!(*_test).go",
-		"pkg/nvkr/factory/{build_plan,execute,plan_carrier,validate}.go",
-		"pkg/nvkr/{canonical,catalog,execution,ir,errors,internal/heldfile}/!(*_test).go",
-		"go.{mod,sum}", "demos/nvke/go.{mod,sum}", ".go-version", "Makefile",
-		".github/workflows/merge-gate.yaml", ".github/workflows/nvkr-nightly.yml",
-	}
-	slices.Sort(want)
-	slices.Sort(filters["preflight"])
-	if !slices.Equal(filters["preflight"], want) {
-		t.Fatalf("nightly preflight paths = %v, want %v", filters["preflight"], want)
-	}
-	job := jobs["nightly-preflight"]
-	matrix, _ := job.Strategy.Matrix.(map[string]any)
-	runners, _ := matrix["runner"].([]any)
-	if !slices.Equal(runners, []any{"ubuntu-24.04", "ubuntu-24.04-arm"}) {
-		t.Fatalf("preflight needs both native Linux architectures, got %v", runners)
+	pin := strings.Repeat("a", 40)
+	deploy, runtime := strings.Repeat("b", 40), strings.Repeat("c", 40)
+	for _, tc := range []struct {
+		name, pin, diagnostic string
+		status                int
+		persistent            bool
+		calls, exit           int
+	}{
+		{"success", pin, "", 0, false, 2, 0},
+		{"transient", pin, "connection reset", 128, false, 3, 0},
+		{"persistent transient", pin, "connection reset", 128, true, 2, 128},
+		{"timeout without diagnostic", pin, "", 124, false, 3, 0},
+		{"persistent timeout", pin, "", 124, true, 2, 124},
+		{"permanent", pin, "not our ref", 128, false, 1, 128},
+		{"invalid pin", "--upload-pack", "", 0, false, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for tool, script := range map[string]string{
+				// Each selection gets its own commit, so a wrong key or lock file is visible.
+				"yq": `case "$*" in
+  "-er .pins.nvke.commit inputs/catalogs/nvke/pins.lock.yaml") echo "$PIN" ;;
+  "-er .pins.\"nvke-deploy\".commit inputs/catalogs/nvke/pins.lock.yaml") echo "$DEPLOY_PIN" ;;
+  "-er .pins.\"nvkr-runtime\".commit inputs/catalogs/tools/packer-runtime/pins.lock.yaml") echo "$RUNTIME_PIN" ;;
+  *) exit 99 ;;
+esac`,
+				"git": `[ "$1" = init ] || exit 99`,
+				"timeout": `
+[ "$1 $2" = "--kill-after=5s 60s" ] || exit 99
+echo "$*" >>calls
+if [ "$PERSISTENT" = true ] || [ "$(wc -l <calls)" -eq 1 ]; then
+  printf %s "$DIAGNOSTIC" >&2
+  exit "$STATUS"
+fi`,
+			} {
+				if err := os.WriteFile(filepath.Join(root, tool), []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, code := runMergeGateStep(t, fetch, root, []string{
+				"PIN=" + tc.pin, "DEPLOY_PIN=" + deploy, "RUNTIME_PIN=" + runtime, "DIAGNOSTIC=" + tc.diagnostic,
+				fmt.Sprintf("STATUS=%d", tc.status), fmt.Sprintf("PERSISTENT=%t", tc.persistent),
+			})
+			raw, err := os.ReadFile(filepath.Join(root, "calls"))
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if code != tc.exit || strings.Count(string(raw), "\n") != tc.calls {
+				t.Fatalf("exit %d, calls %s: %s", code, raw, out)
+			}
+			if code == 0 && (!strings.Contains(string(raw), "nvke.git "+tc.pin+":refs/heads/nvke "+deploy+":refs/heads/nvke-deploy") ||
+				!strings.Contains(string(raw), "nvkr.git "+runtime+"\n")) {
+				t.Fatalf("wrong source selection: %s", raw)
+			}
+		})
 	}
 }
 
-func TestNightlyPreflightBudget(t *testing.T) {
-	// Reserve ten minutes for runner setup and compiling both binaries.
-	jobs := readMergeGateJobs(t)
-	minutes := jobs["nightly-preflight"].TimeoutMinutes - 10
-	if minutes < 80 || jobs["nightly-preflight-skip"].TimeoutMinutes != 5 {
-		t.Fatal("allow at least 80 minutes for preflight and five minutes for the skip job")
+func TestNightlyPreflightOutsideMergeGate(t *testing.T) {
+	for name, job := range readMergeGateJobs(t) {
+		for _, step := range job.Steps {
+			if strings.Contains(step.Run, "nightly-preflight") {
+				t.Fatalf("merge gate job %s must not run nightly preflight", name)
+			}
+		}
+	}
+	if slices.Contains(makePrerequisites(t)["ci-check"], "nightly-preflight") {
+		t.Fatal("nightly-preflight must stay outside ci-check")
 	}
 	for _, tc := range []struct {
-		os, goals, want string
-		status          int
+		os, want string
+		status   int
 	}{
-		{"Linux", "nightly-preflight", fmt.Sprintf("-test.timeout=%dm", minutes), 0},
-		{"Darwin", "nightly-preflight", "ERROR: nightly-preflight", 2},
-		{"Darwin", "ci-check", "SKIP nightly-preflight", 0},
-		{"Darwin", "ci-check nightly-preflight", "ERROR: nightly-preflight", 2},
-		{"Darwin", "nightly-preflight ci-check", "ERROR: nightly-preflight", 2},
+		{"Linux", "NVKR_NIGHTLY_PREFLIGHT=1 \"bin/nvke-demo.test\" -test.run '^TestNightlyPreflight$' -test.v -test.timeout=80m", 0},
+		{"Darwin", "ERROR: nightly-preflight", 2},
 	} {
-		t.Run(tc.os+"/"+tc.goals, func(t *testing.T) {
+		t.Run(tc.os, func(t *testing.T) {
 			root := t.TempDir()
 			if err := os.WriteFile(filepath.Join(root, "uname"), []byte("#!/bin/sh\necho "+tc.os+"\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			// Isolate the preflight recipe, including when ci-check selects it.
-			args := []string{"-C", "../..", "CI_CHECKS=nightly-preflight"}
+			args := []string{"-C", "../.."}
 			if tc.os == "Linux" {
 				// Only print the Linux recipe, which would build and start Docker.
 				args = append(args, "-n")
-			} else {
-				// Run the refusal for real; a stub go satisfies go-version-check.
-				if err := os.WriteFile(filepath.Join(root, "go"), []byte("#!/bin/sh\necho gostub\n"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				args = append(args, "GO_VERSION=stub")
 			}
-			cmd := exec.CommandContext(ctx, "make", append(args, strings.Fields(tc.goals)...)...)
-			cmd.Env = append(cmd.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=")
+			// Seed the inherited settings Make reads, so the resets and removal below are exercised.
+			injected := filepath.Join(root, "injected.mk")
+			if err := os.WriteFile(injected, []byte("$(error unexpected include)\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("MAKEFILES", injected)
+			t.Setenv("MAKEFLAGS", "-n")
+			t.Setenv("GNUMAKEFLAGS", "-n")
+			t.Setenv("DEMO_TEST_BIN", "bin/injected.test")
+			cmd := exec.CommandContext(ctx, "make", append(args, "nightly-preflight")...)
+			cmd.Env = append(cmd.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=", "GNUMAKEFLAGS=", "MAKEFILES=")
+			// Drop a developer override so the dry run prints the Makefile default binary path.
+			cmd.Env = slices.DeleteFunc(cmd.Env, func(v string) bool { return strings.HasPrefix(v, "DEMO_TEST_BIN=") })
 			raw, err := cmd.CombinedOutput()
 			status := 0
 			if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
@@ -183,7 +234,7 @@ func TestNightlyPreflightBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			if status != tc.status || !strings.Contains(string(raw), tc.want) {
-				t.Fatalf("make %s exited %d, want %d with %q:\n%s", tc.goals, status, tc.status, tc.want, raw)
+				t.Fatalf("make nightly-preflight exited %d, want %d with %q:\n%s", status, tc.status, tc.want, raw)
 			}
 		})
 	}
@@ -244,11 +295,11 @@ var mergeGatePairs = []struct {
 	forkExempt   bool
 }{
 	{"management-catalog-skip", "management", []string{"management-catalog"}, false},
-	{"nightly-preflight-skip", "preflight", []string{"nightly-preflight"}, false},
 	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom"}, false},
 	{"demo-skip", "demo", []string{"demo"}, false},
 	{"actionlint-skip", "actions", []string{"actionlint"}, false},
 	{"workflows-regen-skip", "pipeline", []string{"workflows-regen"}, false},
+	{"upstream-pins-skip", "pins", []string{"upstream-pins"}, false},
 	{"notices-regen-skip", "notices", []string{"notices-regen"}, false},
 	{"docs-skip", "docs", []string{"docs"}, false},
 	{"analyze-skip", "code", []string{"analyze"}, true},
@@ -266,6 +317,14 @@ type mergeGateInputs struct {
 // newMergeGateInputs returns the consistent gate run for the given
 // classifier outputs: each selected check succeeds and its companion is skipped.
 func newMergeGateInputs(outputs map[string]string, fork bool) mergeGateInputs {
+	// A fixture may select only the categories it exercises. Supply explicit
+	// false values for the rest; preserve malformed values for rejection tests.
+	outputs = maps.Clone(outputs)
+	for _, category := range mergeGateCategories {
+		if _, ok := outputs[category]; !ok {
+			outputs[category] = "false"
+		}
+	}
 	in := mergeGateInputs{checkPaths: "success", outputs: outputs, fork: fork, results: map[string]string{}}
 	for _, pair := range mergeGatePairs {
 		jobResult, skipResult := "skipped", "success"
@@ -453,9 +512,6 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 				if value, ok := overrides[output]; ok {
 					outputs[output] = value
 				}
-				if output == "preflight" && (event.name == "merge group" || event.name == "push") {
-					outputs[output] = "false"
-				}
 				replacements = append(replacements, "needs.check-paths.outputs."+output, `"`+outputs[output]+`"`)
 			}
 			evaluate := strings.NewReplacer(replacements...)
@@ -481,9 +537,6 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 				var selected map[string]bool
 				if err := json.Unmarshal(raw, &selected); err != nil {
 					t.Fatal(err)
-				}
-				if event.name == "merge group" && selected["nightly-preflight"] {
-					t.Fatal("the merge queue must not build the nightly toolchain")
 				}
 				if event.name == "merge group" && len(overrides) == 0 {
 					expected := newMergeGateInputs(outputs, false)

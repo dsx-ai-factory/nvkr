@@ -10,15 +10,12 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/testutil"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func TestCatalogToolsAndDerivedPublication(t *testing.T) {
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	definitionPath := "docs/examples/nvke-module-tags/definition.yaml"
 	environmentPath := "docs/examples/nvke-module-tags/environment-local.yaml"
 	definition, err := LoadDefinition(t.Context(), definitionPath)

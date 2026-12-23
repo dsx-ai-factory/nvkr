@@ -1,0 +1,59 @@
+{
+  "buildDigest": "sha256:eb0976533b8aec4a793a4af434381bf32e5070a60449ed01602d763a95f4cd24",
+  "components": [
+    "management-nktp-node-exporter-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "quay.io/prometheus/node-exporter:v1.13.1",
+        "component": "management-nktp-node-exporter-image",
+        "digest": "sha256:d367841185d3ad8b86200cb24eecca906d2f01056e7ae72b88c5be16508cf90a",
+        "id": "pull-management-nktp-node-exporter-image",
+        "imageParentDigest": "sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "0.4.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-management-nktp-node-exporter-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "management-nktp-node-exporter-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "management-nktp-node-exporter-image",
+      "commit": "216ee7c852dbce2308bd487255688e5db723509a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:f99f6e8dcad00fb95ff9fe81ceb1e6442fd9b4180f177da02e8437c845d570eb",
+          "arm64": "sha256:d367841185d3ad8b86200cb24eecca906d2f01056e7ae72b88c5be16508cf90a"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "quay.io/prometheus/node-exporter:v1.13.1",
+        "imageParentDigest": "sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1797031683,
+      "tag": "nktp/v0.4.0"
+    }
+  ]
+}

@@ -385,122 +385,130 @@ func TestOvercomplexWorkflowCannotWriteGeneratedBundle(t *testing.T) {
 	}
 }
 
-func TestMaintainedGitHubBundles(t *testing.T) {
-	for _, selected := range []struct {
-		planPath             string
-		privateDiskProducers int // -1 explicitly exempts the separate development credential policy.
-	}{
-		{maintainedNVKEPlanPath, 8},
-		{GitHubDevelopmentPlanPath, -1},
-		{".github/nvkr-run-nvke-nightly/plan.json", 8},
-	} {
-		planPath := selected.planPath
-		t.Run(planPath, func(t *testing.T) {
-			plan, err := LoadPlanContext(t.Context(), "../../../"+planPath)
+// Keep the large renders independently selectable by the top-level test sharder.
+func TestMaintainedGitHubNVKEBundle(t *testing.T) {
+	checkMaintainedGitHubBundle(t, maintainedNVKEPlanPath, 8)
+}
+
+func TestMaintainedGitHubNightlyBundle(t *testing.T) {
+	checkMaintainedGitHubBundle(t, ".github/nvkr-run-nvke-nightly/plan.json", 8)
+}
+
+func TestMaintainedGitHubDevelopmentBundle(t *testing.T) {
+	// Development has a separate credential policy.
+	checkMaintainedGitHubBundle(t, GitHubDevelopmentPlanPath, -1)
+}
+
+func checkMaintainedGitHubBundle(t *testing.T, planPath string, privateDiskProducers int) {
+	t.Helper()
+	plan, err := LoadPlanContext(t.Context(), "../../../"+planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Environment.SourceAccess) != 0 {
+		t.Fatal("maintained public sources must not select credentials")
+	}
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One render per maintained bundle covers the real product's size,
+	// placement and credential contracts. Generic mutation tests use
+	// small fixtures; they do not need hundreds of unrelated jobs.
+	if planPath == maintainedNVKEPlanPath {
+		if plan.DefinitionPath != "inputs/definitions/nvke/nvke-release.composite.yaml" || plan.EnvironmentPath != "inputs/environments/github-nvke.yaml" || plan.Environment.GitHubBundle != "nvke" {
+			t.Fatal("committed NVKE workflow must select the maintained composite inputs")
+		}
+		if err := CheckGeneratedBundle(t.Context(), "../../..", bundle); err != nil {
+			t.Fatalf("default namespace changed committed Plan/workflow/manifest bytes: %v", err)
+		}
+	}
+	assertGitHubFlatWorkflowHeadroom(t, bundle)
+	if privateDiskProducers >= 0 {
+		flatReference := githubFlatReference(t, plan, bundle)
+		assertGitHubPrivateImageCredentialBoundary(t, plan, flatReference, privateDiskProducers)
+	}
+	// Authority grouping keeps every maintained Plan inside the provider's
+	// size limits, so none engages the permitted partition fallback.
+	for name := range bundle.Files {
+		if strings.HasPrefix(name, ".github/workflows/") && name != bundle.WorkflowPath {
+			t.Fatalf("producer bundle emitted an unexpected additional workflow %s", name)
+		}
+	}
+	if err := validateGitHubWorkflowSize(bundle.Files[bundle.WorkflowPath]); err != nil {
+		t.Fatalf("maintained flat workflow fails provider size admission: %v", err)
+	}
+	var document yamlv3.Node
+	if err := yamlv3.Unmarshal(bundle.Files[bundle.WorkflowPath], &document); err != nil {
+		t.Fatal(err)
+	}
+	triggers := githubYAMLField(document.Content[0], "on")
+	if githubYAMLField(triggers, "workflow_dispatch") == nil || githubYAMLLength(triggers) != 2 {
+		t.Fatal("producer entry must expose only its manual dispatch trigger")
+	}
+	emitted := githubEmittedWorkflows(t, plan, bundle)
+	if planPath == maintainedNVKEPlanPath {
+		// The default suite checks the combined bundle's emitted pin and
+		// source credential scope; the extended suite covers the others.
+		assertMaintainedPinSetCredentialScope(t, plan, emitted, false)
+		// The fallback still projects the real product exactly when its
+		// flat workflow is refused.
+		t.Run("partition fallback", func(t *testing.T) {
+			engageGitHubPartitions(t)
+			// Exercise the caller and worker private-source guards with
+			// an explicit test credential.
+			credentialPlan := *plan
+			addTestSourceCredential(t, &credentialPlan)
+			credentialBundle, err := RenderGitHub(t.Context(), &credentialPlan)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(plan.Environment.SourceAccess) != 0 {
-				t.Fatal("maintained public sources must not select credentials")
-			}
-			bundle, err := RenderGitHub(t.Context(), plan)
+			assertGitHubEmittedCredentialRefusals(t, &credentialPlan, credentialBundle, githubEmittedWorkflows(t, &credentialPlan, credentialBundle))
+			partitioned, err := RenderGitHub(t.Context(), plan)
 			if err != nil {
 				t.Fatal(err)
 			}
-			// One render per maintained bundle covers the real product's size,
-			// placement and credential contracts. Generic mutation tests use
-			// small fixtures; they do not need hundreds of unrelated jobs.
-			if planPath == maintainedNVKEPlanPath {
-				if plan.DefinitionPath != "inputs/definitions/nvke/nvke-release.composite.yaml" || plan.EnvironmentPath != "inputs/environments/github-nvke.yaml" || plan.Environment.GitHubBundle != "nvke" {
-					t.Fatal("committed NVKE workflow must select the maintained composite inputs")
-				}
-				if err := CheckGeneratedBundle(t.Context(), "../../..", bundle); err != nil {
-					t.Fatalf("default namespace changed committed Plan/workflow/manifest bytes: %v", err)
+			workers := map[string][]byte{}
+			for name, raw := range partitioned.Files {
+				if githubPartitionWorkflowSuffix.MatchString(name) {
+					workers[name] = raw
 				}
 			}
-			assertGitHubFlatWorkflowHeadroom(t, bundle)
-			if selected.privateDiskProducers >= 0 {
-				flatReference := githubFlatReference(t, plan, bundle)
-				assertGitHubPrivateImageCredentialBoundary(t, plan, flatReference, selected.privateDiskProducers)
+			if len(workers) == 0 {
+				t.Fatal("partitioned producer bundle omitted its workers")
 			}
-			// Authority grouping keeps every maintained Plan inside the provider's
-			// size limits, so none engages the permitted partition fallback.
-			for name := range bundle.Files {
-				if strings.HasPrefix(name, ".github/workflows/") && name != bundle.WorkflowPath {
-					t.Fatalf("producer bundle emitted an unexpected additional workflow %s", name)
-				}
-			}
-			if err := validateGitHubWorkflowSize(bundle.Files[bundle.WorkflowPath]); err != nil {
-				t.Fatalf("maintained flat workflow fails provider size admission: %v", err)
-			}
-			var document yamlv3.Node
-			if err := yamlv3.Unmarshal(bundle.Files[bundle.WorkflowPath], &document); err != nil {
-				t.Fatal(err)
-			}
-			triggers := githubYAMLField(document.Content[0], "on")
-			if githubYAMLField(triggers, "workflow_dispatch") == nil || githubYAMLLength(triggers) != 2 {
-				t.Fatal("producer entry must expose only its manual dispatch trigger")
-			}
-			emitted := githubEmittedWorkflows(t, plan, bundle)
-			if planPath == maintainedNVKEPlanPath {
-				// The default suite checks the combined bundle's emitted pin and
-				// source credential scope; the extended suite covers the others.
-				assertMaintainedPinSetCredentialScope(t, plan, emitted, false)
-				// The fallback still projects the real product exactly when its
-				// flat workflow is refused.
-				t.Run("partition fallback", func(t *testing.T) {
-					engageGitHubPartitions(t)
-					// Exercise the caller and worker private-source guards with
-					// an explicit test credential.
-					credentialPlan := *plan
-					addTestSourceCredential(t, &credentialPlan)
-					credentialBundle, err := RenderGitHub(t.Context(), &credentialPlan)
-					if err != nil {
-						t.Fatal(err)
-					}
-					assertGitHubEmittedCredentialRefusals(t, &credentialPlan, credentialBundle, githubEmittedWorkflows(t, &credentialPlan, credentialBundle))
-					partitioned, err := RenderGitHub(t.Context(), plan)
-					if err != nil {
-						t.Fatal(err)
-					}
-					workers := map[string][]byte{}
-					for name, raw := range partitioned.Files {
-						if githubPartitionWorkflowSuffix.MatchString(name) {
-							workers[name] = raw
-						}
-					}
-					if len(workers) == 0 {
-						t.Fatal("partitioned producer bundle omitted its workers")
-					}
-					assertGitHubPartitionMembership(t, plan, partitioned.Files[partitioned.WorkflowPath], workers)
-					githubEmittedWorkflows(t, plan, partitioned)
-					t.Logf("one entry: %d bytes, %d workers with exact original membership", len(partitioned.Files[partitioned.WorkflowPath]), len(workers))
-				})
-			}
-			if selected.privateDiskProducers >= 0 {
-				// Emitted native disk jobs also omit retired private preparation.
-				emittedJobs := map[string]githubJob{}
-				for _, name := range slices.Sorted(maps.Keys(emitted)) {
-					maps.Copy(emittedJobs, emitted[name].Jobs)
-				}
-				assertGitHubProducedDiskJobs(t, emittedJobs, selected.privateDiskProducers)
-			}
-			workflow := decodeGitHubWorkflow(t, bundle.Files[bundle.WorkflowPath])
-			projection, err := githubNeedsForPlan(t.Context(), plan)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(workflow.Jobs) != len(projection.Reduced) || len(projection.Collectors) == 0 {
-				t.Fatal("maintained entry lost execution jobs or result collection")
-			}
-			for id, job := range workflow.Jobs {
-				if job.RunsOn == "" || len(job.Steps) == 0 {
-					t.Fatalf("job %s delegates execution outside the entry workflow", id)
-				}
-			}
-			t.Logf("one entry: %d bytes, %d execution/result jobs", len(bundle.Files[bundle.WorkflowPath]), len(workflow.Jobs))
+			assertGitHubPartitionMembership(t, plan, partitioned.Files[partitioned.WorkflowPath], workers)
+			githubEmittedWorkflows(t, plan, partitioned)
+			t.Logf("one entry: %d bytes, %d workers with exact original membership", len(partitioned.Files[partitioned.WorkflowPath]), len(workers))
 		})
 	}
+	if privateDiskProducers >= 0 {
+		// Emitted native disk jobs also omit retired private preparation.
+		emittedJobs := map[string]githubJob{}
+		for _, name := range slices.Sorted(maps.Keys(emitted)) {
+			maps.Copy(emittedJobs, emitted[name].Jobs)
+		}
+		assertGitHubProducedDiskJobs(t, emittedJobs, privateDiskProducers)
+	}
+	workflow := decodeGitHubWorkflow(t, bundle.Files[bundle.WorkflowPath])
+	if planPath == maintainedNVKEPlanPath {
+		t.Run("management-site-capnico", func(t *testing.T) {
+			replayManagementTerminal(t, plan, bundle, workflow)
+		})
+	}
+	projection, err := githubNeedsForPlan(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(workflow.Jobs) != len(projection.Reduced) || len(projection.Collectors) == 0 {
+		t.Fatal("maintained entry lost execution jobs or result collection")
+	}
+	for id, job := range workflow.Jobs {
+		if job.RunsOn == "" || len(job.Steps) == 0 {
+			t.Fatalf("job %s delegates execution outside the entry workflow", id)
+		}
+	}
+	t.Logf("one entry: %d bytes, %d execution/result jobs", len(bundle.Files[bundle.WorkflowPath]), len(workflow.Jobs))
 }
 
 // assertGitHubFlatWorkflowHeadroom holds a maintained bundle to one flat
