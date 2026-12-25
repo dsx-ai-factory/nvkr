@@ -597,7 +597,7 @@ func snapshotVerificationMaterialHeldContext(ctx context.Context, source trust.S
 		cleanup()
 		return heldVerificationMaterial{}, func() {}, err
 	}
-	if out.certificate, out.newBundle, err = bindBundleCertificate(out.bundle, out.certificate); err != nil {
+	if out.certificate, out.newBundle, err = bindBundleCertificate(out.bundle, out.certificate, out.signature); err != nil {
 		cleanup()
 		return heldVerificationMaterial{}, func() {}, err
 	}
@@ -678,7 +678,7 @@ func snapshotVerificationMaterialContext(ctx context.Context, source trust.Signa
 		cleanup()
 		return privateMaterial{}, func() {}, err
 	}
-	if out.certificate, out.newBundle, err = bindBundleCertificate(out.bundle, out.certificate); err != nil {
+	if out.certificate, out.newBundle, err = bindBundleCertificate(out.bundle, out.certificate, out.signature); err != nil {
 		cleanup()
 		return privateMaterial{}, func() {}, err
 	}
@@ -806,7 +806,7 @@ func (reader signContextReader) Read(buffer []byte) (int, error) {
 // for this protocol, so certificate evidence must come from the embedded leaf that
 // cosign actually verifies. The still-required detached certificate is compared as
 // a transport consistency assertion and can never substitute for the bundle leaf.
-func bindBundleCertificate(bundle, detachedCertificate []byte) ([]byte, bool, error) {
+func bindBundleCertificate(bundle, detachedCertificate, detachedSignature []byte) ([]byte, bool, error) {
 	if len(bundle) == 0 {
 		return detachedCertificate, false, nil
 	}
@@ -818,11 +818,15 @@ func bindBundleCertificate(bundle, detachedCertificate []byte) ([]byte, bool, er
 			} `json:"certificate"`
 		} `json:"verificationMaterial"`
 	}
-	if err := json.Unmarshal(bundle, &envelope); err != nil {
-		return detachedCertificate, false, nil // legacy bundle; cosign owns its schema validation
-	}
-	if envelope.MediaType != "application/vnd.dev.sigstore.bundle.v0.3+json" &&
-		envelope.MediaType != "application/vnd.dev.sigstore.bundle+json;version=0.3" {
+	if err := json.Unmarshal(bundle, &envelope); err != nil ||
+		(envelope.MediaType != "application/vnd.dev.sigstore.bundle.v0.3+json" &&
+			envelope.MediaType != "application/vnd.dev.sigstore.bundle+json;version=0.3") {
+		// Legacy protocol: Cosign owns the Rekor schema, but NVKR owns the exact
+		// bytes. Cosign accepts some bundle edits (a changed base64Signature,
+		// trailing whitespace), so bind the bundle to the detached outputs here.
+		if err := requireExactLegacyBundle(bundle, detachedCertificate, detachedSignature); err != nil {
+			return nil, false, err
+		}
 		return detachedCertificate, false, nil
 	}
 	if err := canonical.ValidateJSONDocument(bundle); err != nil {
@@ -853,6 +857,42 @@ func bindBundleCertificate(bundle, detachedCertificate []byte) ([]byte, bool, er
 			"detached certificate does not match the certificate embedded in the Sigstore v0.3 bundle")
 	}
 	return append([]byte(nil), bundleCertificate.Raw...), true, nil
+}
+
+// requireExactLegacyBundle refuses a legacy Cosign bundle whose exact bytes are
+// not the ones the producer emitted: it must be one strict JSON object with no
+// surrounding whitespace, and its signature and certificate must be the base64
+// of the detached signature and PEM certificate carried beside it.
+func requireExactLegacyBundle(bundle, certificate, signature []byte) error {
+	if err := canonical.ValidateJSONDocument(bundle); err != nil {
+		return e.Wrap(e.CodeSignatureInvalid, err, "validating legacy Sigstore bundle representation")
+	}
+	if bundle[0] != '{' || bundle[len(bundle)-1] != '}' {
+		return e.New(e.CodeSignatureInvalid,
+			"legacy Sigstore bundle must be exactly one JSON object with no surrounding whitespace")
+	}
+	var legacy struct {
+		Base64Signature string `json:"base64Signature"`
+		Cert            string `json:"cert"`
+	}
+	if err := json.Unmarshal(bundle, &legacy); err != nil {
+		return e.Wrap(e.CodeSignatureInvalid, err, "decoding legacy Sigstore bundle")
+	}
+	for _, member := range []struct {
+		label    string
+		encoded  string
+		detached []byte
+	}{{"signature", legacy.Base64Signature, signature}, {"certificate", legacy.Cert, certificate}} {
+		raw, err := base64.StdEncoding.Strict().DecodeString(member.encoded)
+		if err != nil || len(raw) == 0 {
+			return e.New(e.CodeSignatureInvalid, "legacy Sigstore bundle has no valid %s", member.label)
+		}
+		if len(member.detached) != 0 && !bytes.Equal(raw, member.detached) {
+			return e.New(e.CodeSignatureInvalid,
+				"legacy Sigstore bundle %s does not match the detached %s", member.label, member.label)
+		}
+	}
+	return nil
 }
 
 func parseCertificate(raw []byte) (*x509.Certificate, error) {
