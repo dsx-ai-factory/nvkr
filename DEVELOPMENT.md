@@ -642,7 +642,7 @@ record which native executable was exercised.
 The detached signer's raw signature, PEM certificate and legacy bundle are checked against a real hosted
 run's material in [testdata/detached-cosign-interop](testdata/detached-cosign-interop); its
 `provenance.json` records the run, signer identity and file digests. The default suite verifies only the
-fixture's integrity, the archive round trip and NVKR's own exact-bundle refusals. That is compiled
+fixture's integrity and the archive round trip; the exact-bundle refusals run only in the opt-in checks below. That is compiled
 coverage, not interoperability evidence. Run the real-binary checks with the pinned Cosign executable
 (on Linux, the stock descriptor-exec verifier; elsewhere, the injected-runner diagnostic path):
 
