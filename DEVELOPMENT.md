@@ -658,9 +658,17 @@ NVKR_TEST_COSIGN_BINARY=/path/to/cosign NVKR_TEST_COSIGN_NETWORK=1 go test ./pkg
   -run '^TestCosignDetachedInterop' -count=1 -v
 ```
 
-Re-run both after any Cosign bump. The logs record the binary digest; retain them when recording evidence.
+On Linux only, also carry the material through aggregate staging and the stock verifier:
+
+```sh
+NVKR_TEST_COSIGN_BINARY=/path/to/cosign NVKR_TEST_COSIGN_NETWORK=1 go test ./pkg/nvkr/lifecycle \
+  -run '^TestAuthenticateNativeSmokeArtifactWithRealDetachedCosign$' -count=1 -v
+```
+
+That test decodes the fixture's worker report with the current worker schema; if the schema changes, it
+fails and the fixture is stale. Re-run all three after any Cosign bump. The logs record the binary digest; retain them when recording evidence.
 The fixture's Fulcio certificate is expired by design, since Cosign checks it against the Rekor time. These
-tests do not exercise hosted signing, the aggregate staging step, or qualification.
+tests do not exercise hosted signing or qualification.
 
 ## Repository layout
 

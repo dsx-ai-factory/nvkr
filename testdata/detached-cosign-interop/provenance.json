@@ -14,7 +14,8 @@
     "certificateIdentity": "https://github.com/dsx-ai-factory/nvkr/.github/workflows/nvkr-dev-smoke.yml@refs/heads/codex/nvke-v022-beta1",
     "oidcIssuer": "https://token.actions.githubusercontent.com",
     "runInvocationUri": "https://github.com/dsx-ai-factory/nvkr/actions/runs/39485746927/attempts/1",
-    "certificateNotAfter": "2026-10-20T20:09:46Z"
+    "certificateNotAfter": "2026-10-20T20:09:46Z",
+    "buildConfigUri": "https://github.com/dsx-ai-factory/nvkr/.github/workflows/nvkr-dev-qualify.yml@refs/heads/codex/nvke-v022-beta1"
   },
   "cosign": {
     "signedWith": {
