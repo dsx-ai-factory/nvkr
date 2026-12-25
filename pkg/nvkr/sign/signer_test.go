@@ -91,7 +91,7 @@ func TestQualifiedSignerConsumesExactPrivateBytesAndCapturesOutputs(t *testing.T
 		t.Fatalf("claims=(%v,%q)", signed.identities, signed.issuer)
 	}
 	bundle, err := signed.Bundle()
-	if err != nil || !bytes.Contains(bundle, []byte("base64Signature")) {
+	if err != nil || !bytes.Equal(bundle, legacyBundleFor([]byte("detached-signature"), certificate)) {
 		t.Fatalf("bundle=(%q,%v)", bundle, err)
 	}
 	if err := signed.RequireFor(context.Background(), append(append([]byte(nil), document...), ' ')); signCode(err) != "NVKR-E-SIGNATURE-INVALID" {
