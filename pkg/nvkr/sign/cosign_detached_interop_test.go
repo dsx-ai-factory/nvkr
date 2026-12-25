@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -308,6 +309,7 @@ type interopRefusal struct {
 	mutate     func(t *testing.T, files map[string][]byte)
 	identity   string
 	issuer     string
+	nvkrOwned  bool // refused by NVKR before Cosign runs
 }
 
 func TestCosignDetachedInteropRefusesChangedBytes(t *testing.T) {
@@ -324,18 +326,19 @@ func TestCosignDetachedInteropRefusesChangedBytes(t *testing.T) {
 		}},
 		{name: "wrong expected identity", identity: fixture.provenance.Signer.CertificateIdentity + "-other"},
 		{name: "wrong expected issuer", issuer: "https://other.example.test"},
-		// With a bundle present, every bundle byte must be pinned. Cosign alone does
-		// not authenticate all of them, so these controls are NVKR-owned.
-		{name: "bundle certificate", withBundle: true, mutate: func(t *testing.T, f map[string][]byte) {
+		// Cosign accepts a changed base64Signature, a changed cert member and trailing
+		// whitespace in a legacy bundle, so NVKR refuses those itself (nvkrOwned).
+		// The rekorBundle case below is refused by Cosign.
+		{name: "bundle certificate", withBundle: true, nvkrOwned: true, mutate: func(t *testing.T, f map[string][]byte) {
 			f[bundleName] = swapBase64Char(t, f[bundleName], "cert", 120)
 		}},
 		{name: "bundle rekor entry", withBundle: true, mutate: func(t *testing.T, f map[string][]byte) {
 			f[bundleName] = swapBase64Char(t, f[bundleName], "SignedEntryTimestamp", 40)
 		}},
-		{name: "bundle base64Signature", withBundle: true, mutate: func(t *testing.T, f map[string][]byte) {
+		{name: "bundle base64Signature", withBundle: true, nvkrOwned: true, mutate: func(t *testing.T, f map[string][]byte) {
 			f[bundleName] = swapBase64Char(t, f[bundleName], "base64Signature", 40)
 		}},
-		{name: "bundle trailing whitespace", withBundle: true, mutate: func(_ *testing.T, f map[string][]byte) {
+		{name: "bundle trailing whitespace", withBundle: true, nvkrOwned: true, mutate: func(_ *testing.T, f map[string][]byte) {
 			f[bundleName] = append(f[bundleName], '\n')
 		}},
 	}
@@ -352,9 +355,16 @@ func TestCosignDetachedInteropRefusesChangedBytes(t *testing.T) {
 			if tc.issuer != "" {
 				req.OIDCIssuer = tc.issuer
 			}
-			evidence, err := verifier.VerifyDocument(interopContext(t), req)
+			ctx := interopContext(t)
+			evidence, err := verifier.VerifyDocument(ctx, req)
 			if err == nil {
 				t.Fatalf("changed bytes were accepted (bundle digest %s)", evidence.BundleSHA256)
+			}
+			if ctx.Err() != nil {
+				t.Fatalf("refusal came from a timeout, not from the changed bytes: %v", err)
+			}
+			if tc.nvkrOwned && signCode(err) != "NVKR-E-SIGNATURE-INVALID" {
+				t.Fatalf("want an NVKR signature refusal before Cosign ran, got: %v", err)
 			}
 			t.Logf("refused: %v", err)
 		})
@@ -381,6 +391,10 @@ func requireNoUnknownFlag(t *testing.T, args []string, output string, err error)
 	if err == nil {
 		t.Fatalf("cosign succeeded with no network and no identity, which should be impossible: %s", output)
 	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		t.Fatalf("cosign did not run to a normal exit, so the arguments were not exercised: %v", err)
+	}
 }
 
 // TestPinnedCosignAcceptsProductionArguments fails when a Cosign bump drops or
@@ -399,6 +413,9 @@ func TestPinnedCosignAcceptsProductionArguments(t *testing.T) {
 		cmd.Env = offlineEnv(home)
 		cmd.Stdin = strings.NewReader("")
 		out, err := cmd.CombinedOutput()
+		if ctx.Err() != nil {
+			t.Fatalf("cosign timed out, so the arguments were not exercised: %v", ctx.Err())
+		}
 		requireNoUnknownFlag(t, args, string(out), err)
 	}
 	for _, withBundle := range []bool{true, false} {
@@ -432,6 +449,50 @@ func TestPinnedCosignAcceptsProductionArguments(t *testing.T) {
 				t.Fatal(err)
 			}
 			run(t, args)
+		})
+	}
+}
+
+// TestLegacyBundleGuardOverCommittedFixture is the offline default-suite coverage
+// of NVKR's own legacy-bundle refusals, using the real producer's bytes.
+func TestLegacyBundleGuardOverCommittedFixture(t *testing.T) {
+	fixture := loadInteropFixture(t)
+	bundle := fixture.files["worker.bundle.json"]
+	certificate := fixture.files["worker.pem"]
+	signature := fixture.files["worker.sig"]
+	if _, _, err := bindBundleCertificate(bundle, certificate, signature); err != nil {
+		t.Fatalf("the exact fixture bytes were refused: %v", err)
+	}
+	cases := []struct {
+		name   string
+		bundle []byte
+		sig    []byte
+	}{
+		{name: "changed base64Signature", bundle: swapBase64Char(t, bundle, "base64Signature", 40)},
+		{name: "changed cert", bundle: swapBase64Char(t, bundle, "cert", 120)},
+		{name: "different detached signature", bundle: bundle, sig: flipByte(signature, 40)},
+		{name: "trailing whitespace", bundle: append(append([]byte(nil), bundle...), '\n')},
+		{name: "leading whitespace", bundle: append([]byte(" "), bundle...)},
+		{name: "empty base64Signature", bundle: bytes.Replace(bundle, []byte(`"base64Signature":"`), []byte(`"base64Signature":"","x":"`), 1)},
+		{name: "invalid base64 cert", bundle: bytes.Replace(bundle, []byte(`"cert":"`), []byte(`"cert":"!`), 1)},
+		{name: "duplicated member", bundle: bytes.Replace(bundle, []byte(`{`), []byte(`{"cert":"AAAA",`), 1)},
+		{name: "case-variant member", bundle: bytes.Replace(bundle, []byte(`{`), []byte(`{"CERT":"AAAA",`), 1)},
+		{name: "escaped line break in cert", bundle: bytes.Replace(bundle, []byte(`"cert":"`), []byte(`"cert":"\n`), 1)},
+		{name: "no legacy members", bundle: []byte(`{"rekorBundle":{}}`)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sig := signature
+			if tc.sig != nil {
+				sig = tc.sig
+			}
+			_, _, err := bindBundleCertificate(tc.bundle, certificate, sig)
+			if err == nil {
+				t.Fatal("the changed legacy bundle was accepted")
+			}
+			if signCode(err) != "NVKR-E-SIGNATURE-INVALID" {
+				t.Fatalf("want NVKR-E-SIGNATURE-INVALID, got: %v", err)
+			}
 		})
 	}
 }

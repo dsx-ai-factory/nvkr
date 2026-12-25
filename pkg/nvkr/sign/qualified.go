@@ -859,12 +859,13 @@ func bindBundleCertificate(bundle, detachedCertificate, detachedSignature []byte
 	return append([]byte(nil), bundleCertificate.Raw...), true, nil
 }
 
-// requireExactLegacyBundle refuses a legacy Cosign bundle whose exact bytes are
-// not the ones the producer emitted: it must be one strict JSON object with no
-// surrounding whitespace, and its signature and certificate must be the base64
-// of the detached signature and PEM certificate carried beside it.
+// requireExactLegacyBundle refuses a legacy Cosign bundle that is not one strict
+// JSON object with no surrounding whitespace, or whose base64Signature and cert
+// members are not the canonical base64 of the detached signature and PEM
+// certificate carried beside it. It does not pin other bytes: internal
+// whitespace, unknown members and the rekorBundle contents are left to Cosign.
 func requireExactLegacyBundle(bundle, certificate, signature []byte) error {
-	if err := canonical.ValidateJSONDocument(bundle); err != nil {
+	if err := canonical.ValidateFoldedJSONDocument(bundle); err != nil {
 		return e.Wrap(e.CodeSignatureInvalid, err, "validating legacy Sigstore bundle representation")
 	}
 	if bundle[0] != '{' || bundle[len(bundle)-1] != '}' {
@@ -886,6 +887,11 @@ func requireExactLegacyBundle(bundle, certificate, signature []byte) error {
 		raw, err := base64.StdEncoding.Strict().DecodeString(member.encoded)
 		if err != nil || len(raw) == 0 {
 			return e.New(e.CodeSignatureInvalid, "legacy Sigstore bundle has no valid %s", member.label)
+		}
+		// Go's base64 decoder skips line breaks; admit only the string the producer writes.
+		if len(member.detached) != 0 && member.encoded != base64.StdEncoding.EncodeToString(member.detached) {
+			return e.New(e.CodeSignatureInvalid,
+				"legacy Sigstore bundle %s does not match the detached %s", member.label, member.label)
 		}
 		if len(member.detached) != 0 && !bytes.Equal(raw, member.detached) {
 			return e.New(e.CodeSignatureInvalid,

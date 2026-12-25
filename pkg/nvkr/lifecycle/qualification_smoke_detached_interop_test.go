@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,8 +107,12 @@ func TestAuthenticateNativeSmokeArtifactWithRealDetachedCosign(t *testing.T) {
 		defer cancel()
 		changed := artifact()
 		changed.Bundle = append(changed.Bundle, '\n')
-		if _, err := authenticateNativeSmokeArtifact(ctx, authenticator, role, constraints, changed); err == nil {
+		_, err := authenticateNativeSmokeArtifact(ctx, authenticator, role, constraints, changed)
+		if err == nil {
 			t.Fatal("a changed bundle was accepted through aggregate staging")
+		}
+		if ctx.Err() != nil || !strings.Contains(err.Error(), "NVKR-E-SIGNATURE-INVALID") {
+			t.Fatalf("want an NVKR signature refusal of the changed bundle, got: %v", err)
 		}
 	})
 	t.Run("wrong run invocation", func(t *testing.T) {
@@ -115,8 +120,12 @@ func TestAuthenticateNativeSmokeArtifactWithRealDetachedCosign(t *testing.T) {
 		defer cancel()
 		wrong := constraints
 		wrong.RunInvocationURI = provenance.Signer.RunInvocationURI + "0"
-		if _, err := authenticateNativeSmokeArtifact(ctx, authenticator, role, wrong, artifact()); err == nil {
+		_, err := authenticateNativeSmokeArtifact(ctx, authenticator, role, wrong, artifact())
+		if err == nil {
 			t.Fatal("a different independently supplied run invocation was accepted")
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("refusal came from a timeout, not from the run invocation mismatch: %v", err)
 		}
 	})
 }
