@@ -821,9 +821,9 @@ func bindBundleCertificate(bundle, detachedCertificate, detachedSignature []byte
 	if err := json.Unmarshal(bundle, &envelope); err != nil ||
 		(envelope.MediaType != "application/vnd.dev.sigstore.bundle.v0.3+json" &&
 			envelope.MediaType != "application/vnd.dev.sigstore.bundle+json;version=0.3") {
-		// Legacy protocol: Cosign owns the Rekor schema, but NVKR owns the exact
-		// bytes. Cosign accepts some bundle edits (a changed base64Signature,
-		// trailing whitespace), so bind the bundle to the detached outputs here.
+		// Legacy protocol: Cosign owns the Rekor schema. Cosign accepts a changed
+		// base64Signature and trailing whitespace, so NVKR binds base64Signature and
+		// cert to the detached outputs and refuses surrounding whitespace here.
 		if err := requireExactLegacyBundle(bundle, detachedCertificate, detachedSignature); err != nil {
 			return nil, false, err
 		}
