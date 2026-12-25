@@ -361,7 +361,11 @@ func TestQualifiedCosignPreservesOnlineBundleProtocolSemantics(t *testing.T) {
 			req.Signature.TrustedRootPath = ""
 			req.TrustedRootDigest = ""
 			if test.legacy {
-				if err := os.WriteFile(req.Signature.BundlePath, []byte(`{"bundle":"legacy"}`), 0o600); err != nil {
+				certificate, err := os.ReadFile(req.Signature.CertificatePath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(req.Signature.BundlePath, legacyBundleFor([]byte("signature"), certificate), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

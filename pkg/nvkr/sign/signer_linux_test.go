@@ -21,7 +21,6 @@ import (
 
 const (
 	heldSignSignature = "held-detached-signature"
-	heldSignBundle    = `{"bundle":"held-fixture"}`
 )
 
 func runHeldCosignSignHelper() int {
@@ -82,7 +81,7 @@ func runHeldCosignSignHelper() int {
 		return 52
 	}
 	if bundlePath != "" {
-		if err := os.WriteFile(bundlePath, []byte(heldSignBundle), 0o600); err != nil {
+		if err := os.WriteFile(bundlePath, legacyBundleFor([]byte(heldSignSignature), certificate), 0o600); err != nil {
 			return 53
 		}
 	}
@@ -204,7 +203,7 @@ func TestProductionSignerConsumesHeldBytesAndCapturesAnonymousOutputsDuringRenam
 		t.Fatalf("certificate differs from exact descriptor output: %v", err)
 	}
 	bundle, err := signed.Bundle()
-	if err != nil || string(bundle) != heldSignBundle {
+	if err != nil || !bytes.Equal(bundle, legacyBundleFor([]byte(heldSignSignature), certificate)) {
 		t.Fatalf("bundle=(%q,%v)", bundle, err)
 	}
 }
