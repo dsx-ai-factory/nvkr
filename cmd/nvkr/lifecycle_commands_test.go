@@ -218,6 +218,9 @@ func TestRunCommandsPlanGenerateAndCheckDrift(t *testing.T) {
 	// --check can be silently ignored and generation can rewrite the workflow.
 	output, err := invokeLifecycleCLI(t, append(args, "unexpected.yaml", "--check")...)
 	assertLifecycleCommandCode(t, err, e.CodeUsage)
+	if !strings.Contains(err.Error(), "unexpected.yaml") || strings.Contains(err.Error(), "--definition") {
+		t.Fatalf("expected the unused path without a single-input hint: %v", err)
+	}
 	if output != "" {
 		t.Fatalf("unexpected generation output: %q", output)
 	}
