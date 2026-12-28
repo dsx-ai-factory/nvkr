@@ -278,8 +278,6 @@ func TestDecodeResultRefusesBytesThatAreNotOneStrictDocument(t *testing.T) {
 		{"a second value", base + " {}"},
 		{"text after the document", base + " x"},
 		{"a repeated top-level member", replace(`"status": "passed"`, `"status": "passed", "status": "failed"`)},
-		{"a repeated member that carries a marker", replace(`"status": "passed"`, `"status": "passed", "`+sentinel+`": 1, "`+sentinel+`": 2`)},
-		{"text after the document that carries a marker", base + " " + sentinel},
 		{"a repeated metadata member", replace(`"target": "e2e`, `"target": "x", "target": "e2e`)},
 		{"a repeated suite member", replace(`"id": "nvke/e2e"`, `"id": "nvke/e2e", "id": "nvke/other"`)},
 		{"a member that matches a field only by case", replace(`"status": "passed",`+"\n  \"suites\"", `"Status": "passed",`+"\n  \"suites\"")},
@@ -299,4 +297,24 @@ func TestDecodeResultRefusesBytesThatAreNotOneStrictDocument(t *testing.T) {
 		_, err := DecodeResult(append(bytes.Repeat([]byte(" "), MaxResultBytes), base...))
 		catalogCode(t, err, e.CodeVerifyFailed)
 	})
+}
+
+// A malformed or duplicated document is refused with the fixed message, so a
+// member name or text from the document never reaches the error. The syntax error
+// of trailing text names only its first character, so the message is asserted and
+// not only the absence of the marker.
+func TestDecodeResultRefusesMarkedDocumentsWithTheFixedMessage(t *testing.T) {
+	base := string(indented(t, externalDocument()))
+	for name, raw := range map[string]string{
+		"a repeated member":       strings.Replace(base, `"status": "passed"`, `"status": "passed", "`+sentinel+`": 1, "`+sentinel+`": 2`, 1),
+		"text after the document": base + " " + sentinel,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := DecodeResult([]byte(raw))
+			catalogCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), "is not one valid JSON document with distinct member names") || strings.Contains(err.Error(), sentinel) {
+				t.Fatalf("not the fixed refusal: %v", err)
+			}
+		})
+	}
 }
