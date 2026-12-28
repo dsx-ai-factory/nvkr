@@ -276,6 +276,13 @@ func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 			if fixture.withCredential {
 				addTestSourceCredential(t, plan)
 			}
+			// A runtime source could otherwise mask a missing pin set at the same URL.
+			catalogOnly := *plan
+			catalogOnly.Environment.GitHubRuntimeSource = nil
+			catalogOnly.Environment.GitHubRuntimeSources = nil
+			if got := catalogOnly.catalogPinSetRepositories(); !maps.Equal(got, wantRepositories) {
+				t.Fatalf("pin-set repositories = %v, want %v", got, wantRepositories)
+			}
 			if got := plan.catalogPinSetRepositories(); !maps.Equal(got, wantRepositories) {
 				t.Fatalf("catalog revalidation repositories = %v, want %v", got, wantRepositories)
 			}
@@ -298,7 +305,7 @@ func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 
 // assertMaintainedPinSetCredentialScope checks documents keyed by the view or
 // workflow file that each failure names.
-func assertMaintainedPinSetCredentialScope(t testing.TB, plan *Plan, documents map[string]githubWorkflowDocument, wantPinSet bool) {
+func assertMaintainedPinSetCredentialScope(t testing.TB, plan *Plan, documents map[string]githubWorkflowDocument, wantCredential bool) {
 	t.Helper()
 	wantEnvironment := map[string]string{
 		"NVKR_PIN_SOURCE_TOKEN_0": "${{ secrets.TEST_SOURCE_READ_TOKEN }}",
@@ -395,7 +402,7 @@ func assertMaintainedPinSetCredentialScope(t testing.TB, plan *Plan, documents m
 					continue
 				}
 				found[step.ID]++
-				if !wantPinSet || !maps.Equal(step.Env, wantEnvironment) {
+				if !wantCredential || !maps.Equal(step.Env, wantEnvironment) {
 					t.Fatalf("catalog token, repository helper or mirror changed in %s/%s", at, step.ID)
 				}
 				if !(bootstrap && step.ID == "validate-catalog") && !(id == "nvkr-lifecycle-run" && step.ID == "finalize-catalog") {
@@ -409,8 +416,8 @@ func assertMaintainedPinSetCredentialScope(t testing.TB, plan *Plan, documents m
 			}
 		}
 	}
-	if bootstraps == 0 || wantPinSet && (found["validate-catalog"] != bootstraps || found["finalize-catalog"] != 1) ||
-		!wantPinSet && len(found) != 0 {
+	if bootstraps == 0 || wantCredential && (found["validate-catalog"] != bootstraps || found["finalize-catalog"] != 1) ||
+		!wantCredential && len(found) != 0 {
 		t.Fatalf("unexpected catalog revalidation credential steps: %v", found)
 	}
 }
