@@ -446,24 +446,21 @@ func compareInstance(row ContainerImage, a lifecycle.Artifact, p ExpectedPlaceme
 		Measurement: RuntimeMeasurementClaim{IdentityLevel: c.IdentityLevel, ObservedDigest: c.Parsed.Digest, ObservedDigestKind: c.ResolvedDigestKind, LocalConfigID: c.Parsed.LocalConfigID, ExpectedNativeDigest: c.ExpectedNativeDigest, NativeChildMeasured: c.NativeChildMeasured, RequestedMatchesIndex: c.RequestedMatchesIndex, ScopeNote: "API-reported image identity only; no writable-layer or memory measurement; index identity does not independently measure its native child"}}
 }
 func evaluatePlacement(p *PlacementComparison) {
-	p.Outcome = OutcomeMatched
-	p.Reason = "required-instances-matched"
+	switch {
+	case len(p.AmbiguousInstances) > 0:
+		p.Outcome, p.Reason = OutcomeUnverified, "ambiguous-join"
+	case p.Coverage.Status != "complete":
+		p.Outcome, p.Reason = OutcomeUnverified, "required-coverage-unverified"
+	case p.ObservedCount < p.ExpectedCount:
+		p.Outcome, p.Reason = OutcomeNotObserved, "required-instances-not-observed"
+	default:
+		p.Outcome, p.Reason = OutcomeMatched, "required-instances-matched"
+	}
+	// Preserve the specific coverage or join reason on a tie.
 	for _, i := range p.Instances {
-		p.Outcome = combineOutcome(p.Outcome, i.Outcome)
-	}
-	if len(p.AmbiguousInstances) > 0 {
-		p.Outcome = combineOutcome(p.Outcome, OutcomeUnverified)
-		p.Reason = "ambiguous-join"
-		return
-	}
-	if p.Coverage.Status != "complete" {
-		p.Outcome = combineOutcome(p.Outcome, OutcomeUnverified)
-		p.Reason = "required-coverage-unverified"
-		return
-	}
-	if p.ObservedCount < p.ExpectedCount {
-		p.Outcome = combineOutcome(p.Outcome, OutcomeNotObserved)
-		p.Reason = "required-instances-not-observed"
+		if outcome := combineOutcome(p.Outcome, i.Outcome); outcome != p.Outcome {
+			p.Outcome, p.Reason = outcome, "required-instances-"+string(outcome)
+		}
 	}
 }
 func combineOutcome(a, b ComparisonOutcome) ComparisonOutcome {

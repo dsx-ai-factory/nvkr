@@ -119,8 +119,12 @@ func TestComparisonMismatchSurvivesAmbiguity(t *testing.T) {
 	row.Pod, row.PodUID = "pod-2", "uid-2"
 	s.Containers = append(s.Containers, row, row)
 	r := compareFixture(t, s, fixturePlan(t, d, p))
-	if r.OverallOutcome != OutcomeMismatched || r.Outputs[0].Outcome != OutcomeMismatched || r.Outputs[0].Placements[0].Outcome != OutcomeMismatched {
+	placement := r.Outputs[0].Placements[0]
+	if r.OverallOutcome != OutcomeMismatched || r.Outputs[0].Outcome != OutcomeMismatched || placement.Outcome != OutcomeMismatched {
 		t.Fatalf("confirmed mismatch lost: %+v", r)
+	}
+	if placement.Reason != "required-instances-mismatched" {
+		t.Fatalf("ambiguity masked the mismatch: %s", placement.Reason)
 	}
 }
 
@@ -581,16 +585,19 @@ func TestComparisonFailClosedEvidence(t *testing.T) {
 
 func TestComparisonKnownSiblingManifest(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		known  bool
-		want   ComparisonOutcome
-		reason string
+		name                            string
+		known                           bool
+		expected                        int
+		want                            ComparisonOutcome
+		instanceReason, placementReason string
 	}{
-		{"authenticated sibling", true, OutcomeMismatched, "different-manifest"},
-		{"unknown manifest", false, OutcomeUnverified, "unknown-digest-kind"},
+		{"authenticated sibling", true, 1, OutcomeMismatched, "different-manifest", "required-instances-mismatched"},
+		{"unknown manifest", false, 1, OutcomeUnverified, "unknown-digest-kind", "required-instances-unverified"},
+		{"unknown manifest and missing replica", false, 2, OutcomeUnverified, "unknown-digest-kind", "required-instances-unverified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, p, s := comparisonFixture(t)
+			p.Placements[0].ExpectedCount = tc.expected
 			digest := "sha256:" + strings.Repeat("d", 64)
 			s.Containers[0].RuntimeImageID = "registry.example/app@" + digest
 			if tc.known {
@@ -602,8 +609,11 @@ func TestComparisonKnownSiblingManifest(t *testing.T) {
 			}
 			r := compareFixture(t, s, fixturePlan(t, d, p))
 			placement := r.Outputs[0].Placements[0]
-			if placement.Outcome != tc.want || r.OverallOutcome != tc.want || placement.Instances[0].Reason != tc.reason {
+			if placement.Outcome != tc.want || r.OverallOutcome != tc.want || placement.Instances[0].Reason != tc.instanceReason {
 				t.Fatalf("known sibling identity lost: %+v", r)
+			}
+			if placement.Reason != tc.placementReason {
+				t.Fatalf("placement outcome %s: reason %q, want %q", placement.Outcome, placement.Reason, tc.placementReason)
 			}
 		})
 	}
