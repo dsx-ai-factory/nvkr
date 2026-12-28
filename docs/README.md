@@ -172,7 +172,7 @@ The [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records 
 of a validation plan target, run by `validators` or `nvke-e2e-gotest`, from a validation plan, a target id and a
 ValidationResult before it is published, and a route that publishes it to the internal TestGrid index. The `v2`
 ValidationResult with its decoder, `validators run --out` with the report it retains, and the publication of a build
-without a report are implemented. The checks, the report rewrite and the helper subcommand are not.
+with its rewritten report are implemented. The checks against the plan and the helper subcommand are not.
 
 [ADR-36: Run and Release provenance description](adr/0036-run-and-release-provenance-description.md)
 proposes one way to look up the producer of a named output without reading the build Plan. Today local
