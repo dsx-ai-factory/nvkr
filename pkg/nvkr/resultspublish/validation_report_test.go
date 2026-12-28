@@ -59,8 +59,10 @@ func TestPublishValidationWritesTheReportBetweenTheHeaders(t *testing.T) {
 				t.Fatalf("created %q, want %q", got, want)
 			}
 			uploaded := string(store.objects[reportPath()])
-			if !strings.Contains(uploaded, "TestPasses") && !strings.Contains(uploaded, "TestFails") {
-				t.Fatalf("uploaded report %q", uploaded)
+			for _, name := range []string{"TestPasses", "TestFails"} {
+				if strings.Contains(tc.report, name) && !strings.Contains(uploaded, name) {
+					t.Fatalf("the uploaded report lost %s: %q", name, uploaded)
+				}
 			}
 			if strings.Contains(tc.report, "TestFails") && !strings.Contains(uploaded, `<failure message="boom"></failure><system-err>boom`+"\n"+`first line`) {
 				t.Fatalf("the failure was not rewritten: %q", uploaded)
@@ -145,9 +147,11 @@ func TestPublishValidationRefusesAReportWhateverTheVerdict(t *testing.T) {
 func TestPublishValidationRefusesARewriteOverTheBound(t *testing.T) {
 	message := strings.Repeat("m", 1000)
 	one := `<testcase name="T"><failure message="` + message + `"></failure></testcase>`
-	cases := []string{}
-	for len(junitOf(cases...))+len(one) < resultspublish.MaxReadBytes {
-		cases = append(cases, one)
+	// junitOf joins the cases with a newline, so each adds its length and one byte.
+	count := (resultspublish.MaxReadBytes - len(junitOf())) / (len(one) + 1)
+	cases := make([]string, count)
+	for i := range cases {
+		cases[i] = one
 	}
 	build := validationOf()
 	build.Verdict, build.Report = resultspublish.VerdictFailed, reportOf(junitOf(cases...))

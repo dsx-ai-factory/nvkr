@@ -133,15 +133,28 @@ func rewriteTestcase(tokens []xml.Token) (rewritten []xml.Token, changed bool) {
 		}
 		// A failure whose message holds its whole text in one short line is left as it
 		// is, judged on that text after trimming and with a body that only repeats it.
-		oneShortLine := strings.TrimSpace(message) != "" && !strings.Contains(full, "\n") && len(full) <= maxSummaryBytes
-		if full == "" || oneShortLine {
+		shortMessage := len(message) <= maxSummaryBytes && !strings.ContainsAny(message, "\r\n")
+		switch {
+		case full == "" && shortMessage:
+			continue
+		case full == "":
+			// A message of only whitespace that is long or spans lines says nothing, so it is cleared.
+			replaced[f.start] = withAttr(start, "message", "")
+			continue
+		case shortMessage && strings.TrimSpace(message) != "" && !strings.Contains(full, "\n") && len(full) <= maxSummaryBytes:
 			continue
 		}
 		replaced[f.start] = withAttr(start, "message", summary)
 		moved = append(moved, full)
 	}
-	if len(moved) == 0 {
+	if len(replaced) == 0 {
 		return tokens, false
+	}
+	if len(moved) == 0 {
+		for i, start := range replaced {
+			tokens[i] = start
+		}
+		return tokens, true
 	}
 	for _, s := range systemErrs {
 		if text := innerText(tokens[s.start+1 : s.end]); text != "" {

@@ -5,6 +5,8 @@ package resultspublish
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/xml"
 	"os"
 	"path/filepath"
@@ -216,5 +218,74 @@ func TestRewriteJUnitReportKeepsAReportWithNothingToRewrite(t *testing.T) {
 				t.Fatalf("changed a report with nothing to rewrite:\n%s", out)
 			}
 		})
+	}
+}
+
+// Attributes keep their line breaks and tabs in a report that is re-serialized,
+// so a reader of the uploaded report sees the values the writer wrote.
+func TestRewriteJUnitReportEscapesAttributesItSerializes(t *testing.T) {
+	out := rewrite(t, report(
+		`<testcase name="Fails"><failure message="boom">`+escapeText(longText)+`</failure></testcase>`,
+		`<testcase name="Wraps"><skipped message="needs&#xA;a&#x9;GPU&#xD;"></skipped></testcase>`))
+	var doc struct {
+		Suites []struct {
+			Cases []struct {
+				Name    string `xml:"name,attr"`
+				Skipped *struct {
+					Message string `xml:"message,attr"`
+				} `xml:"skipped"`
+			} `xml:"testcase"`
+		} `xml:"testsuite"`
+	}
+	if err := xml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	wraps := doc.Suites[0].Cases[1]
+	if wraps.Name != "Wraps" || wraps.Skipped == nil || wraps.Skipped.Message != "needs\na\tGPU\r" {
+		t.Fatalf("case %+v in\n%s", wraps, out)
+	}
+	// Go's decoder does not normalize attribute whitespace, so the escapes are
+	// checked in the bytes: a conforming reader turns a raw break into a space.
+	if !bytes.Contains(out, []byte(`message="needs&#xA;a&#x9;GPU&#xD;"`)) {
+		t.Fatalf("the attribute is not escaped:\n%s", out)
+	}
+}
+
+// A message that is only whitespace is cleared when it is long or spans lines, and
+// a short message with a line break is summarized, so no message attribute holds
+// more than one short line.
+func TestRewriteJUnitReportKeepsEveryMessageToOneShortLine(t *testing.T) {
+	for _, tc := range []struct {
+		name, failure, wantMessage, wantSystemErr string
+	}{
+		{"a long message of spaces", `<failure message="` + strings.Repeat(" ", 300) + `"></failure>`, "", ""},
+		{"a message of line breaks", `<failure message="&#xA;&#xA;"></failure>`, "", ""},
+		{"a short message ending in a line break", `<failure message="boom&#xA;"></failure>`, "boom", "boom"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := parseCases(t, rewrite(t, report(`<testcase name="T">`+tc.failure+`</testcase>`)))[0]
+			if len(c.Failures) != 1 || c.Failures[0].Message != tc.wantMessage {
+				t.Fatalf("case %+v", c)
+			}
+			if got := strings.Join(c.SystemErr, ""); got != tc.wantSystemErr {
+				t.Fatalf("system-err %q, want %q", got, tc.wantSystemErr)
+			}
+		})
+	}
+}
+
+// A rewrite that changed how the junit-xml/v1 rules read the report is refused
+// before anything is written.
+func TestProjectReportRefusesARewriteThatReadsDifferently(t *testing.T) {
+	saved := rewriteReport
+	t.Cleanup(func() { rewriteReport = saved })
+	rewriteReport = func(raw []byte) ([]byte, error) {
+		return []byte(strings.Replace(string(raw), "<failure", "<skipped", 1)), nil
+	}
+	in := report(passingCase, `<testcase name="T"><failure message="boom">`+escapeText(longText)+`</failure></testcase>`)
+	sum := sha256.Sum256([]byte(in))
+	_, err := projectReport(t.Context(), VerdictFailed, ValidationReport{Bytes: []byte(in), Digest: "sha256:" + hex.EncodeToString(sum[:]), ByteLength: int64(len(in))})
+	if err == nil || !strings.Contains(err.Error(), "reads differently") {
+		t.Fatalf("%v", err)
 	}
 }

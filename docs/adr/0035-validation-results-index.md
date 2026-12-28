@@ -201,8 +201,10 @@ after one deterministic rewrite. The publisher reads the report with the rules o
 TestGrid keeps 140 bytes of a failure message, so each failed case's `message` attribute becomes a one-line summary
 shorter than that, taken from the message or, when there is none, from the first line of the body. The element's
 body is emptied, and its full text, the message and the body, moves to the test case's `system-err`, ahead of any
-`system-err` the case already had, which it replaces. A failure that is already one short line is left as it is, and
-a report with nothing to rewrite is uploaded byte for byte. The recorded digest names the original bytes, not the
+`system-err` the case already had, which it replaces. The moved text, and any `system-err` merged with it, is trimmed
+of the whitespace around it. A failure is left as it is when its message is one short line that holds its whole text,
+judged after trimming and with a body that only repeats the message, and a message of only whitespace that is long or
+spans lines is cleared. A report with nothing to rewrite is uploaded byte for byte. The recorded digest names the original bytes, not the
 uploaded bytes. A suite with no report publishes `started.json` and `finished.json` only,
 and the board shows its verdict without test rows.
 
@@ -395,8 +397,15 @@ executed.
   result's bound inputs, test origin or environment with the target's. A local Run and a published release have
   different identities (ADR-32), and two derivations of the test origin exist.
 - The publisher does not detect secrets in a report. The plan, the result and the attempt are unauthenticated.
-- The publisher reads only the `testsuites`, `testsuite`, `testcase`, `failure`, `error` and `skipped` elements. Other
-  content is uploaded unchanged and not interpreted.
+- The publisher interprets only the `testsuites`, `testsuite`, `testcase`, `failure`, `error` and `skipped` elements,
+  and moves the text of `failure`, `error` and `system-err`. A report with nothing to rewrite is uploaded byte for
+  byte. A rewritten report is serialized again: a self-closing element becomes a start and an end, attribute values
+  take double quotes and a leading byte-order mark is dropped, while its other content keeps its tokens.
+- A failed or errored run whose retained report is not well-formed JUnit XML publishes no build at all, `finished.json`
+  included, so the board shows no row for it. The report is retained, and the result still records the run.
+- The headers do not record whether a build has a report. A caller passes the report its result names on every call,
+  a retry included: a retry without it completes the build without a report, and a report passed only after
+  `finished.json` exists is written after it.
 
 ## Consequences
 

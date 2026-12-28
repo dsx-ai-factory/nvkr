@@ -4,8 +4,9 @@
 // Package resultspublish projects qualification outcomes onto the results bucket:
 // each outcome record under results/, and its TestGrid build (started.json,
 // artifacts/junit.xml, finished.json) under groups/nvkr/. It also publishes the
-// TestGrid build of one validation run with no outcome record, started.json and
-// finished.json under groups/nvkr/, derived from the ValidationBuild alone
+// TestGrid build of one validation run with no outcome record under groups/nvkr/:
+// started.json, the run's rewritten JUnit report as artifacts/junit.xml when the
+// build has one, and finished.json, derived from the ValidationBuild alone
 // (PublishValidation). It writes through a create-only ObjectStore, so it holds
 // no credential and links no cloud SDK; the publisher binary supplies the store.
 // Every object is derived from the outcome, or from the validation build, alone,

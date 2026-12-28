@@ -69,8 +69,10 @@ type ValidationReport struct {
 }
 
 // ValidationBuild is one suite's checked validation result as one TestGrid build.
-// It carries no secret. A build without a report publishes started.json and
-// finished.json only, and one with a report publishes it between them.
+// It carries no credential of its own, but a report it holds is published as
+// written, and the publisher does not detect secrets in it. A build without a
+// report publishes started.json and finished.json only, and one with a report
+// publishes it between them.
 type ValidationBuild struct {
 	// Dashboard names the TestGrid dashboard. Empty means the slug of TargetID.
 	Dashboard string
@@ -85,7 +87,10 @@ type ValidationBuild struct {
 	// Started and Finished come from the result, never from a clock.
 	Started, Finished time.Time
 	Run               RunIdentity
-	// Report is the report the result names, or nil when it names none.
+	// Report is the report the result names, or nil when it names none. The
+	// headers do not record whether a build has a report, so a caller passes the
+	// report its result names on every call, a retry included: a retry without it
+	// completes the build without a report.
 	Report *ValidationReport
 }
 
@@ -182,6 +187,10 @@ func projectValidation(ctx context.Context, b ValidationBuild) ([]object, error)
 	return objects, nil
 }
 
+// rewriteReport is the rewrite projectReport applies. A test replaces it to show
+// that a rewrite which changes the reading is refused.
+var rewriteReport = rewriteJUnitReport
+
 // projectReport checks a report against the digest and length its result
 // recorded, reads it with the junit-xml/v1 rules a suite's verdict follows, and
 // returns its rewrite for TestGrid (ADR-35 sections 3, 4 and 6). It refuses a
@@ -208,9 +217,18 @@ func projectReport(ctx context.Context, verdict Verdict, r ValidationReport) ([]
 	case verdict == VerdictPassed && read.Failure != "":
 		return nil, e.New(e.CodeVerifyFailed, "a passed validation's report fails the junit-xml/v1 rules")
 	}
-	rewritten, err := rewriteJUnitReport(r.Bytes)
+	rewritten, err := rewriteReport(r.Bytes)
 	if err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "rewriting the validation report")
+	}
+	// The rewrite must not change how the rules judge the report, so the uploaded
+	// bytes are read again before they are written.
+	reread, err := validation.ReadJUnitReport(ctx, bytes.NewReader(rewritten))
+	switch {
+	case err != nil:
+		return nil, err
+	case reread != read:
+		return nil, e.New(e.CodeVerifyFailed, "the rewritten validation report reads differently from the report")
 	}
 	if len(rewritten) > MaxReadBytes {
 		return nil, e.New(e.CodeVerifyFailed, "the rewritten validation report is larger than %d bytes", MaxReadBytes)
