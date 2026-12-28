@@ -164,6 +164,8 @@ and `run diff` explains changes between canonical Plans. See [Plan and graph ins
 
 Generation writes provider files and their commit manifest from the same admitted inputs. This example
 uses a temporary root: the repository's committed bundle selects the maintained NVKE Definition, not the three-output Definition.
+`run generate` accepts flags only. An unexpected positional argument returns usage status 2 before
+writing any files, including when `--check` follows the argument.
 The matching `--check` invocation regenerates in memory and fails if generated files differ:
 
 ```sh

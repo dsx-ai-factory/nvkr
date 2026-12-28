@@ -214,6 +214,13 @@ func TestRunCommandsPlanGenerateAndCheckDrift(t *testing.T) {
 	}
 	_, err := invokeLifecycleCLI(t, checkArgs...)
 	assertLifecycleCommandCode(t, err, e.CodePipelineDrift)
+	// A positional argument stops flag parsing. Reject it before a trailing
+	// --check can be silently ignored and generation can rewrite the workflow.
+	output, err := invokeLifecycleCLI(t, append(args, "unexpected.yaml", "--check")...)
+	assertLifecycleCommandCode(t, err, e.CodeUsage)
+	if output != "" {
+		t.Fatalf("unexpected generation output: %q", output)
+	}
 	raw, err := os.ReadFile(workflow)
 	if err != nil || string(raw) != "unexpected workflow\n" {
 		t.Fatalf("check mode rewrote drifted input: %q %v", raw, err)
@@ -255,6 +262,7 @@ func TestLifecycleCommandsRejectInvalidInputs(t *testing.T) {
 		{"missing definition", []string{"definition", "validate", "--definition", "missing.yaml"}, e.CodeInvalidCatalog},
 		{"second YAML document", []string{"definition", "validate", "--definition", twoDocuments}, e.CodeInvalidCatalog},
 		{"missing inspection", []string{"definition", "inspect", "--definition", "missing.yaml"}, e.CodeInvalidCatalog},
+		{"extra generation argument", []string{"run", "generate", "--definition", "missing.yaml", "--environment", "missing.yaml", "--check", "unexpected.yaml"}, e.CodeUsage},
 		{"missing plan", []string{"run", "plan", "--definition", "missing.yaml", "--environment", "missing.yaml"}, e.CodeInvalidCatalog},
 		{"missing environment", []string{"run", "plan", "--definition", "docs/examples/nvke-module-tags/definition.yaml", "--environment", "missing.yaml"}, e.CodeInvalidCatalog},
 		{"unsupported engine", []string{"run", "generate", "--definition", "missing.yaml", "--environment", "missing.yaml", "--engine", "argo"}, e.CodeEngineCapability},

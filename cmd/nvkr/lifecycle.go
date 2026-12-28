@@ -185,6 +185,9 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			&cli.StringFlag{Name: "source-commit", Usage: "freeze one exact source commit under the authored GitHub runtime source policy (requires --runtime-plan)"},
 			&cli.BoolFlag{Name: "check", Usage: "write nothing; fail on generated drift"},
 			&cli.StringFlag{Name: "projection-pilot", Hidden: true, Usage: "diagnostic: render through the reference projection plugin over `TRANSPORT` (in-process)"}), Action: func(c *cli.Context) error {
+			if c.Args().Present() {
+				return e.New(e.CodeUsage, "unexpected argument %q (run generate accepts flags only)", c.Args().First())
+			}
 			view, err := selectCommandPresentation(c)
 			if err != nil {
 				return err
