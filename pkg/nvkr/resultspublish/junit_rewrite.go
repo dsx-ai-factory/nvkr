@@ -240,6 +240,8 @@ func failureText(message, body string) string {
 // runs of whitespace collapsed, cut at a character boundary to maxSummaryBytes.
 func summarize(text string) string {
 	var line string
+	// A carriage return ends a line as a line break does.
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
 	for _, candidate := range strings.Split(text, "\n") {
 		if line = strings.Join(strings.Fields(candidate), " "); line != "" {
 			break

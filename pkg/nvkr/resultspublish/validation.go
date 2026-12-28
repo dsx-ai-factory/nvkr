@@ -90,7 +90,8 @@ type ValidationBuild struct {
 	// Report is the report the result names, or nil when it names none. The
 	// headers do not record whether a build has a report, so a caller passes the
 	// report its result names on every call, a retry included: a retry without it
-	// completes the build without a report.
+	// completes the build with the report an earlier call wrote, or without one
+	// when none was written.
 	Report *ValidationReport
 }
 

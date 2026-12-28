@@ -400,12 +400,15 @@ executed.
 - The publisher interprets only the `testsuites`, `testsuite`, `testcase`, `failure`, `error` and `skipped` elements,
   and moves the text of `failure`, `error` and `system-err`. A report with nothing to rewrite is uploaded byte for
   byte. A rewritten report is serialized again: a self-closing element becomes a start and an end, attribute values
-  take double quotes and a leading byte-order mark is dropped, while its other content keeps its tokens.
+  take double quotes and a leading byte-order mark is dropped, while its other content keeps its tokens. A literal
+  tab, line break or carriage return inside an attribute value is written back as a character reference, so a reader
+  that normalizes attribute whitespace, which read the original as a space, reads the rewrite as that character.
+  Writers built on Go escape these characters, so a literal one is unusual.
 - A failed or errored run whose retained report is not well-formed JUnit XML publishes no build at all, `finished.json`
   included, so the board shows no row for it. The report is retained, and the result still records the run.
 - The headers do not record whether a build has a report. A caller passes the report its result names on every call,
-  a retry included: a retry without it completes the build without a report, and a report passed only after
-  `finished.json` exists is written after it.
+  a retry included: a retry without it completes the build with the report an earlier call wrote, or without one when
+  none was written, and a report passed only after `finished.json` exists is written after it.
 
 ## Consequences
 

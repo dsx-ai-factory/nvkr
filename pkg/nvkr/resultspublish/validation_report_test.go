@@ -188,3 +188,25 @@ func TestPublishValidationResumesAfterTheReport(t *testing.T) {
 		t.Fatalf("the retry did not complete the build from the same report: %q", store.calls)
 	}
 }
+
+// The headers do not record a report, so a retry that omits it completes the
+// build with the report an earlier call wrote, as the Report field documents.
+func TestPublishValidationRetryWithoutTheReportKeepsTheStoredOne(t *testing.T) {
+	build := validationOf()
+	build.Dashboard, build.Verdict, build.Report = validationDashboard, resultspublish.VerdictFailed, reportOf(junitOf(failingJUnitCase))
+	_, finished := validationPaths(validationDashboard, validationTab, validationBuild)
+	store := newMemStore()
+	store.failCreateAt = 3
+	requireCode(t, resultspublish.PublishValidation(t.Context(), store, build), e.CodeUnavailable)
+	store.failCreateAt = 0
+	build.Report = nil
+	if err := resultspublish.PublishValidation(t.Context(), store, build); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.objects[reportPath()]; !ok {
+		t.Fatal("the stored report is gone")
+	}
+	if _, ok := store.objects[finished]; !ok || len(store.objects) != 3 {
+		t.Fatalf("the retry left %d objects", len(store.objects))
+	}
+}
