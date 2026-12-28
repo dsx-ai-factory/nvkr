@@ -123,6 +123,9 @@ func TestComparisonMismatchSurvivesAmbiguity(t *testing.T) {
 	if r.OverallOutcome != OutcomeMismatched || r.Outputs[0].Outcome != OutcomeMismatched || placement.Outcome != OutcomeMismatched {
 		t.Fatalf("confirmed mismatch lost: %+v", r)
 	}
+	if len(placement.AmbiguousInstances) != 2 {
+		t.Fatalf("expected both duplicate rows to be ambiguous: %+v", placement.AmbiguousInstances)
+	}
 	if placement.Reason != "required-instances-mismatched" {
 		t.Fatalf("ambiguity masked the mismatch: %s", placement.Reason)
 	}
@@ -573,6 +576,9 @@ func TestComparisonFailClosedEvidence(t *testing.T) {
 			if placement.Outcome != OutcomeUnverified || r.OverallOutcome != OutcomeUnverified || placement.Coverage.Status != tc.coverage || placement.ObservedCount != tc.count || len(r.Ambiguous) != tc.ambiguous {
 				t.Fatalf("unproven identity or absence accepted: %+v; placement %+v", r, placement)
 			}
+			if tc.coverage == "incomplete" && placement.Reason != "required-coverage-unverified" {
+				t.Fatalf("expected the incomplete coverage reason on a tie, got %q", placement.Reason)
+			}
 			if tc.instanceReason != "" {
 				i := placement.Instances[0]
 				if i.Outcome != OutcomeUnverified || i.Reason != tc.instanceReason || i.Measurement.IdentityLevel != "none" || i.Measurement.NativeChildMeasured {
@@ -592,6 +598,7 @@ func TestComparisonKnownSiblingManifest(t *testing.T) {
 		instanceReason, placementReason string
 	}{
 		{"authenticated sibling", true, 1, OutcomeMismatched, "different-manifest", "required-instances-mismatched"},
+		{"authenticated sibling and missing replica", true, 2, OutcomeMismatched, "different-manifest", "required-instances-mismatched"},
 		{"unknown manifest", false, 1, OutcomeUnverified, "unknown-digest-kind", "required-instances-unverified"},
 		{"unknown manifest and missing replica", false, 2, OutcomeUnverified, "unknown-digest-kind", "required-instances-unverified"},
 	} {

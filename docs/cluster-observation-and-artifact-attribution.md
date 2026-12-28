@@ -235,9 +235,11 @@ Evaluate each frozen requirement against its relevant list scope, node identitie
 Only a successful relevant read can establish absence. A failed namespace does not erase a successful
 read in another, but the capture remains incomplete. Count distinct Pod UIDs per placement; selected
 containers in the same Pod contribute one replica. Overlapping selectors produce an ambiguous,
-unverified join, and surplus at one placement cannot fill another's shortfall. The placement reason follows the outcome: a mismatched
-instance takes precedence over missing replicas, and an unverified instance cannot produce a matched
-placement reason. Each selected output is mapped, explicitly non-applicable or unverified. For live collector evidence, a wrong independently
+unverified join, and surplus at one placement cannot fill another's shortfall. Each instance is a selected container.
+When the results differ, a mismatch takes precedence over an unverified result, followed by a missing
+replica and then a match. On a tie, the placement keeps its more specific reason for an ambiguous join
+or incomplete coverage. Each selected output is mapped, explicitly non-applicable or unverified.
+For live collector evidence, a wrong independently
 supplied target UID is mismatched; a missing required UID is unverified. The report identifies the exact
 selected subject and digest domain separately from installation attribution and runtime measurement,
 including an index, expected child and whether the child was measured when applicable.
