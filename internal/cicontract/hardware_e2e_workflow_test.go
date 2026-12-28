@@ -626,6 +626,23 @@ func TestHardwareE2EWorkflowLegSetsWhatTheHarnessReadsAndTheLaneDoesNotUse(t *te
 	}
 }
 
+// actions/download-artifact extracts a lone matching artifact into the path itself, so a run of one target has
+// no leg directory under it. The summary step must not look for one with a glob; the script reads both layouts.
+func TestHardwareE2EWorkflowSummaryReadsLegsThroughTheScriptNotAGlob(t *testing.T) {
+	doc, _ := hardwareE2ELoadWorkflow(t)
+	_, write := hardwareE2EWorkflowStepNamed(t, doc.Jobs["summarize"], "Write the run summary")
+	if !strings.Contains(write.Run, "--legs-root legs") {
+		t.Fatalf("the summary step must pass the download root to the script, got:\n%s", write.Run)
+	}
+	if strings.Contains(write.Run, "legs/*/") || strings.Contains(write.Run, "--leg ") {
+		t.Fatalf("the summary step must not assume a directory per leg:\n%s", write.Run)
+	}
+	_, download := hardwareE2EWorkflowStepNamed(t, doc.Jobs["summarize"], "Download the leg evidence")
+	if download.With["path"] != "legs" || download.With["merge-multiple"] != nil {
+		t.Fatalf("the leg evidence must download to legs without merging, got %v", download.With)
+	}
+}
+
 // The account pattern is the only thing between an input and the job's output file, so run it: a
 // newline must not slip past the anchors and start a second output line.
 func TestHardwareE2EWorkflowNodeAccountPatternRefusesWhatCouldForgeAnOutput(t *testing.T) {
@@ -1201,7 +1218,7 @@ func TestHardwareE2EWorkflowSummaryIsWrittenAndCheckedBeforeTheRunPasses(t *test
 		`--stage "$SITE_STAGE"`, `--harness-commit "$HARNESS_COMMIT"`,
 		`--orchestrator-commit "$ORCHESTRATOR_COMMIT"`, `--orchestrator-run "$ORCHESTRATOR_RUN"`,
 		"--plan plan-out/plan.json", "--substitutions plan-out/substitutions.json", "--matrix matrix.json",
-		`--node-image-check "$check"`, `--leg "${leg%/}"`, `scripts/hardware-e2e-summary.sh "${args[@]}"`,
+		`--node-image-check "$check"`, "--legs-root legs", `scripts/hardware-e2e-summary.sh "${args[@]}"`,
 	} {
 		if !strings.Contains(writeStep.Run, want) {
 			t.Fatalf("the summary write lacks %q", want)
