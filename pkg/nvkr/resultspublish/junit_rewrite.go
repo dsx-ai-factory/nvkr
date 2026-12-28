@@ -141,7 +141,8 @@ func rewriteTestcase(tokens []xml.Token) (rewritten []xml.Token, changed bool) {
 			// A message of only whitespace that is long or spans lines says nothing, so it is cleared.
 			replaced[f.start] = withAttr(start, "message", "")
 			continue
-		case shortMessage && strings.TrimSpace(message) != "" && !strings.Contains(full, "\n") && len(full) <= maxSummaryBytes:
+		case shortMessage && full == strings.TrimSpace(message):
+			// The message holds the whole text: the body is empty or only repeats it.
 			continue
 		}
 		replaced[f.start] = withAttr(start, "message", summary)
