@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1988,5 +1990,38 @@ func TestAnOverrideCarriesNoReleaseIdentity(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Fatal("no target lists os-image-amd64")
+	}
+}
+
+// A plan of this planner's real targets decodes to the plan that was encoded,
+// with each target found by its id, so a publisher reads the plan a run carried.
+func TestPlanDecodesAsEncoded(t *testing.T) {
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets := slices.Clone(result.Targets)
+	for i := range targets {
+		targets[i].Executor = validationplan.ExecutorNVKEE2EGoTest
+	}
+	slices.SortFunc(targets, func(a, b validationplan.Target) int { return strings.Compare(a.ID, b.ID) })
+	plan := validationplan.Plan{SchemaVersion: validationplan.SchemaVersion, QualificationAuthority: validationplan.AuthorityNone,
+		Release: validationplan.ReleaseRef{Reference: releaseReference}, Targets: targets, PlannerPlans: result.Plans}
+	raw, err := plan.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := validationplan.DecodePlan(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.PlannerPlans = nil
+	if !reflect.DeepEqual(decoded, plan) || len(decoded.Targets) == 0 {
+		t.Fatalf("decoded %d targets, want the %d encoded", len(decoded.Targets), len(plan.Targets))
+	}
+	for _, want := range targets {
+		if got, ok := decoded.Target(want.ID); !ok || !reflect.DeepEqual(got, want) {
+			t.Fatalf("target %s: %+v %v", want.ID, got, ok)
+		}
 	}
 }
