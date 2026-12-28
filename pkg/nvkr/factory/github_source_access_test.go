@@ -250,15 +250,21 @@ func TestGitHubSourceRefusesEmptyCredential(t *testing.T) {
 func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 	testutil.RequireExtended(t)
 	nvkeSplitRepository(t)
+	// All five plans load the NVKE catalog, including disk families whose
+	// outputs select the node-image catalog. Its pin sets use both URL forms.
+	wantRepositories := map[string]bool{
+		"https://github.com/dsx-ai-factory/nvke":     true,
+		"https://github.com/dsx-ai-factory/nvke.git": true,
+	}
 	for _, fixture := range []struct {
-		name, bundle string
-		pinSet       bool
+		name           string
+		withCredential bool
 	}{
-		{"combined", "nvkr-run", true},
-		{"core", "nvkr-run-nvke-core", true},
-		{"services", "nvkr-run-nvke-services", true},
-		{"disks", "nvkr-run-nvke-disks", false},
-		{"disks-ubuntu24", "nvkr-run-nvke-disks-ubuntu24", false},
+		{"combined", true},
+		{"core", true},
+		{"services", true},
+		{"disks", false},
+		{"disks-ubuntu24", false},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			var plan *Plan
@@ -267,15 +273,11 @@ func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 			} else {
 				plan = nvkeFamilyPlan(t, fixture.name)
 			}
-			if fixture.pinSet {
+			if fixture.withCredential {
 				addTestSourceCredential(t, plan)
 			}
-			wantRepositories := map[string]bool{}
-			if fixture.pinSet {
-				wantRepositories["https://github.com/dsx-ai-factory/nvke"] = true
-			}
-			if !maps.Equal(plan.catalogPinSetRepositories(), wantRepositories) {
-				t.Fatal("maintained catalog revalidation repository selection changed")
+			if got := plan.catalogPinSetRepositories(); !maps.Equal(got, wantRepositories) {
+				t.Fatalf("catalog revalidation repositories = %v, want %v", got, wantRepositories)
 			}
 			bundle, err := RenderGitHub(t.Context(), plan)
 			if err != nil {
@@ -285,8 +287,8 @@ func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 			// the workflow files actually emitted, entry and workers.
 			flatReference := githubFlatReference(t, plan, bundle)
 			flatDocument := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, flatReference))
-			assertMaintainedPinSetCredentialScope(t, plan, map[string]githubWorkflowDocument{"flat reference": flatDocument}, fixture.pinSet)
-			assertMaintainedPinSetCredentialScope(t, plan, githubEmittedWorkflows(t, plan, bundle), fixture.pinSet)
+			assertMaintainedPinSetCredentialScope(t, plan, map[string]githubWorkflowDocument{"flat reference": flatDocument}, fixture.withCredential)
+			assertMaintainedPinSetCredentialScope(t, plan, githubEmittedWorkflows(t, plan, bundle), fixture.withCredential)
 			if fixture.name == "combined" {
 				assertMaintainedPinSetCredentialMutations(t, plan, flatReference)
 			}
