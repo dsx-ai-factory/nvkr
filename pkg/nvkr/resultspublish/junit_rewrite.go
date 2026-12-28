@@ -131,8 +131,10 @@ func rewriteTestcase(tokens []xml.Token) (rewritten []xml.Token, changed bool) {
 		if summary == "" {
 			summary = summarize(body)
 		}
-		// A failure whose message is already its whole text, in one short line, is left as it is.
-		if full == "" || (body == "" && message == summary) {
+		// A failure whose message holds its whole text in one short line is left as it
+		// is, judged on that text after trimming and with a body that only repeats it.
+		oneShortLine := strings.TrimSpace(message) != "" && !strings.Contains(full, "\n") && len(full) <= maxSummaryBytes
+		if full == "" || oneShortLine {
 			continue
 		}
 		replaced[f.start] = withAttr(start, "message", summary)

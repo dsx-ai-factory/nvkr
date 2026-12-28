@@ -203,11 +203,13 @@ func TestRewriteJUnitReportKeepsAReportWithNothingToRewrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, in := range map[string]string{
-		"a real report":                  string(real),
-		"self-closing and single-quoted": "<testsuite name='s'><testcase name='T'/><!-- note --></testsuite>",
-		"a byte-order mark":              "\xEF\xBB\xBF" + report(passingCase),
-		"a short failure in one line":    report(`<testcase name="T"><failure message='short'/></testcase>`),
-		"character references and CDATA": report(`<testcase name="T"><system-out><![CDATA[a < b]]> &#65;</system-out></testcase>`),
+		"a real report":                         string(real),
+		"self-closing and single-quoted":        "<testsuite name='s'><testcase name='T'/><!-- note --></testsuite>",
+		"a byte-order mark":                     "\xEF\xBB\xBF" + report(passingCase),
+		"a short failure in one line":           report(`<testcase name="T"><failure message='short'/></testcase>`),
+		"a short message with a trailing space": report(`<testcase name="T"><failure message="boom "></failure></testcase>`),
+		"a body that repeats a short message":   report(`<testcase name="T"><failure message="boom">boom</failure></testcase>`),
+		"character references and CDATA":        report(`<testcase name="T"><system-out><![CDATA[a < b]]> &#65;</system-out></testcase>`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if out := rewrite(t, in); string(out) != in {
