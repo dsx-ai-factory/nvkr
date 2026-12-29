@@ -633,6 +633,37 @@ func TestHardwareE2ESummaryReadsLegsFromTheDownloadRoot(t *testing.T) {
 		}
 	})
 
+	t.Run("directories whose names begin with a dot are legs", func(t *testing.T) {
+		in := hardwareE2EBuildSummaryInputs(t, "full", hardwareE2EArmStart)
+		root := in.path("legs")
+		if err := os.Mkdir(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for arch, name := range map[string]string{"amd64": ".leg-a", "arm64": "..leg-b"} {
+			if err := os.Rename(in.leg(arch), filepath.Join(root, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out := hardwareE2ERequireSummaryWritten(t, in.withLegsRoot(in.writeArgs(in.path("summary.json")), root))
+		if summary := hardwareE2EReadSummary(t, out); len(summary.Legs) != 2 {
+			t.Errorf("legs = %d, want the two hidden directories read as legs", len(summary.Legs))
+		}
+	})
+
+	t.Run("a root spelled with trailing slashes", func(t *testing.T) {
+		in := hardwareE2EBuildSummaryInputs(t, "provision", hardwareE2EArmStart)
+		hardwareE2EEditJSON(t, in.path("matrix.json"), func(m map[string]any) { m["include"] = m["include"].([]any)[:1] })
+		root := in.path("legs")
+		if err := os.Rename(in.leg("amd64"), root); err != nil {
+			t.Fatal(err)
+		}
+		args := in.withLegsRoot(hardwareE2EDropFlag(in.writeArgs(in.path("summary.json")), "--leg", in.leg("arm64")), root+"//")
+		out := hardwareE2ERequireSummaryWritten(t, args)
+		if summary := hardwareE2EReadSummary(t, out); len(summary.Legs) != 1 {
+			t.Errorf("legs = %d, want the one leg", len(summary.Legs))
+		}
+	})
+
 	// A layout the script does not know is refused with a coded error, never guessed at, and nothing is written.
 	for _, test := range []struct {
 		name    string
@@ -662,7 +693,38 @@ func TestHardwareE2ESummaryReadsLegsFromTheDownloadRoot(t *testing.T) {
 				t.Fatal(err)
 			}
 			return in.withLegsRoot(in.writeArgs(in.path("summary.json")), root)
-		}, "legs root does not exist"},
+		}, "legs root is a symbolic link"},
+		// A trailing slash makes a link test look through the link, so the slash must not hide it.
+		{"a root that is a symbolic link, spelled with a trailing slash", func(t *testing.T, in hardwareE2ESummaryInputs, root string) []string {
+			if err := os.Symlink(in.leg("amd64"), root); err != nil {
+				t.Fatal(err)
+			}
+			return in.withLegsRoot(in.writeArgs(in.path("summary.json")), root+"/")
+		}, "legs root is a symbolic link"},
+		// The scan has to see every directory, or a root that holds a leg and a hidden one is read as a single leg.
+		{"a root that holds a leg and a hidden directory", func(t *testing.T, in hardwareE2ESummaryInputs, root string) []string {
+			if err := os.Rename(in.leg("amd64"), root); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(root, ".other"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return in.withLegsRoot(in.writeArgs(in.path("summary.json")), root)
+		}, "holds a leg and directories"},
+		// An empty value still counts as the option being given.
+		{"an empty root beside a leg flag", func(t *testing.T, in hardwareE2ESummaryInputs, root string) []string {
+			return append(in.writeArgs(in.path("summary.json")), "--legs-root", "")
+		}, "cannot be combined"},
+		{"an empty root followed by another root", func(t *testing.T, in hardwareE2ESummaryInputs, root string) []string {
+			if err := os.Mkdir(root, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			args := hardwareE2EDropFlag(in.writeArgs(in.path("summary.json")), "--leg", "")
+			return append(args, "--legs-root", "", "--legs-root", root)
+		}, "is given once"},
+		{"an empty root alone", func(t *testing.T, in hardwareE2ESummaryInputs, root string) []string {
+			return append(hardwareE2EDropFlag(in.writeArgs(in.path("summary.json")), "--leg", ""), "--legs-root", "")
+		}, "needs a path"},
 		{"a root with a leg that is a symbolic link", func(t *testing.T, in hardwareE2ESummaryInputs, root string) []string {
 			if err := os.Mkdir(root, 0o700); err != nil {
 				t.Fatal(err)

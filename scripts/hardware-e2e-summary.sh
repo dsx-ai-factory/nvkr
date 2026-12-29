@@ -34,7 +34,8 @@
 #       --legs-root DIR names the leg directories from where the workflow downloaded the legs' artifacts,
 #       and cannot be combined with --leg. actions/download-artifact extracts one matching artifact
 #       straight into DIR and several into one directory each, so DIR is itself the leg when it holds
-#       leg.json and otherwise each of its directories is a leg. A DIR that holds both, or neither, is
+#       leg.json and otherwise each of its directories, hidden ones included, is a leg. A DIR that holds
+#       both, or neither, that is missing, empty or a symbolic link (with or without a trailing slash) is
 #       refused, so a layout it does not know is never guessed at.
 #       The summary must pass `assert` before it is written. --node-user is the login the suite was given
 #       for the node image (empty is the harness's default for the OSS image); an image whose baked user
@@ -162,8 +163,15 @@ cmd_leg() {
 # refused: the leg directories are checked for their records afterwards.
 add_legs_under() {
   local root=$1 candidate found=()
-  [[ -d $root && ! -L $root ]] || fail NVKR-E-USAGE "legs root does not exist: $root" 2
-  for candidate in "$root"/*/; do
+  [[ -n $root ]] || fail NVKR-E-USAGE '--legs-root needs a path' 2
+  # A trailing slash makes the link test below look through the link, so the slashes go first. The filesystem
+  # root keeps its one.
+  while [[ $root == */ && $root != / ]]; do root=${root%/}; done
+  [[ ! -L $root ]] || fail NVKR-E-USAGE "legs root is a symbolic link: $root" 2
+  [[ -d $root ]] || fail NVKR-E-USAGE "legs root does not exist: $root" 2
+  # Three patterns because a glob leaves out names that begin with a dot; one that matches nothing stays
+  # literal and fails the directory test.
+  for candidate in "$root"/*/ "$root"/.[!.]*/ "$root"/..?*/; do
     [[ -d $candidate ]] && found+=("${candidate%/}")
   done
   if [[ -e $root/leg.json || -L $root/leg.json ]]; then
@@ -177,7 +185,7 @@ add_legs_under() {
 
 cmd_write() {
   [[ $# -ge 1 ]] || usage
-  local out=$1 stage='' harness='' orch_commit='' orch_run='' plan='' subs='' matrix='' node_user='' legs=() legs_root='' node_checks=()
+  local out=$1 stage='' harness='' orch_commit='' orch_run='' plan='' subs='' matrix='' node_user='' legs=() legs_root='' legs_root_given='' node_checks=()
   shift
   while [[ $# -gt 0 ]]; do
     [[ $# -ge 2 ]] || fail NVKR-E-USAGE "$1 needs a value" 2
@@ -193,13 +201,15 @@ cmd_write() {
       --node-image-check) node_checks+=("$2") ;;
       --leg) legs+=("$2") ;;
       --legs-root)
-        [[ -z $legs_root ]] || fail NVKR-E-USAGE '--legs-root is given once' 2
+        # Whether it was given is tracked apart from its value, so an empty value is still a given option.
+        [[ -z $legs_root_given ]] || fail NVKR-E-USAGE '--legs-root is given once' 2
+        legs_root_given=1
         legs_root=$2 ;;
       *) fail NVKR-E-USAGE "unknown argument: $1" 2 ;;
     esac
     shift 2
   done
-  if [[ -n $legs_root ]]; then
+  if [[ -n $legs_root_given ]]; then
     [[ ${#legs[@]} -eq 0 ]] || fail NVKR-E-USAGE '--legs-root and --leg cannot be combined' 2
     add_legs_under "$legs_root"
   fi
