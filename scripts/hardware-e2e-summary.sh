@@ -169,11 +169,18 @@ add_legs_under() {
   while [[ $root == */ && $root != / ]]; do root=${root%/}; done
   [[ ! -L $root ]] || fail NVKR-E-USAGE "legs root is a symbolic link: $root" 2
   [[ -d $root ]] || fail NVKR-E-USAGE "legs root does not exist: $root" 2
-  # Three patterns because a glob leaves out names that begin with a dot; one that matches nothing stays
-  # literal and fails the directory test.
-  for candidate in "$root"/*/ "$root"/.[!.]*/ "$root"/..?*/; do
+  # The scan sets the glob options it depends on and puts the caller's back, because the environment can
+  # hand a shell its options (BASHOPTS): dotglob takes in names that begin with a dot, which this scan must
+  # see once each, and nullglob or failglob change what a pattern that matches nothing does. With dotglob a
+  # glob still leaves out . and .., and what it matches is checked to be a directory.
+  local restore
+  restore=$(shopt -p dotglob nullglob failglob) || true
+  shopt -s dotglob
+  shopt -u nullglob failglob
+  for candidate in "$root"/*/; do
     [[ -d $candidate ]] && found+=("${candidate%/}")
   done
+  eval "$restore"
   if [[ -e $root/leg.json || -L $root/leg.json ]]; then
     [[ ${#found[@]} -eq 0 ]] || fail NVKR-E-USAGE "legs root holds a leg and directories, and which are legs is not guessed: $root" 2
     legs+=("$root")
