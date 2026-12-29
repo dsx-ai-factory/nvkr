@@ -899,7 +899,8 @@ jobs:
           name: nvkr-hardware-e2e-node-image-checks-${{ github.run_id }}
           path: checks
 
-      # One directory per leg, each named for its artifact.
+      # One artifact per leg. The action extracts several into a directory each, and a single one, as
+      # in a run of one target, straight into the path; the summary script reads either layout.
       - name: Download the leg evidence
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -920,7 +921,7 @@ jobs:
             --plan plan-out/plan.json --substitutions plan-out/substitutions.json --matrix matrix.json)
           if [ -n "$NODE_USER" ]; then args+=(--node-user "$NODE_USER"); fi
           for check in checks/*.json; do args+=(--node-image-check "$check"); done
-          for leg in legs/*/; do args+=(--leg "${leg%/}"); done
+          args+=(--legs-root legs)
           scripts/hardware-e2e-summary.sh "${args[@]}"
 
       # Checked again from the bytes on disk, which is what a reader of the artifact will have.

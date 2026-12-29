@@ -15,7 +15,8 @@
 #       RFC 3339 UTC time to fix the clock in tests.
 #   hardware-e2e-summary.sh write OUT --stage STAGE --harness-commit SHA --orchestrator-commit SHA \
 #       --orchestrator-run ID --plan PLAN --substitutions FILE --matrix FILE [--node-user USER] \
-#       --node-image-check FILE [--node-image-check FILE ...] --leg DIR [--leg DIR ...]
+#       --node-image-check FILE [--node-image-check FILE ...] \
+#       {--leg DIR [--leg DIR ...] | --legs-root DIR}
 #       Build OUT (created fresh) from the validation plan, the substitution record the intake script
 #       wrote for it, the matrix the run was dispatched with, one `hwe2e check-node-image` record per
 #       node image and one directory per leg. The plan must be the one the substitution record digests,
@@ -30,6 +31,12 @@
 #       A leg directory holds leg.json, coverage.json (`hwe2e check-junit`) and staged.json
 #       (hardware-e2e-stage-inputs.sh). Each leg's staged record must name its own target and the
 #       controller, capi-provisioned and CLI references the plan's target names.
+#       --legs-root DIR names the leg directories from where the workflow downloaded the legs' artifacts,
+#       and cannot be combined with --leg. actions/download-artifact extracts one matching artifact
+#       straight into DIR and several into one directory each, so DIR is itself the leg when it holds
+#       leg.json and otherwise each of its directories, hidden ones included, is a leg. A DIR that holds
+#       both, or neither, that is missing, empty or a symbolic link (with or without a trailing slash) is
+#       refused, so a layout it does not know is never guessed at.
 #       The summary must pass `assert` before it is written. --node-user is the login the suite was given
 #       for the node image (empty is the harness's default for the OSS image); an image whose baked user
 #       differs fails as a publickey rejection late in the run.
@@ -47,7 +54,7 @@ umask 077
 
 fail() { printf 'nvkr: [%s] %s\n' "$1" "$2" >&2; exit "$3"; }
 usage() {
-  fail NVKR-E-USAGE 'hardware-e2e-summary.sh {leg DIR TARGET ARCH | write OUT --stage S --harness-commit SHA --orchestrator-commit SHA --orchestrator-run ID --plan PLAN --substitutions FILE --matrix FILE [--node-user USER] --node-image-check FILE... --leg DIR... | assert FILE}' 2
+  fail NVKR-E-USAGE 'hardware-e2e-summary.sh {leg DIR TARGET ARCH | write OUT --stage S --harness-commit SHA --orchestrator-commit SHA --orchestrator-run ID --plan PLAN --substitutions FILE --matrix FILE [--node-user USER] --node-image-check FILE... {--leg DIR... | --legs-root DIR} | assert FILE}' 2
 }
 command -v jq >/dev/null || fail NVKR-E-ENGINE-CAPABILITY 'missing jq' 29
 
@@ -150,9 +157,42 @@ cmd_leg() {
     '{schema: "nvkr.dev/hardware-e2e-leg/v1", target: $t, arch: $a, startedAt: $s}')"
 }
 
+# add_legs_under ROOT appends the leg directories under ROOT to legs, which cmd_write declares. One artifact
+# downloaded by pattern lands in ROOT itself, several land in a directory each, so a run of one target, the
+# usual hardware run, has no directory to find. A ROOT that holds a leg and directories, or neither, is
+# refused: the leg directories are checked for their records afterwards.
+add_legs_under() {
+  local root=$1 candidate found=()
+  [[ -n $root ]] || fail NVKR-E-USAGE '--legs-root needs a path' 2
+  # A trailing slash makes the link test below look through the link, so the slashes go first. The filesystem
+  # root keeps its one.
+  while [[ $root == */ && $root != / ]]; do root=${root%/}; done
+  [[ ! -L $root ]] || fail NVKR-E-USAGE "legs root is a symbolic link: $root" 2
+  [[ -d $root ]] || fail NVKR-E-USAGE "legs root does not exist: $root" 2
+  # The scan sets the glob options it depends on and puts the caller's back, because the environment can
+  # hand a shell its options (BASHOPTS): dotglob takes in names that begin with a dot, which this scan must
+  # see once each, and nullglob or failglob change what a pattern that matches nothing does. With dotglob a
+  # glob still leaves out . and .., and what it matches is checked to be a directory.
+  local restore
+  restore=$(shopt -p dotglob nullglob failglob) || true
+  shopt -s dotglob
+  shopt -u nullglob failglob
+  for candidate in "$root"/*/; do
+    [[ -d $candidate ]] && found+=("${candidate%/}")
+  done
+  eval "$restore"
+  if [[ -e $root/leg.json || -L $root/leg.json ]]; then
+    [[ ${#found[@]} -eq 0 ]] || fail NVKR-E-USAGE "legs root holds a leg and directories, and which are legs is not guessed: $root" 2
+    legs+=("$root")
+    return
+  fi
+  [[ ${#found[@]} -gt 0 ]] || fail NVKR-E-USAGE "legs root holds no leg: $root" 2
+  legs+=("${found[@]}")
+}
+
 cmd_write() {
   [[ $# -ge 1 ]] || usage
-  local out=$1 stage='' harness='' orch_commit='' orch_run='' plan='' subs='' matrix='' node_user='' legs=() node_checks=()
+  local out=$1 stage='' harness='' orch_commit='' orch_run='' plan='' subs='' matrix='' node_user='' legs=() legs_root='' legs_root_given='' node_checks=()
   shift
   while [[ $# -gt 0 ]]; do
     [[ $# -ge 2 ]] || fail NVKR-E-USAGE "$1 needs a value" 2
@@ -167,10 +207,19 @@ cmd_write() {
       --node-user) node_user=$2 ;;
       --node-image-check) node_checks+=("$2") ;;
       --leg) legs+=("$2") ;;
+      --legs-root)
+        # Whether it was given is tracked apart from its value, so an empty value is still a given option.
+        [[ -z $legs_root_given ]] || fail NVKR-E-USAGE '--legs-root is given once' 2
+        legs_root_given=1
+        legs_root=$2 ;;
       *) fail NVKR-E-USAGE "unknown argument: $1" 2 ;;
     esac
     shift 2
   done
+  if [[ -n $legs_root_given ]]; then
+    [[ ${#legs[@]} -eq 0 ]] || fail NVKR-E-USAGE '--legs-root and --leg cannot be combined' 2
+    add_legs_under "$legs_root"
+  fi
   [[ -n $stage && -n $harness && -n $orch_commit && -n $orch_run && -n $plan && -n $subs && -n $matrix && ${#node_checks[@]} -gt 0 && ${#legs[@]} -gt 0 ]] || usage
   [[ ! -e $out && ! -L $out ]] || fail NVKR-E-IMMUTABLE-VIOLATION "refusing to replace $out" 47
   regular "$plan"; regular "$subs"; regular "$matrix"
