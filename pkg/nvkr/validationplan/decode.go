@@ -40,14 +40,22 @@ func DecodePlan(raw []byte) (plan Plan, err error) {
 	}
 	// The schema version is read next, so a plan of a later schema is reported as
 	// unsupported and not as an unknown field of this one.
+	// The member is read raw, because decoding null into a string leaves it empty
+	// without an error, and a present schemaVersion must be a string.
 	var header struct {
-		SchemaVersion string `json:"schemaVersion"`
+		SchemaVersion json.RawMessage `json:"schemaVersion"`
 	}
+	var version string
 	if err := json.Unmarshal(body, &header); err != nil {
-		return Plan{}, e.New(e.CodeVerifyFailed, "a validation plan's schemaVersion is not a string")
+		return Plan{}, e.New(e.CodeVerifyFailed, "a validation plan is not one JSON object with distinct member names")
 	}
-	if header.SchemaVersion != SchemaVersion {
-		return Plan{}, e.New(e.CodeUnsupported, "validation plan schema %q is unsupported", header.SchemaVersion)
+	if header.SchemaVersion != nil {
+		if !bytes.HasPrefix(header.SchemaVersion, []byte(`"`)) || json.Unmarshal(header.SchemaVersion, &version) != nil {
+			return Plan{}, e.New(e.CodeVerifyFailed, "a validation plan's schemaVersion is not a string")
+		}
+	}
+	if version != SchemaVersion {
+		return Plan{}, e.New(e.CodeUnsupported, "validation plan schema %q is unsupported", version)
 	}
 	if err := canonical.UnmarshalExact(body, &plan); err != nil {
 		return Plan{}, e.New(e.CodeVerifyFailed, "a validation plan is not in canonical encoding")
