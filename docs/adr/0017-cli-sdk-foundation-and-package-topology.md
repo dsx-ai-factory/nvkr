@@ -467,8 +467,8 @@ projection and the create-only publishing protocol, in the same lane. It writes 
 no credential and links no cloud SDK; the separate `cmd/nvkr-results-publish` helper supplies the store and is not
 part of the release CLI. ADR-35 (proposed) adds the helper's `publish-validation` subcommand and a
 `resultspublish` projection for validation results. `validationplan` owns decoding a plan (`DecodePlan`) and
-`validation` decoding a ValidationResult (`DecodeResult`). Both decoders, the projection and its result-to-target checks exist. The
-helper's subcommand does not yet.
+`validation` decoding a ValidationResult (`DecodeResult`). Both decoders, the projection, its result-to-target checks
+and the helper's subcommand exist. No workflow calls the subcommand yet.
 
 The standalone query/diff selector workflow is removed; inspect the current lifecycle views directly.
 

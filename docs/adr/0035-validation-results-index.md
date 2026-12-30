@@ -11,9 +11,10 @@
   the build name, the header keys, the create-only write protocol, the checks of a report against its recorded digest
   and length, its reading with the `junit-xml/v1` rules through `validation.ReadJUnitReport`, and the rewrite of
   section 6. `resultspublish.CheckValidation` makes the checks of section 3 that compare a result with its plan target
-  and holds a result to the `nvke-e2e-gotest` row of the result table. The refusal of a report that is a symlink or
-  not a regular file under the reports directory is not implemented: it belongs to the helper that reads that
-  directory, and the helper subcommand does not exist. The `validators` row is not implemented, because no planner
+  and holds a result to the `nvke-e2e-gotest` row of the result table. The helper's `publish-validation` subcommand
+  reads the plan and the result, makes those checks, reads the report the result names from the reports directory,
+  refusing one that is missing, a symlink, not a regular file or larger than the read-back bound before reading it,
+  and only then opens the store and calls `PublishValidation`. No workflow calls it yet. The `validators` row is not implemented, because no planner
   emits a `validators` target and ADR-32 admits an executor name only with the planner that produces it. Such a target
   is refused by `validationplan.DecodePlan` as an unknown executor, with `CodeUnsupported`, before the result table is
   consulted. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a `validators`
@@ -21,7 +22,9 @@
 - **Acceptance-test maturity:** Contract tests only. Against an in-memory store they cover the build layout, the build
   name, the header keys, the write protocol, and the report checks and rewrite of a build (`validation_test.go`,
   `validation_report_test.go`, `junit_rewrite_test.go`). Contract tests also cover the checks of a result against its
-  `nvke-e2e-gotest` target (`validation_check_test.go`). With a fake suite executor they cover recording and retaining
+  `nvke-e2e-gotest` target (`validation_check_test.go`). The helper subcommand is covered through its command
+  entry point, with a hand-built plan, result and report, publishing to a directory and to an in-memory store, and
+  with each of its refusals before the store is opened (`cmd/nvkr-results-publish/validation_test.go`). With a fake suite executor they cover recording and retaining
   a report after exit 0 and after a failing exit status, and the `--out` layout and refusals (`report_test.go`).
   Decoding a validation plan is covered by `validationplan` contract tests, including a round trip of a plan built
   from the `nvke-qualify` planner's real targets. The other cases under Acceptance evidence are required, not
@@ -315,9 +318,10 @@ Each of the following is required before this decision can be accepted. Contract
 contract**, `validation_check_test.go` runs every case for `nvke-e2e-gotest`, reaching an executor with no entry only
 by removing its row, `metadata_test.go` and `decode_test.go` run the metadata limits of the flag and of the decoder,
 and `validation_report_test.go` runs a report's digest and length checks and the refusal of a `passed` verdict over a
-failing report. Not executed there: every `validators` case, a report path that leaves the reports directory or is a
-symlink, which the helper that reads that directory will check, and an emitted `nvke-qualify` target with its executor
-job's real result. Under **Publication to TestGrid**, contract tests against an in-memory store exist for the build
+failing report. `cmd/nvkr-results-publish/validation_test.go` runs, through the helper, a report path that leaves the
+reports directory, a report that is a symlink, is not a regular file, is missing or is over the bound, and a report
+whose bytes differ from its digest, each refused before the store is opened. Not executed: every `validators` case,
+and an emitted `nvke-qualify` target with its executor job's real result. Under **Publication to TestGrid**, contract tests against an in-memory store exist for the build
 layout and name, the header keys, the write protocol and the checks of a build: a retry after a
 partial publish writing only the missing objects, a different object at an existing path failing as
 `CodeImmutableViolation`, the colliding `target-2649` and `target-19938` pair, the refusal of an empty, overlong or
@@ -389,7 +393,8 @@ executed.
 - An `nvke-e2e-gotest` result is written by the executor's job, not by NVKR, so its verdict and times are what the
   job said.
 - A `validators` suite's report is retained by `validators run --out` and named by `results.testReport`, but nothing
-  publishes it until the helper subcommand exists. Until then a `validators` tab shows no test rows. A report is
+  publishes it, because the helper subcommand reads a plan through `validationplan.DecodePlan`, which refuses a
+  `validators` target until its planner exists. Until then a `validators` tab shows no test rows. A report is
   recorded after exit 0 and after a failing exit status, where it is retained but not interpreted. A suite whose
   command wrote no report, was stopped by a timeout, cancellation or launch error, or wrote one over the kept output
   limit or one that could not be read records no `testReport`. A report is retained up to the kept output limit of

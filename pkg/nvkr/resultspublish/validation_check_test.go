@@ -5,6 +5,7 @@ package resultspublish_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -176,11 +177,11 @@ func TestCheckValidationRefuses(t *testing.T) {
 		{"no target in the metadata", func(d map[string]any) { delete(d, "metadata") }, e.CodeVerifyFailed, "lacks a field its executor requires"},
 		{"another target of the same plan and suite", func(d map[string]any) { d["metadata"] = map[string]any{"target": otherTarget} }, e.CodeVerifyFailed,
 			"names another target"},
-		{"no build run", func(d map[string]any) { delete(d["build"].(map[string]any), "run") }, e.CodeVerifyFailed, ""},
+		{"no build run", func(d map[string]any) { delete(d["build"].(map[string]any), "run") }, e.CodeVerifyFailed, "omits a field its executor requires to be present and null"},
 		{"a build run NVKR bound", func(d map[string]any) {
 			d["build"] = map[string]any{"run": map[string]any{"attempt": "a1", "planDigest": "sha256:" + strings.Repeat("2", 64),
 				"contentSubject": "sha256:" + strings.Repeat("3", 64)}}
-		}, e.CodeVerifyFailed, ""},
+		}, e.CodeVerifyFailed, "sets a field its executor requires to be null"},
 		{"no start", func(d map[string]any) { delete(executionOf(d), "startedAt") }, e.CodeVerifyFailed, ""},
 		{"a null finish", func(d map[string]any) { executionOf(d)["finishedAt"] = nil }, e.CodeVerifyFailed, ""},
 		{"no suite verdict", func(d map[string]any) { delete(resultsOf(d), "status") }, e.CodeVerifyFailed, "lacks a field its executor requires"},
@@ -268,6 +269,11 @@ func TestCheckValidationAdmitsThePlanAndTargetFirst(t *testing.T) {
 				if strings.Contains(err.Error(), quoted) {
 					t.Fatalf("the refusal quotes %q: %v", quoted, err)
 				}
+			}
+			// A plan refusal keeps no cause, so no later wrapper can print what the
+			// plan's own diagnostic quoted.
+			if tc.messageMentions == "does not decode or validate" && errors.Unwrap(err) != nil {
+				t.Fatalf("the plan refusal keeps a cause: %v", errors.Unwrap(err))
 			}
 		})
 	}
