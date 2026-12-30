@@ -5,9 +5,9 @@
 // one producer Run publishes and writes the one errored outcome it may build;
 // publish admits and plans the same outcomes again and writes them to the results
 // bucket. publish-validation publishes the TestGrid build of one validation plan
-// target from the files its executor's job wrote (ADR-35). The selection lives in pkg/nvkr/qualificationoutcome and the bucket
-// layout in pkg/nvkr/resultspublish; this command maps flags, the job's environment
-// and the store. It is the only NVKR code that links the cloud SDK (gcs.go), so it
+// target from the files its executor's job wrote (ADR-35). The selection lives in
+// pkg/nvkr/qualificationoutcome and the bucket layout in pkg/nvkr/resultspublish;
+// this command maps flags, the job's environment and the store. It is the only NVKR code that links the cloud SDK (gcs.go), so it
 // is not part of the release CLI. Its errors name no bucket, identity or project.
 package main
 

@@ -280,6 +280,7 @@ func TestPublishValidationRefusesBeforeAnyWrite(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			build := validationOf()
 			tc.mutate(&build)
+			requireCode(t, resultspublish.CheckValidationBuild(t.Context(), build), tc.code)
 			store := newMemStore()
 			requireCode(t, resultspublish.PublishValidation(t.Context(), store, build), tc.code)
 			if len(store.calls) != 0 {
@@ -291,6 +292,9 @@ func TestPublishValidationRefusesBeforeAnyWrite(t *testing.T) {
 		build := validationOf()
 		build.TargetID, build.Suite = strings.Repeat("a", 128), strings.Repeat("b", 128)
 		build.Release = strings.Repeat("r", 512)
+		if err := resultspublish.CheckValidationBuild(t.Context(), build); err != nil {
+			t.Fatal(err)
+		}
 		if err := resultspublish.PublishValidation(t.Context(), newMemStore(), build); err != nil {
 			t.Fatal(err)
 		}

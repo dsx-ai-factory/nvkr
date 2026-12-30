@@ -25,9 +25,10 @@ const validationNote = "Validation verdict unaffected."
 // runPublishValidation publishes the TestGrid build of one validation plan target
 // from the files its executor's job wrote (ADR-35 section 8). It reads the plan
 // and the result, checks them against each other, reads the report the result
-// names from the reports directory, and only then opens the store. The run
-// identity comes from the job's environment in both modes, so a dry run computes
-// the same paths as a real publish.
+// names from the reports directory, makes every check of the build, and only then
+// opens the store, so a refusal keeps its own code whatever opening the store
+// would return. The run identity comes from the job's environment in both modes,
+// so a dry run computes the same paths as a real publish.
 func runPublishValidation(ctx context.Context, args []string, stderr io.Writer, lookup func(string) (string, bool), open storeOpener) error {
 	flags := newFlags("publish-validation")
 	planPath := flags.String("plan", "", "the validation plan file")
@@ -38,6 +39,13 @@ func runPublishValidation(ctx context.Context, args []string, stderr io.Writer, 
 	localDir := flags.String("local-dir", "", "publish into this directory instead of the results bucket, as a dry run")
 	if err := parse(flags, args, "plan", "target", "result"); err != nil {
 		return err
+	}
+	// A flag given with an empty value is refused, because an empty --dashboard
+	// would select the derived dashboard and an empty --local-dir the bucket.
+	for _, name := range []string{"dashboard", "local-dir", "reports"} {
+		if given(flags, name) && flags.Lookup(name).Value.String() == "" {
+			return e.New(e.CodeUsage, "%s --%s is empty", flags.Name(), name)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return e.Wrap(e.CodeTimeout, err, "publish-validation canceled")
@@ -67,6 +75,9 @@ func runPublishValidation(ctx context.Context, args []string, stderr io.Writer, 
 		}
 		build.Report = &resultspublish.ValidationReport{Bytes: raw, Digest: checked.Report.Digest, ByteLength: checked.Report.ByteLength}
 	}
+	if err := resultspublish.CheckValidationBuild(ctx, build); err != nil {
+		return err
+	}
 	var store resultspublish.ObjectStore
 	if *localDir != "" {
 		store = localStore{root: *localDir}
@@ -89,6 +100,13 @@ func runPublishValidation(ctx context.Context, args []string, stderr io.Writer, 
 	return nil
 }
 
+// given reports whether the flag was on the command line, even with an empty value.
+func given(flags *flag.FlagSet, name string) bool {
+	found := false
+	flags.Visit(func(f *flag.Flag) { found = found || f.Name == name })
+	return found
+}
+
 // runIdentity reads the workflow run attempt from the job's environment. A missing
 // value is left empty, and PublishValidation refuses it as missing provenance.
 func runIdentity(lookup func(string) (string, bool)) resultspublish.RunIdentity {
@@ -102,25 +120,26 @@ func runIdentity(lookup func(string) (string, bool)) resultspublish.RunIdentity 
 
 // readInput reads a plan or result file the job wrote: a regular file, not a
 // link, read up to one byte past its decoder's bound so the decoder refuses an
-// oversized one for its size.
+// oversized one for its size. Its refusals name the flag and not the path, and
+// wrap no filesystem error, because that error text carries the path.
 func readInput(flags *flag.FlagSet, name, path string, limit int) ([]byte, error) {
 	info, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, e.New(e.CodeUsage, "%s --%s names no file", flags.Name(), name)
 	case err != nil:
-		return nil, e.Wrap(e.CodeUsage, err, "%s --%s", flags.Name(), name)
+		return nil, e.New(e.CodeUsage, "%s --%s cannot be read", flags.Name(), name)
 	case !info.Mode().IsRegular():
-		return nil, e.New(e.CodeUsage, "%s --%s is not a regular file", flags.Name(), name)
+		return nil, e.New(e.CodeUsage, "%s --%s is a link or not a regular file", flags.Name(), name)
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, e.Wrap(e.CodeUsage, err, "%s --%s", flags.Name(), name)
+		return nil, e.New(e.CodeUsage, "%s --%s cannot be read", flags.Name(), name)
 	}
 	defer func() { _ = file.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil {
-		return nil, e.Wrap(e.CodeUsage, err, "reading %s --%s", flags.Name(), name)
+		return nil, e.New(e.CodeUsage, "%s --%s cannot be read", flags.Name(), name)
 	}
 	return raw, nil
 }
@@ -133,7 +152,7 @@ func readInput(flags *flag.FlagSet, name, path string, limit int) ([]byte, error
 func readReport(reports, path string) ([]byte, error) {
 	root, err := os.OpenRoot(reports)
 	if err != nil {
-		return nil, e.Wrap(e.CodeUsage, err, "publish-validation --reports")
+		return nil, e.New(e.CodeUsage, "publish-validation --reports cannot be opened")
 	}
 	defer func() { _ = root.Close() }()
 	info, err := root.Lstat(path)
@@ -156,7 +175,7 @@ func readReport(reports, path string) ([]byte, error) {
 	defer func() { _ = file.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(file, resultspublish.MaxReadBytes+1))
 	if err != nil {
-		return nil, e.Wrap(e.CodeVerifyFailed, err, "reading the report the result names")
+		return nil, e.New(e.CodeVerifyFailed, "the report the result names cannot be read")
 	}
 	return raw, nil
 }

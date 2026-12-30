@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -195,7 +196,9 @@ func TestPublishValidationWritesToTheBucket(t *testing.T) {
 }
 
 // Every refusal happens before the store is opened, with its code, and its
-// message ends with the validation note and names no bucket.
+// message ends with the validation note and names no bucket. Each row that
+// publishes to a directory runs again against the bucket, whose opener fails the
+// test, so the checks PublishValidation repeats are made before the store opens.
 func TestPublishValidationRefuses(t *testing.T) {
 	link := func(t *testing.T, files validationFiles) {
 		outside := filepath.Join(t.TempDir(), "junit.xml")
@@ -213,11 +216,12 @@ func TestPublishValidationRefuses(t *testing.T) {
 		"no target flag":                          "requires --target",
 		"a positional argument":                   "no positional arguments",
 		"a plan file that does not exist":         "--plan names no file",
-		"a plan that is a link":                   "--plan is not a regular file",
-		"a result that is a directory":            "--result is not a regular file",
+		"a plan that is a link":                   "--plan is a link or not a regular file",
+		"a result that is a directory":            "--result is a link or not a regular file",
 		"a plan over its bound":                   "plan does not decode",
 		"an unknown target":                       "lists no such target",
 		"a result for another target":             "names another target",
+		"a reports directory that does not exist": "--reports cannot be opened",
 		"a report without --reports":              "requires --reports",
 		"a report the directory lacks":            "is not in the reports directory",
 		"a report that is a link":                 "is a symbolic link",
@@ -225,6 +229,12 @@ func TestPublishValidationRefuses(t *testing.T) {
 		"a report over the read-back bound":       "the report the result names is larger than",
 		"a report whose bytes changed":            "digest differs",
 		"a report path that leaves the directory": "not relative to the reports directory",
+		"no result flag":                          "requires --result",
+		"an empty dashboard":                      "--dashboard is empty",
+		"an empty local directory":                "--local-dir is empty",
+		"an empty reports directory":              "--reports is empty",
+		"a dashboard that is not a segment":       "lowercase path segments",
+		"a report behind a linked directory":      "cannot be reached in the reports directory",
 		"a refused result with the bucket set":    "names another target",
 		"no bucket and no local directory":        "requires NVKR_RESULTS_BUCKET or --local-dir",
 		"no run id in the job's environment":      "no complete workflow run attempt",
@@ -273,6 +283,11 @@ func TestPublishValidationRefuses(t *testing.T) {
 		{"a result for another target", false, func(d map[string]any) { d["metadata"] = map[string]any{"target": "e2e/other"} }, nil,
 			func(f validationFiles) []string { return f.args("--local-dir", "x") }, nil, e.CodeVerifyFailed},
 		{"a report without --reports", true, nil, nil, func(f validationFiles) []string { return f.args("--local-dir", "x") }, nil, e.CodeUsage},
+		{"a reports directory that does not exist", true, nil, func(t *testing.T, f validationFiles) {
+			if err := os.RemoveAll(f.reports); err != nil {
+				t.Fatal(err)
+			}
+		}, func(f validationFiles) []string { return f.args("--local-dir", "x", "--reports", f.reports) }, nil, e.CodeUsage},
 		{"a report the directory lacks", true, nil, func(t *testing.T, f validationFiles) { _ = os.Remove(filepath.Join(f.reports, "junit.xml")) },
 			func(f validationFiles) []string { return f.args("--local-dir", "x", "--reports", f.reports) }, nil, e.CodeVerifyFailed},
 		{"a report that is a link", true, nil, link,
@@ -297,6 +312,27 @@ func TestPublishValidationRefuses(t *testing.T) {
 		{"a report path that leaves the directory", true, func(d map[string]any) {
 			d["suites"].([]any)[0].(map[string]any)["results"].(map[string]any)["testReport"].(map[string]any)["path"] = "../junit.xml"
 		}, nil, func(f validationFiles) []string { return f.args("--local-dir", "x", "--reports", f.reports) }, nil, e.CodeVerifyFailed},
+		{"no result flag", false, nil, nil, func(f validationFiles) []string {
+			return []string{"publish-validation", "--plan", f.plan, "--target", validationTargetID, "--local-dir", "x"}
+		}, nil, e.CodeUsage},
+		{"an empty dashboard", false, nil, nil, func(f validationFiles) []string { return f.args("--local-dir", "x", "--dashboard", "") }, nil, e.CodeUsage},
+		{"an empty local directory", false, nil, nil, func(f validationFiles) []string { return f.args("--local-dir", "") }, nil, e.CodeUsage},
+		{"an empty reports directory", true, nil, nil, func(f validationFiles) []string { return f.args("--local-dir", "x", "--reports", "") }, nil, e.CodeUsage},
+		{"a dashboard that is not a segment", false, nil, nil, func(f validationFiles) []string { return f.args("--local-dir", "x", "--dashboard", "Bad/Dash") },
+			nil, e.CodeUsage},
+		// The decoder admits sub/junit.xml, so only the reports directory's root
+		// refuses a directory component that links outside it.
+		{"a report behind a linked directory", true, func(d map[string]any) {
+			d["suites"].([]any)[0].(map[string]any)["results"].(map[string]any)["testReport"].(map[string]any)["path"] = "sub/junit.xml"
+		}, func(t *testing.T, f validationFiles) {
+			outside := t.TempDir()
+			if err := os.Rename(filepath.Join(f.reports, "junit.xml"), filepath.Join(outside, "junit.xml")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, filepath.Join(f.reports, "sub")); err != nil {
+				t.Fatal(err)
+			}
+		}, func(f validationFiles) []string { return f.args("--local-dir", "x", "--reports", f.reports) }, nil, e.CodeVerifyFailed},
 		{"a refused result with the bucket set", false, func(d map[string]any) { d["metadata"] = map[string]any{"target": "e2e/other"} }, nil,
 			func(f validationFiles) []string { return f.args() }, nil, e.CodeVerifyFailed},
 		{"no bucket and no local directory", false, nil, nil, func(f validationFiles) []string { return f.args() },
@@ -304,33 +340,69 @@ func TestPublishValidationRefuses(t *testing.T) {
 		{"no run id in the job's environment", false, nil, nil, func(f validationFiles) []string { return f.args("--local-dir", "x") },
 			map[string]string{"GITHUB_RUN_ID": ""}, e.CodeProvenanceMissing},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			files := writeValidationFiles(t, tc.report, tc.mutate)
-			if tc.prepare != nil {
-				tc.prepare(t, files)
+		for _, bucket := range []bool{false, true} {
+			name := tc.name
+			if bucket {
+				name += " against the bucket"
 			}
-			args := tc.args(files)
-			// A relative --local-dir is made private to this test, and must stay empty.
-			out := filepath.Join(t.TempDir(), "out")
-			for i := range args {
-				if args[i] == "x" && i > 0 && args[i-1] == "--local-dir" {
-					args[i] = out
+			t.Run(name, func(t *testing.T) {
+				files := writeValidationFiles(t, tc.report, tc.mutate)
+				if tc.prepare != nil {
+					tc.prepare(t, files)
 				}
-			}
-			got := runCLI(t, jobEnvironment(tc.env), nil, args...)
-			if got.status != statusOf(tc.code) {
-				t.Fatalf("status %d, want %d: %s", got.status, statusOf(tc.code), got.stderr)
-			}
-			if want := says[tc.name]; want == "" || !strings.Contains(got.stderr, want) {
-				t.Fatalf("stderr %q does not say %q", got.stderr, want)
-			}
-			if !strings.HasSuffix(strings.TrimSpace(got.stderr), validationNote) || strings.Contains(got.stderr, verdictNote) ||
-				strings.Contains(got.stderr, sentinelBucket) {
-				t.Fatalf("stderr %q", got.stderr)
-			}
-			if entries, err := os.ReadDir(out); err == nil && len(entries) != 0 {
-				t.Fatalf("a refusal wrote %v", entries)
-			}
-		})
+				args := tc.args(files)
+				// A --local-dir of x is made private to this test, and must stay
+				// empty. Against the bucket the flag is dropped instead.
+				out := filepath.Join(t.TempDir(), "out")
+				local := slices.Index(args, "--local-dir")
+				switch {
+				case local < 0 || args[local+1] != "x":
+					if bucket {
+						t.Skip("the row does not publish to a directory")
+					}
+				case bucket:
+					args = slices.Delete(args, local, local+2)
+				default:
+					args[local+1] = out
+				}
+				got := runCLI(t, jobEnvironment(tc.env), nil, args...)
+				if got.status != statusOf(tc.code) {
+					t.Fatalf("status %d, want %d: %s", got.status, statusOf(tc.code), got.stderr)
+				}
+				if want := says[tc.name]; want == "" || !strings.Contains(got.stderr, want) {
+					t.Fatalf("stderr %q does not say %q", got.stderr, want)
+				}
+				// A refusal names a flag and never the path it was given.
+				if strings.Contains(got.stderr, filepath.Dir(files.plan)) {
+					t.Fatalf("stderr %q names an input path", got.stderr)
+				}
+				if !strings.HasSuffix(strings.TrimSpace(got.stderr), validationNote) || strings.Contains(got.stderr, verdictNote) ||
+					strings.Contains(got.stderr, sentinelBucket) {
+					t.Fatalf("stderr %q", got.stderr)
+				}
+				if entries, err := os.ReadDir(out); err == nil && len(entries) != 0 {
+					t.Fatalf("a refusal wrote %v", entries)
+				}
+			})
+		}
+	}
+}
+
+// readInput reads one byte past the bound it is given and no more, so the
+// decoder refuses an oversized plan or result for its size and the read stays
+// bounded.
+func TestReadInputReadsOneBytePastItsBound(t *testing.T) {
+	const limit = 64
+	for _, tc := range []struct {
+		size, want int
+	}{{limit, limit}, {limit + 1, limit + 1}, {limit + 10, limit + 1}} {
+		path := filepath.Join(t.TempDir(), "input.json")
+		if err := os.WriteFile(path, make([]byte, tc.size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := readInput(newFlags("publish-validation"), "plan", path, limit)
+		if err != nil || len(raw) != tc.want {
+			t.Fatalf("a %d-byte file read %d bytes, want %d: %v", tc.size, len(raw), tc.want, err)
+		}
 	}
 }
