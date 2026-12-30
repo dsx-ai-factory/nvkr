@@ -198,13 +198,17 @@ func TestPublishValidationRetryWithoutTheReportKeepsTheStoredOne(t *testing.T) {
 	store := newMemStore()
 	store.failCreateAt = 3
 	requireCode(t, resultspublish.PublishValidation(t.Context(), store, build), e.CodeUnavailable)
+	stored, ok := store.objects[reportPath()]
+	if _, done := store.objects[finished]; done || !ok {
+		t.Fatal("the first call did not stop after the report and before finished.json")
+	}
 	store.failCreateAt = 0
 	build.Report = nil
 	if err := resultspublish.PublishValidation(t.Context(), store, build); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := store.objects[reportPath()]; !ok {
-		t.Fatal("the stored report is gone")
+	if got, ok := store.objects[reportPath()]; !ok || string(got) != string(stored) {
+		t.Fatal("the stored report changed or is gone")
 	}
 	if _, ok := store.objects[finished]; !ok || len(store.objects) != 3 {
 		t.Fatalf("the retry left %d objects", len(store.objects))

@@ -35,17 +35,29 @@ func metadataProblem(metadata map[string]string) string {
 		if !metadataKey.MatchString(key) {
 			return "has a key that is not 1 to 64 characters of lowercase letters, digits, '.', '_', '-' and '/'"
 		}
-		value := metadata[key]
-		switch {
-		case value == "":
-			return "has an empty value"
-		case len(value) > MaxMetadataValueBytes:
-			return "has a value of more than 256 bytes"
-		case !utf8.ValidString(value):
-			return "has a value that is not valid UTF-8"
-		case !safetext.Valid(value, MaxMetadataValueBytes, false):
-			return "has a value with a control or format character or a non-ASCII separator"
+		if problem := metadataValueProblem(metadata[key]); problem != "" {
+			return "has a value " + problem
 		}
+	}
+	return ""
+}
+
+// ValidMetadataValue reports whether value can be carried as one metadata value,
+// such as a validation target id a result names under the key target.
+func ValidMetadataValue(value string) bool { return metadataValueProblem(value) == "" }
+
+// metadataValueProblem says what is wrong with one metadata value, or returns "".
+// It names nothing from the value.
+func metadataValueProblem(value string) string {
+	switch {
+	case value == "":
+		return "that is empty"
+	case len(value) > MaxMetadataValueBytes:
+		return "of more than 256 bytes"
+	case !utf8.ValidString(value):
+		return "that is not valid UTF-8"
+	case !safetext.Valid(value, MaxMetadataValueBytes, false):
+		return "with a control or format character or a non-ASCII separator"
 	}
 	return ""
 }

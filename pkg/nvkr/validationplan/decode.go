@@ -19,11 +19,14 @@ const MaxPlanBytes = 16 << 20
 // refuses any other encoding of the same plan, so the bytes a reader checked are
 // the plan it acts on. A plan read back holds no planner plans, which are
 // separate files, so the links from its targets to them are not checked here.
-// Bytes that are not one JSON object with distinct member names and a string or
-// absent schemaVersion are CodeVerifyFailed. An object of another schema version,
-// or of none, is CodeUnsupported, even when it holds fields this version does not
-// know. Bytes of this version that are not its encoding are CodeVerifyFailed, and
-// a plan Validate refuses keeps Validate's code.
+// The size, the final newline and the object shape are checked before the
+// schema version, so bytes that fail them are CodeVerifyFailed whatever version
+// they name, a later one included. Bytes that are not one JSON object with
+// distinct member names and a string or absent schemaVersion are CodeVerifyFailed.
+// An object of another schema version, or of none, is CodeUnsupported, even when
+// it holds fields this version does not know. Bytes of this version that are not
+// its encoding are CodeVerifyFailed, and a plan Validate refuses keeps Validate's
+// code.
 func DecodePlan(raw []byte) (plan Plan, err error) {
 	if len(raw) > MaxPlanBytes {
 		return Plan{}, e.New(e.CodeVerifyFailed, "a validation plan is larger than %d bytes", MaxPlanBytes)
@@ -40,17 +43,17 @@ func DecodePlan(raw []byte) (plan Plan, err error) {
 	}
 	// The schema version is read next, so a plan of a later schema is reported as
 	// unsupported and not as an unknown field of this one.
-	// The member is read raw, because decoding null into a string leaves it empty
-	// without an error, and a present schemaVersion must be a string.
-	var header struct {
-		SchemaVersion json.RawMessage `json:"schemaVersion"`
-	}
+	// The members are read raw and the version by its exact name, because a struct
+	// field would match a member that differs only by case, and decoding null into a
+	// string leaves it empty without an error. A present schemaVersion must be a
+	// string. A member that differs only by case is refused by the exact decoding.
+	var members map[string]json.RawMessage
 	var version string
-	if err := json.Unmarshal(body, &header); err != nil {
+	if err := json.Unmarshal(body, &members); err != nil {
 		return Plan{}, e.New(e.CodeVerifyFailed, "a validation plan is not one JSON object with distinct member names")
 	}
-	if header.SchemaVersion != nil {
-		if !bytes.HasPrefix(header.SchemaVersion, []byte(`"`)) || json.Unmarshal(header.SchemaVersion, &version) != nil {
+	if raw, present := members["schemaVersion"]; present {
+		if !bytes.HasPrefix(raw, []byte(`"`)) || json.Unmarshal(raw, &version) != nil {
 			return Plan{}, e.New(e.CodeVerifyFailed, "a validation plan's schemaVersion is not a string")
 		}
 	}
