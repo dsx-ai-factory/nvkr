@@ -27,7 +27,7 @@ func admitGitLabGenerationFlags(c *cli.Context) error {
 		name     string
 		selected bool
 	}{
-		{"runtime", c.Bool("runtime")},
+		{"runtime-plan", c.Bool("runtime-plan")},
 		{"source-commit", c.IsSet("source-commit")},
 		{"projection-pilot", c.IsSet("projection-pilot")},
 		{"qualification-policy", c.IsSet("qualification-policy")},
@@ -98,6 +98,23 @@ func cmdFactoryGitLab() *cli.Command {
 			return factory.RunGitLabNode(c.Context, plan, c.String("node"), factory.GitLabNodeOptions{
 				Root: c.String("root"), Job: job, Stdout: c.App.Writer, Stderr: c.App.ErrWriter,
 			})
+		},
+	}, {
+		Name: "run-disk", Hidden: true,
+		Flags: []cli.Flag{&cli.StringFlag{Name: "plan"}, &cli.StringFlag{Name: "output"}, &cli.StringFlag{Name: "root", Value: "."}},
+		Action: func(c *cli.Context) error {
+			if c.Args().Present() || c.String("plan") == "" || c.String("root") == "" || c.String("output") == "" {
+				return e.New(e.CodeUsage, "GitLab run-disk requires its exact Plan, output and root without positional arguments")
+			}
+			job, err := gitLabJobFromEnvironment(os.Getenv)
+			if err != nil {
+				return err
+			}
+			plan, err := factory.LoadPlanContext(c.Context, c.String("plan"))
+			if err != nil {
+				return err
+			}
+			return factory.RunGitLabDisk(c.Context, plan, c.String("output"), factory.GitLabDiskOptions{Root: c.String("root"), Job: job, Stdout: c.App.Writer, Stderr: c.App.ErrWriter})
 		},
 	}}}
 }

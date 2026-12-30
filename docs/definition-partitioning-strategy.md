@@ -1,6 +1,6 @@
 # Definition partitioning and related Releases
 
-The five family Definition files now supply the maintained [NVKE composite](../inputs/definitions/nvke/README.md).
+The four family Definition files now supply the maintained [NVKE composite](../inputs/definitions/nvke/README.md).
 Standalone family bundles and the combined producer are retired under the explicit ADR-26 U10 decision.
 Production, development and floating-source nightly all use that composite; member Release reuse remains
 unsupported. Generate/check production with `make nvke-generate` / `make nvke-check`, and all maintained
@@ -8,8 +8,7 @@ bundles with `make workflows-generate` / `make workflows-check`.
 
 The measurements below describe the earlier standalone-family pilot at their recorded revisions.
 They are historical contract evidence, not current commands, current generated-file counts or hosted
-consumer acceptance. The former combined input and family Environments remain comparison fixtures;
-[reconciliation](adr/reconciliation/maintained-input-and-schema-boundaries.md) owns current status.
+consumer acceptance. The former combined input and family Environments remain comparison fixtures.
 
 ### Historical local validation
 
@@ -213,8 +212,9 @@ architecture is similarly an operational choice, not a prerequisite.
 - Each aggregate image retains every declared native child, producer result and evidence slot.
 - Every named output still requires its own evidence join. Equal Build Digests do not permit sibling or
   cross-Run reuse.
-- Keeping NKTP charts and images in one family does not rewrite upstream image references or establish
-  offline installation. The reference-profile image retains its fixture status.
+- The management bundle uses inventory bindings to select published NKTP image indexes. Grouping the
+  chart and images in one family does not establish offline installation. The reference-profile image
+  retains its fixture status.
 
 These constraints are owned by
 [Definition admission](../pkg/nvkr/definition/model.go),
@@ -227,7 +227,8 @@ These constraints are owned by
 The pilot adds files under `inputs/definitions/nvke/` without moving or copying catalogs.
 [Catalog ownership](../inputs/catalogs/README.md) maps the shared producers and deliberate variants.
 The combined selection uses `nvke/module-tags`, `nvke/release`, `nvke/release-components`,
-`tools/operator-amd64`, `runtime-dependencies` and `node-images/release` plus its native toolchain overlay.
+`tools/operator-amd64`, `runtime-dependencies` and `node-images/release`, with internal runtime producers
+from `tools/packer-runtime`. Each disk job builds its selected Packer runtime in the same Run.
 Filesystem colocation is not Definition inclusion or Release membership.
 
 Catalog consolidation remains separate work. Source roles may intentionally differ in version, preparation
@@ -360,9 +361,9 @@ and required SBOM bundles under policy, without reading payload layers or granti
 authority. `artifact-publication` additionally verifies the complete held payload closure. Browsing/export
 and diagnostic pulling do not replace policy verification. Neither scope grants full-release/qualified
 acceptance or proves that independently accepted Releases work together.
-[consumer scopes](adr/reconciliation/consumer-acceptance-scopes.md#consumer-acceptance-scopes),
-[publication architecture](publication-architecture.md#signing-and-publication-order),
-[downstream ownership](adr/0019-clusterdefinition-and-provisioning-adapter-boundary.md#3-downstream-systems-own-deployment)
+
+See [Publication architecture](publication-architecture.md#signing-and-publication-order) and
+[downstream ownership](adr/0019-clusterdefinition-and-provisioning-adapter-boundary.md#3-downstream-systems-own-deployment).
 
 The current assembler cannot implement the parent option by accepting more references. Output-local roots
 are internal handoffs bound to one Definition, Environment and Plan, and one GitHub run. Ordered earlier
@@ -403,12 +404,9 @@ only that carrier, not recursively validate its embedded references.
 [ADR-26](adr/0026-definition-composition.md) takes a narrower path than a parent Release: a composite
 Definition pins the family Definitions by digest and rebuilds their exact union in one Run and one flat Release,
 without importing family Releases. Reusing published family outputs is deferred to authenticated result reuse.
-Units U1–U8 are implemented and contract-tested. The
-[composite publication ledger](adr/reconciliation/adr-26.md#hosted-gpu-site-publication) owns hosted
-execution evidence and its consumer-acceptance and qualification limits.
+Units U1–U8 are implemented and contract-tested.
 
-Any accepted native design must update ADR-17/19/20 and lane/policy contracts in ADR-04/16, reconciliation,
-SADD and domain vocabulary. Required negative contracts include missing/extra/duplicate children,
+Any accepted native design must update ADR-17/19/20 and lane/policy contracts in ADR-04/16, SADD and domain vocabulary. Required negative contracts include missing/extra/duplicate children,
 substituted outputs, unauthorized signers, policy weakening, unsupported lanes, evidence reuse, traversal
 bounds, cancellation and revoked receipts. Existing same-run assembler negatives remain. Named qualification
 must bind the actual selected children and exact producer attempts; signatures on those children do not
@@ -431,7 +429,7 @@ Before replacing the combined path:
    consolidation remains a separate change with all consumers and predecessor bindings checked.
 
 A native parent Release would additionally require the authority/schema changes above and updated owning
-ADRs, SADD, vocabulary and reconciliation. The pilot uses existing contracts and does not implement that design.
+ADRs, SADD and vocabulary. The pilot uses existing contracts and does not implement that design.
 
 ## Historical assessment validation
 

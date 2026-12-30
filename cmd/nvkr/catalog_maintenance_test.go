@@ -76,9 +76,10 @@ func TestCatalogBumpFamilyCompatibility(t *testing.T) {
 	}
 }
 
-func TestFamilyPreviewIncludesDerivedArtifactsAndCommitStream(t *testing.T) {
+func TestCatalogFamilyPreviewIncludesDerivedArtifactsExportsAndCommitStream(t *testing.T) {
 	result := catalogmaintenance.FamilyResult{Catalogs: []catalogmaintenance.FamilyCatalogUpdate{{Catalog: "inputs/catalogs/test", Update: catalog.SourcePinUpdate{
 		Pins:      []catalog.SourcePinChange{{Name: "source", Before: catalog.Pin{Tag: "v1.0.0"}, After: catalog.Pin{Tag: "v1.1.0"}}},
+		Exports:   []catalog.ExportFilePinChange{{Name: "spec", Changed: true, After: catalog.ExportFilePin{Source: "consumer", Path: "exports/spec.yaml", SHA256: "sha256:" + strings.Repeat("a", 64)}}},
 		Artifacts: []catalog.ArtifactPinChange{{Name: "chart", Before: catalog.ArtifactPin{Tag: "1.0.0", Digests: map[string]string{"amd64": "old"}}, After: catalog.ArtifactPin{Tag: "1.1.0", Digests: map[string]string{"amd64": "new"}}}},
 	}}}, Recipes: []catalogmaintenance.FamilyRecipeUpdate{{Catalog: "test", Component: "chart", Before: "1.0.0", After: "1.1.0", CommitVersion: "1.0.0"}}}
 	fields := familyResultFields(result)
@@ -86,7 +87,7 @@ func TestFamilyPreviewIncludesDerivedArtifactsAndCommitStream(t *testing.T) {
 	for _, field := range fields {
 		rendered.WriteString(field.Label + ": " + field.Value + "\n")
 	}
-	for _, want := range []string{"/ source:", "/ artifact chart: 1.0.0 -> 1.1.0", "amd64: old -> new", "Recipe normalized version test / chart: 1.0.0 -> 1.1.0", "Explicit commit-only packaging stream: 1.0.0"} {
+	for _, want := range []string{"/ export file spec: consumer exports/spec.yaml (aaaaaaaaaaaa)", "/ source:", "/ artifact chart: 1.0.0 -> 1.1.0", "amd64: old -> new", "Recipe normalized version test / chart: 1.0.0 -> 1.1.0", "Explicit commit-only packaging stream: 1.0.0"} {
 		if !strings.Contains(rendered.String(), want) {
 			t.Fatalf("preview omits %q: %s", want, rendered.String())
 		}

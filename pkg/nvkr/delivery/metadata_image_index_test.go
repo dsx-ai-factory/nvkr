@@ -4,6 +4,7 @@
 package delivery
 
 import (
+	"bytes"
 	"io"
 	"log"
 	"net/http"
@@ -20,7 +21,16 @@ import (
 )
 
 func TestImageIndexMetadataTransportPreservesChildrenWithoutPayloads(t *testing.T) {
-	full, result, _ := registryImageIndexFixture(t)
+	for _, dockerPlatforms := range [][]bool{{false, false}, {true, false}} {
+		t.Run(fmtNativeMedia(dockerPlatforms), func(t *testing.T) {
+			testImageIndexMetadataTransport(t, dockerPlatforms)
+		})
+	}
+}
+
+func testImageIndexMetadataTransport(t *testing.T, dockerPlatforms []bool) {
+	t.Helper()
+	full, result, _ := registryImageIndexWithInputs(t, "", nativeImageIndexInputs(t, dockerPlatforms))
 	inspected, err := Inspect(t.Context(), full)
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +73,17 @@ func TestImageIndexMetadataTransportPreservesChildrenWithoutPayloads(t *testing.
 	if got.RootDigest != result.RootDigest || reads.Load() != 0 {
 		t.Fatal("metadata changed root or fetched payload")
 	}
+	for _, control := range controls {
+		name := filepath.Join("blobs", "sha256", strings.TrimPrefix(control.Digest, "sha256:"))
+		want, err := os.ReadFile(filepath.Join(full, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(metadata, name))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("metadata changed native child control %s: %v", control.Digest, err)
+		}
+	}
 	exported := filepath.Join(t.TempDir(), "exported")
 	ex, err := ExportMetadata(t.Context(), full, exported)
 	if err != nil || ex.RootDigest != result.RootDigest {
@@ -80,7 +101,10 @@ func TestImageIndexMetadataTransportPreservesChildrenWithoutPayloads(t *testing.
 		if len(description.Outputs) != 1 || !reflect.DeepEqual(description.Outputs[0].ImageIndex, object.Output.ImageIndex) {
 			t.Fatal("metadata description lost index membership")
 		}
-		view, err := InspectMetadata(t.Context(), exported)
+		if path == full {
+			continue // Strict metadata inspection excludes the full layout's payloads.
+		}
+		view, err := InspectMetadata(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}

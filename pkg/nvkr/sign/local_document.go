@@ -13,10 +13,13 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
-const maxLocalKeyBytes = 64 << 10
+// MaxLocalKeyBytes bounds every local key the signer reads; run admission
+// applies the same bound before work begins.
+const MaxLocalKeyBytes = 64 << 10
 
 // LocalCosign authenticates detached local-rehearsal documents with explicit
 // public keys. It cannot produce a keyless SignedDocument or a hosted receipt.
@@ -69,7 +72,7 @@ func (s *LocalCosign) SignDocument(ctx context.Context, document, privateKey, pu
 	if err := s.admit(ctx, document, publicKey); err != nil {
 		return LocalSignedDocument{}, err
 	}
-	if len(privateKey) == 0 || len(privateKey) > maxLocalKeyBytes {
+	if len(privateKey) == 0 || len(privateKey) > MaxLocalKeyBytes {
 		return LocalSignedDocument{}, e.New(e.CodeTrustPolicyMissing, "local signing requires a bounded explicit private key")
 	}
 	// Freeze both public inputs before subprocess execution and verification.
@@ -81,7 +84,7 @@ func (s *LocalCosign) SignDocument(ctx context.Context, document, privateKey, pu
 		return LocalSignedDocument{}, err
 	}
 	defer closeExecutable()
-	key, err := heldfile.FromBytesContext(ctx, privateKey, heldfile.Options{Label: "local-signing-key", MaxBytes: maxLocalKeyBytes})
+	key, err := heldfile.FromBytesContext(ctx, privateKey, heldfile.Options{Label: "local-signing-key", MaxBytes: MaxLocalKeyBytes})
 	if err != nil {
 		return LocalSignedDocument{}, e.Wrap(e.CodeSignatureInvalid, err, "holding local signing key")
 	}
@@ -159,7 +162,7 @@ func (s *LocalCosign) admit(ctx context.Context, document, publicKey []byte) err
 	if len(document) == 0 || int64(len(document)) > maxSignedDocumentBytes {
 		return e.New(e.CodeSignatureInvalid, "local document is empty or oversized")
 	}
-	if len(publicKey) == 0 || len(publicKey) > maxLocalKeyBytes {
+	if len(publicKey) == 0 || len(publicKey) > MaxLocalKeyBytes {
 		return e.New(e.CodeTrustPolicyMissing, "local verification requires a bounded explicit public key")
 	}
 	if _, err := NormalizeLocalPublicKey(publicKey); err != nil {
@@ -170,7 +173,7 @@ func (s *LocalCosign) admit(ctx context.Context, document, publicKey []byte) err
 
 func runLocalCosign(ctx context.Context, executable *heldfile.File, args []string, document []byte, descriptors ...heldfile.Descriptor) error {
 	input := &countingReader{reader: bytes.NewReader(document)}
-	stdout, stderr := &cosignOutputBuffer{}, &cosignOutputBuffer{}
+	stdout, stderr := &cosignrun.OutputBuffer{}, &cosignrun.OutputBuffer{}
 	environment := append(qualifiedCosignEnvironment(os.Environ()), "COSIGN_PASSWORD=")
 	err := heldfile.RunContext(ctx, executable, args, heldfile.RunOptions{Stdin: input, Stdout: stdout, Stderr: stderr, Env: environment}, descriptors...)
 	if canceled := contextError(ctx); canceled != nil {
@@ -181,7 +184,7 @@ func runLocalCosign(ctx context.Context, executable *heldfile.File, args []strin
 		// echoed by an external parser. The stable code is sufficient here.
 		return e.Wrap(e.CodeSignatureInvalid, err, "local cosign operation failed")
 	}
-	if stdout.exceeded || stderr.exceeded {
+	if stdout.Exceeded() || stderr.Exceeded() {
 		return e.New(e.CodeSignatureInvalid, "local cosign output exceeded its bound")
 	}
 	if input.count != int64(len(document)) {

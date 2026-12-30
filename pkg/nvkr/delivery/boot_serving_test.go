@@ -5,6 +5,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -89,7 +90,7 @@ func TestBootServingChecksCompleteExactRawResponse(t *testing.T) {
 				config.ReaderMode, config.CredentialRef = "bearer", "github:BOOT_READER"
 				credential = BootReaderCredential{Ref: config.CredentialRef, Bearer: "synthetic-reader-token"}
 			}
-			reader, err := newBootServingClient(t.Context(), config, credential, time.Second)
+			reader, err := newBootServingClient(t.Context(), config, credential, nil, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -161,7 +162,7 @@ func TestBootServingAdmissionDoesNotInheritWriterAccess(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config := definition.BootServing{Profile: definition.BootServingProfile, Origin: "https://synthetic.invalid", Prefix: "/", ReaderMode: tc.mode, CredentialRef: tc.ref}
-			_, err := newBootServingClient(t.Context(), config, tc.credential, time.Second)
+			_, err := newBootServingClient(t.Context(), config, tc.credential, nil, time.Second)
 			requireObjectCode(t, err, e.CodeTrustPolicyMissing)
 		})
 	}
@@ -178,7 +179,7 @@ func TestBootServingReadUsesOperationBudgetAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := newBootServingClient(ctx, config, BootReaderCredential{}, time.Second)
+	reader, err := newBootServingClient(ctx, config, BootReaderCredential{}, nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +212,7 @@ func TestBootServingCloseCancelsAndJoinsRead(t *testing.T) {
 	http.DefaultTransport = server.Client().Transport
 	defer func() { http.DefaultTransport = originalTransport }()
 	config := definition.BootServing{Profile: definition.BootServingProfile, Origin: server.URL, Prefix: "/", ReaderMode: "anonymous"}
-	reader, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, 5*time.Second)
+	reader, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, nil, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +239,7 @@ func TestBootServingCloseCancelsAndJoinsRead(t *testing.T) {
 
 func TestBootServingLifetimeDoesNotRestartForAnotherRead(t *testing.T) {
 	config := definition.BootServing{Profile: definition.BootServingProfile, Origin: "https://synthetic.invalid", Prefix: "/", ReaderMode: "anonymous"}
-	reader, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, time.Millisecond)
+	reader, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, nil, time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,4 +249,67 @@ func TestBootServingLifetimeDoesNotRestartForAnotherRead(t *testing.T) {
 	object.Key = mirrorBlobKey(object.SHA256)
 	_, err = reader.verify(t.Context(), object)
 	requireObjectCode(t, err, e.CodeTimeout)
+}
+
+// An operator CA, when given, is the serving client's only trust; without one
+// the serving client keeps the default system trust.
+func TestBootServingClientTrustsOnlyTheOperatorCA(t *testing.T) {
+	config := definition.BootServing{Profile: definition.BootServingProfile, Origin: "https://127.0.0.1:9000", Prefix: "/boot", ReaderMode: "anonymous"}
+	roots := x509.NewCertPool()
+	reader, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, roots, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.close()
+	if reader.transport.TLSClientConfig == nil || reader.transport.TLSClientConfig.RootCAs != roots {
+		t.Fatal("serving client does not trust exactly the operator CA")
+	}
+	system, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, nil, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer system.close()
+	if system.transport.TLSClientConfig != nil && system.transport.TLSClientConfig.RootCAs != nil {
+		t.Fatal("serving client replaced the default trust without an operator CA")
+	}
+}
+
+// The roots a boot phase receives anchor its serving origin: the phase reads an
+// asset over TLS with the server's CA, and under default roots the handshake fails
+// as a coded fetch failure (the public error drops the transport cause).
+func TestBootPhaseServingTrustsTheSuppliedRoots(t *testing.T) {
+	const payload = "synthetic served payload"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, payload) }))
+	defer server.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	selection, _, _, limits := bootTransferFixture(t)
+	request := bootPhaseRequestFixture(t, selection, limits, server.URL)
+	object := Object{SHA256: digestBytes([]byte(payload)), Size: int64(len(payload))}
+	object.Key = mirrorBlobKey(object.SHA256)
+	for _, tc := range []struct {
+		name    string
+		roots   *x509.CertPool
+		trusted bool
+	}{{name: "operator CA", roots: roots, trusted: true}, {name: "default roots", roots: nil}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var verifyErr error
+			err := withBootPhase(t.Context(), request, BootReaderCredential{}, tc.roots, func(context.Context) (ObjectStore, error) {
+				return &mirrorMemoryStore{}, nil
+			}, func(ctx context.Context, phase *BootPhase) error {
+				_, verifyErr = phase.state.reader.verify(ctx, object)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.trusted {
+				if verifyErr != nil {
+					t.Fatalf("serving read under the operator CA: %v", verifyErr)
+				}
+				return
+			}
+			requireObjectCode(t, verifyErr, e.CodeFetchFailed)
+		})
+	}
 }

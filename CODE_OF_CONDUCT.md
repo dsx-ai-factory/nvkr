@@ -56,18 +56,32 @@ Examples of representing our community include using an official e-mail
 address, posting via an official social media account, or acting as an
 appointed representative at an online or offline event.
 
+NVKR community spaces include GitHub issues, pull requests, code reviews,
+discussions and [the `#nvke` channel on the DSX AI Factory Slack](SUPPORT.md#how-to-get-help).
+Good-faith technical disagreements and decisions to decline a change are
+outside the scope of enforcement. Harassment or abuse during those exchanges
+is still in scope.
+
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-**GitHub_Conduct@nvidia.com**.
-All complaints will be reviewed and investigated promptly and fairly.
+Report unacceptable behavior privately to **GitHub_Conduct@nvidia.com**.
+Describe what happened and include relevant links if you can. Do not open a
+public issue.
 
-Repository maintainer responsibilities are listed in [MAINTAINERS.md](MAINTAINERS.md) and
-[GOVERNANCE.md](GOVERNANCE.md). Conduct reports still go to the address above, not to a public issue.
+NVKR maintainers aim to acknowledge referrals from NVIDIA within 3 business
+days of receipt. They send this acknowledgment to NVIDIA. This target does
+not apply to NVIDIA's mailbox or to the time it takes to resolve a report.
+
+Community leaders investigate reports promptly and fairly. They review the
+evidence and ask those involved for context as needed. Leaders with a conflict
+of interest must step aside. If a violation occurred, community leaders apply
+the [enforcement guidelines](#enforcement-guidelines). They tell the reporter
+the outcome to the extent privacy permits.
 
 All community leaders are obligated to respect the privacy and security of the
-reporter of any incident.
+reporter of any incident. See [MAINTAINERS.md](MAINTAINERS.md) for maintainer
+responsibilities and [GOVERNANCE.md](GOVERNANCE.md#removing-and-stepping-down)
+for the vote required to remove a maintainer.
 
 ## Enforcement Guidelines
 

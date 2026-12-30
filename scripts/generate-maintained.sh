@@ -74,7 +74,7 @@ while IFS= read -r entry; do
   runtime=$(jq -r '.runtime // false' <<<"$entry")
   if [ "$check" -eq 1 ]; then
     args+=(--check)
-    [ "$runtime" = false ] || args+=(--runtime)
+    [ "$runtime" = false ] || args+=(--runtime-plan)
   fi
   if [ -n "$pilot" ] && [ "$runtime" = false ]; then args+=(--projection-pilot "$pilot"); fi
   if (cd "$root" && "$timer" --foreground --kill-after=10s 900 "$root/bin/nvkr-exec" "${args[@]}" </dev/null); then

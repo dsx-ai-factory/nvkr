@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -168,5 +169,53 @@ func TestRenderToolArgs(t *testing.T) {
 		if pinErrorCode(err) != test.code || (test.code == "" && !slices.Equal(got, test.want)) {
 			t.Errorf("RenderToolArgs(%q) = %q, %v; want %q, %s", test.args, got, err, test.want, test.code)
 		}
+	}
+}
+
+func TestRunBuiltRuntimeSourceCatalog(t *testing.T) {
+	for _, mixed := range []bool{false, true} {
+		t.Run(fmt.Sprint(mixed), func(t *testing.T) {
+			registry := pinnedToolRegistry + `  chart:
+    source: plain
+    fromSource: true
+    toolchainTool: packaging-runtime
+    platforms: [linux/arm64]
+    outputType: tarball
+    writeDir: out
+    artifactPath: out/chart.tar.gz
+    buildCommand: [sh, -ec, 'tar -czf out/chart.tar.gz chart']
+`
+			if mixed {
+				registry += "    toolchainImage: example.test/tool@sha256:" + pinnedToolchainHex + "\n"
+			}
+			cat, err := LoadContext(t.Context(), bytesProvider{RegistryFile: []byte(registry), LockFile: []byte(pinnedToolLock)})
+			if mixed {
+				if pinErrorCode(err) != e.CodeInvalidCatalog {
+					t.Fatalf("mixed runtime selection accepted: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			chart := cat.Components["chart"]
+			if !chart.FromSource || chart.BuilderType != BuilderOCIHermetic || chart.ToolchainTool != "packaging-runtime" || chart.ToolchainImage != "" {
+				t.Fatalf("source runtime selection lost: %+v", chart)
+			}
+			for _, network := range []string{"", "none", "default", "unknown"} {
+				t.Run("network/"+network, func(t *testing.T) {
+					chart.BuildNetwork = network
+					cat.Components["chart"] = chart
+					err := cat.Validate()
+					if network == "" || network == "none" {
+						if err != nil {
+							t.Fatal(err)
+						}
+					} else if pinErrorCode(err) != e.CodeEngineCapability {
+						t.Fatalf("network %q: %v", network, err)
+					}
+				})
+			}
+		})
 	}
 }

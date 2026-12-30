@@ -30,7 +30,7 @@ func TestRuntimeSourcesFreezeCompositeAndReplayWithoutMain(t *testing.T) {
 		t.Fatal(err)
 	}
 	baseline := writeGitHubRuntimeBaseline(t, root, before)
-	_, err = admitExecutionNode(t.Context(), before, before.Graph.Nodes[0].ID)
+	_, err = admitExecutionNode(t.Context(), before, before.Graph.Nodes[0].ID, false)
 	assertFactoryErrorCode(t, err, e.CodeUnpinnedSource)
 	assertFactoryErrorCode(t, admitGitHubPlan(t.Context(), before), e.CodeUnpinnedSource)
 	assertFactoryErrorCode(t, admitLocalPlanBase(t.Context(), before), e.CodeEngineCapability)

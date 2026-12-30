@@ -252,3 +252,82 @@ func assertEmptyTransportRoot(t *testing.T, root string) {
 		t.Fatalf("failed extraction left published or staged bytes: %v, %v", entries, err)
 	}
 }
+
+func TestDigestStreamsBoundedCarrier(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code e.Code
+	}{
+		{"exact", ""}, {"multiple chunks", ""}, {"oversized", e.CodeVerifyFailed},
+		{"symlink", e.CodeVerifyFailed}, {"missing", e.CodeVerifyFailed},
+		{"nil context", e.CodeUsage}, {"canceled", e.CodeTimeout},
+		{"replaced during read", e.CodeVerifyFailed}, {"grown during read", e.CodeVerifyFailed},
+		{"canceled during read", e.CodeTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "carrier.tar")
+			payload := []byte("exact carrier bytes")
+			if tc.name == "multiple chunks" {
+				payload = bytes.Repeat([]byte("x"), 3*transportCopyBufferSize)
+			}
+			if err := os.WriteFile(path, payload, 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			selected := ctx
+			switch tc.name {
+			case "oversized":
+				if err := os.Truncate(path, MaxArchiveBytes+1); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				if err := os.Symlink(path, path+".link"); err != nil {
+					t.Fatal(err)
+				}
+				path += ".link"
+			case "missing":
+				path += ".missing"
+			case "nil context":
+				selected = nil
+			case "canceled":
+				cancel()
+			case "replaced during read", "grown during read", "canceled during read":
+				checks := 0
+				selected = observingTransportContext{Context: ctx, observe: func() {
+					checks++
+					// The first check is admission; the second is the first
+					// streaming checkpoint after opening and capturing metadata.
+					if checks != 2 {
+						return
+					}
+					switch tc.name {
+					case "replaced during read":
+						if err := os.Rename(path, path+".original"); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(path, payload, 0600); err != nil {
+							t.Fatal(err)
+						}
+					case "grown during read":
+						if err := os.Truncate(path, int64(len(payload)+1)); err != nil {
+							t.Fatal(err)
+						}
+					case "canceled during read":
+						cancel()
+					}
+				}}
+			}
+			digest, size, err := Digest(selected, path)
+			if tc.code != "" {
+				if transportCode(err) != tc.code || digest != "" || size != 0 {
+					t.Fatalf("digest=%q size=%d err=%v", digest, size, err)
+				}
+				return
+			}
+			if err != nil || digest != fmt.Sprintf("sha256:%x", sha256.Sum256(payload)) || size != int64(len(payload)) {
+				t.Fatalf("digest=%q size=%d err=%v", digest, size, err)
+			}
+		})
+	}
+}

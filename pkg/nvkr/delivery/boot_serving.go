@@ -6,6 +6,8 @@ package delivery
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -42,7 +44,7 @@ type bootServingClient struct {
 	transport  *http.Transport
 }
 
-func newBootServingClient(ctx context.Context, config definition.BootServing, credential BootReaderCredential, timeout time.Duration) (*bootServingClient, error) {
+func newBootServingClient(ctx context.Context, config definition.BootServing, credential BootReaderCredential, roots *x509.CertPool, timeout time.Duration) (*bootServingClient, error) {
 	if err := deliveryContext(ctx); err != nil {
 		return nil, err
 	}
@@ -65,6 +67,9 @@ func newBootServingClient(ctx context.Context, config definition.BootServing, cr
 	}
 	transport := base.Clone()
 	transport.DisableCompression = true
+	if roots != nil {
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	}
 	transport.ResponseHeaderTimeout = min(30*time.Second, timeout)
 	client := &http.Client{Transport: readbudget.Transport(ctx, transport), Timeout: timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

@@ -6,9 +6,15 @@ source-owned Packer project. Architecture-dependent build and vendor argv use th
 substitution. The AMD64 disk root and ARM64 execution overlay are explicit producer declarations, not one
 architecture-neutral root.
 
-The source lock and ARM64 producer overlay select NVKE `v0.23.0` at
-`2cfd00081b468d85a4894ec17e9deac13c9d8169`. The release tag alone does not establish
+The source lock selects NVKE `v0.25.0-rc.6` at
+`dadd39df3fee99ce9ddd20a119b1a4e040c0968c`. The release tag alone does not establish
 build, runtime or coordinated release acceptance.
+
+The rc.6 signed-repository publisher requires every Kubernetes stream to match its source locks.
+These diagnostic Definitions therefore consume the maintained OVN 2.4.2 package, image and chart
+producers. They retain their diagnostic agent, Calico and kubeadm packaging and their explicit
+native disk execution modes. The older OVN 1.4 diagnostic package producer remains separately
+inspectable but is not selected by these rc.6 disk Definitions.
 
 Local development and CI are parallel supported paths sharing material producers, not substitutes for one another.
 Their Definitions select explicit execution behavior:
@@ -72,7 +78,8 @@ records successful committed-code ARM64 and AMD64 Docker/KVM builds, boot smoke 
 earlier ARM64 Podman/TCG bake.
 The standalone Docker/KVM validation workflow is an unqualified integration path. It does not publish or sign
 these disks. [NVKE](../nvke/README.md) separately selects ADR-18's admitted native ARC generated route and
-build-provenance publication scope. Neither route establishes FDE support or qualified reproduction.
+guest-inventory publication scope. The plain-image diagnostic does not establish FDE support; neither route
+establishes qualified reproduction.
 The local image-ID check binds loaded bytes to the attempt's Plan; it does not authenticate toolchain provenance.
 
 ## Validate on native CI runners
@@ -91,15 +98,17 @@ For a full dispatch, supply an exact main-reachable NVKR commit or the copy-pr-b
 open, non-draft same-repository PR. Maintainers must vet the exact head first. The workflow does not
 authenticate an `/ok to test` comment or independently enforce human approval. `approved_nvke_commit`
 must match the selected NVKE catalog lock and source nodes in the trusted compiler's complete Plans.
-Only the named SPIRE producer may use the exact pre-DSX commit/tree retained above; its catalog
-snapshot and executable source edge must both match that exception.
-This is a consistency check; the input is not itself source-owner approval.
+Every canonical NVKE fetch in these diagnostic Plans must match the trusted checkout's release
+commit and tree, including OS, SPIRE and OS-config producers. The selector reads the release pin from
+the trusted catalog and rejects any candidate fetch at another commit or tree before source acquisition.
+The handoff admits exactly one commit/tree pair.
+The `approved_nvke_commit` match is a consistency check; the input is not itself source-owner approval.
 
 The selector and source fetch use trusted main code. The fetch job reads the public repository
-anonymously; it verifies both exact source commit/tree pairs, removes persistent credentials, and
-transports one Git checkout containing both commits to the candidate job. The consumer verifies the
-archive digest and both pins before using that checkout. Candidate execution receives verified source content and declared
-build network, but no source token. The process-local Git transport override keeps canonical source pins.
+anonymously; it verifies the exact release commit/tree pair, removes persistent credentials, and transports
+one Git checkout to the candidate job. The consumer verifies the archive digest and the release pin before
+using that checkout. Candidate execution receives verified source content and declared build network, but
+no source token. The process-local Git transport override keeps canonical source pins.
 
 The runner identity must already have read/write KVM access; the workflow prints device ownership/mode
 and fails without changing permissions. Each full leg runs the required-KVM Packer exit-status regression;
@@ -137,4 +146,4 @@ cannot be shared through an unauthenticated directory/cache copy.
 
 The workflow owns selection and transport. NVKR modules own catalog validation, execution admission,
 held disk observation and completeness. [ADR-18](../../../docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md)
-owns execution policy; [reconciliation](../../../docs/adr/reconciliation/README.md) owns current evidence status.
+owns execution policy.

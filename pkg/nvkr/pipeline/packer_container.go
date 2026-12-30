@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/buildactivity"
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -313,7 +314,7 @@ func packerContainerVariableArgs(node ir.Node, bindings packerContainerBindings,
 		}
 	}
 	sort.Slice(variables, func(i, j int) bool { return variables[i].Name < variables[j].Name })
-	args := make([]string, 0, len(variables)*2)
+	args := make([]string, 0, prealloc.Hint(len(variables), len(variables)))
 	for _, variable := range variables {
 		args = append(args, "-var", variable.Name+"="+variable.Value)
 	}

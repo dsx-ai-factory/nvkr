@@ -70,7 +70,7 @@ func verifyMetadataInventory(ctx context.Context, root string, required, optiona
 
 func metadataObjectPlatform(ctx context.Context, root string, object PublishedObject) (publicationPlatform, error) {
 	var platform publicationPlatform
-	if object.Output != nil && object.Output.ImageIndex != nil {
+	if hasIndexOutput(object.Output) {
 		_, _, err := imageIndexMetadata(ctx, root, object)
 		return platform, err
 	}

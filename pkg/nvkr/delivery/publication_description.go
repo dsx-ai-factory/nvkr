@@ -36,11 +36,12 @@ type PublicationDescription struct {
 
 type PublicationOutput struct {
 	Output
-	DerivedMaterials []derivedoutput.Material `json:"derivedMaterials,omitempty"`
-	Publication      *PublicationOrigin       `json:"publication,omitempty"`
-	ArtifactType     string                   `json:"artifactType"`
-	DescriptorDigest string                   `json:"descriptorDigest"`
-	BuildSubjects    []BuildSubject           `json:"buildSubjects"`
+	InventoryProducers []derivedoutput.ProducerEvidence `json:"inventoryProducers,omitempty"`
+	DerivedMaterials   []derivedoutput.Material         `json:"derivedMaterials,omitempty"`
+	Publication        *PublicationOrigin               `json:"publication,omitempty"`
+	ArtifactType       string                           `json:"artifactType"`
+	DescriptorDigest   string                           `json:"descriptorDigest"`
+	BuildSubjects      []BuildSubject                   `json:"buildSubjects"`
 	// ChartArchiveDigest is the Helm content-layer digest checked against the
 	// publication binding. It describes the compressed .tgz, not the manifest.
 	ChartArchiveDigest string `json:"chartArchiveDigest,omitempty"`
@@ -62,11 +63,14 @@ type PublicationEvidence struct {
 }
 
 // PublicationSource describes the source-built subject of exact release evidence.
-// Empty fields preserve missing or redacted properties; this is not a source or
-// signer authorization. The original tag cannot be reconstructed from an SBOM.
+// Tag is the exact git tag the pin resolved, module prefix included. Empty fields
+// preserve missing or redacted properties, and an SBOM written before it recorded
+// the tag leaves Tag empty. This is not a source or signer authorization.
 type PublicationSource struct {
-	Repo   string `json:"repo,omitempty"`
-	Commit string `json:"commit,omitempty"`
+	Repo     string `json:"repo,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	TreeHash string `json:"treeHash,omitempty"`
 }
 
 // Description joins outputs and evidence from this exact held publication.
@@ -146,8 +150,9 @@ func publicationDescription(reference string, inspection Inspection, outputs []O
 			chartArchiveDigest = object.BlobDigest
 		}
 		view.Outputs = append(view.Outputs, PublicationOutput{
-			DerivedMaterials: append([]derivedoutput.Material(nil), object.Output.DerivedMaterials...),
-			Output:           output, Publication: origin, ArtifactType: object.ArtifactType, DescriptorDigest: object.DescriptorDigest,
+			InventoryProducers: derivedoutput.CloneProducerEvidence(object.Output.InventoryProducers),
+			DerivedMaterials:   append([]derivedoutput.Material(nil), object.Output.DerivedMaterials...),
+			Output:             output, Publication: origin, ArtifactType: object.ArtifactType, DescriptorDigest: object.DescriptorDigest,
 			BuildSubjects:      append([]BuildSubject{}, object.Output.BuildSubjects...),
 			ChartArchiveDigest: chartArchiveDigest,
 		})

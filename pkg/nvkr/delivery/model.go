@@ -180,8 +180,8 @@ func (root PublicationRoot) Validate() error {
 			}
 		}
 		for _, object := range root.Objects {
-			if object.Output != nil && object.Output.Disk != nil && object.Output.Disk.EvidenceMode != "" {
-				return e.New(e.CodeGateUnmet, "qualified publication root requires strict disk evidence for output %q", object.Name)
+			if object.Output != nil && object.Output.Disk != nil {
+				return e.New(e.CodeGateUnmet, "qualified disk publication is unavailable for output %q", object.Name)
 			}
 		}
 	default:

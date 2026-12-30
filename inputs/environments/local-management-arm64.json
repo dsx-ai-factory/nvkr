@@ -1,0 +1,38 @@
+{
+  "apiVersion": "nvkr.dev/environment/v1",
+  "kind": "Environment",
+  "metadata": {
+    "name": "management-local-arm64",
+    "description": "Native ARM64 local publication with the ephemeral-key signer. Replace publicKey with the public half of your own key pair and set NVKR_LOCAL_SIGNING_KEY to the matching absolute private-key path before running with --publish."
+  },
+  "runtime": {
+    "runtime": "docker",
+    "buildNetworkPolicy": "producer-declared"
+  },
+  "toolchainAccess": {
+    "publicRoots": [
+      "docker.io/alpine/helm",
+      "docker.io/library/alpine",
+      "docker.io/library/busybox",
+      "docker.io/library/golang",
+      "docker.io/moby/buildkit"
+    ]
+  },
+  "utilityContainer": "busybox@sha256:a4b7bbbb14a7e50bec3f6cbc4e2560c9b6792a7ae7062637bdfc25793817d4ff",
+  "utilityPlatform": "linux/arm64",
+  "signing": {
+    "mode": "cosign",
+    "identity": "^https://nvkr\\.dev/signers/local-ephemeral-key/v1$",
+    "issuer": "https://nvkr.dev/local"
+  },
+  "publication": {
+    "anonymous": true,
+    "mode": "per-output-v1",
+    "repositoryPrefix": "127.0.0.1:5000/management-e2e",
+    "plainHTTP": true
+  },
+  "localPublication": {
+    "signer": "ephemeral-key",
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESAxI6TaQWMyuYesg9so9FtnnRumX\nOpiPY+fiZbaB1XSA3I5+r6s3NzZ6alALSO48A7GfsjoxU84MhBU3VYk4BA==\n-----END PUBLIC KEY-----\n"
+  }
+}

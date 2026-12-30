@@ -80,3 +80,14 @@ func TestMetadataBlobReservationIncludesPendingWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMetadataBlobDeclarationAtReadBound(t *testing.T) {
+	writer := metadataBlobWriter{writer: layoutWriter{root: t.TempDir()}, limit: 16, inflight: semaphore.NewWeighted(maxMetadataReadBytes)}
+	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer cancel()
+	err := writer.copyBlob(ctx, Descriptor{Digest: digestBytes(nil), Size: maxMetadataReadBytes}, maxMetadataReadBytes, func() (io.ReadCloser, error) {
+		t.Error("opened a response for a declaration that cannot fit the read reservation")
+		return io.NopCloser(strings.NewReader("")), nil
+	})
+	assertRegistryCode(t, err, e.CodeVerifyFailed)
+}

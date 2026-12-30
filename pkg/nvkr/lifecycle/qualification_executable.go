@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -78,8 +79,9 @@ func (receipt *ArtifactCheckReceipt) WriteExecutableMember(ctx context.Context, 
 	if selected.Kind != OutputExecutable {
 		return ExecutableMemberDescription{}, e.New(e.CodeEngineCapability, "selected output is not an executable bundle")
 	}
-	if selected.Platform != platform {
-		return ExecutableMemberDescription{}, e.New(e.CodeVerifyFailed, "executable output does not match the selected platform")
+	child, err := nativeExecutableCheck(selected, platform)
+	if err != nil {
+		return ExecutableMemberDescription{}, err
 	}
 	verifiedDescription, err := receipt.lifetime.verified.Description()
 	if err != nil {
@@ -96,7 +98,7 @@ func (receipt *ArtifactCheckReceipt) WriteExecutableMember(ctx context.Context, 
 	publicationMatches := 0
 	for _, output := range publicationDescription.Outputs {
 		if output.Name == outputName {
-			if output.Reference != selected.Reference || output.Digest != selected.Subject || output.BuildDigest != selected.BuildDigest || output.Kind != selected.Kind || output.OS+"/"+output.Arch != platform {
+			if output.Reference != selected.Reference || output.Digest != selected.Subject || output.BuildDigest != selected.BuildDigest || output.Kind != selected.Kind || !reflect.DeepEqual(output.ExecutableIndex, selected.ExecutableIndex) || (selected.ExecutableIndex == nil && output.OS+"/"+output.Arch != platform) {
 				return ExecutableMemberDescription{}, e.New(e.CodeVerifyFailed, "executable selection differs from the retained authenticated publication")
 			}
 			publicationMatches++
@@ -112,7 +114,15 @@ func (receipt *ArtifactCheckReceipt) WriteExecutableMember(ctx context.Context, 
 	if publicationMatches != 1 || origin != description.Origin {
 		return ExecutableMemberDescription{}, e.New(e.CodeVerifyFailed, "executable publication does not match its authenticated source binding")
 	}
-	member, err := streamExecutableMember(operation, publication, selected, memberName, platform, maxBytes, destination)
+	var memberSource executableMemberSource = publication
+	if selected.ExecutableIndex != nil {
+		platformSource, ok := publication.(executablePlatformSource)
+		if !ok {
+			return ExecutableMemberDescription{}, e.New(e.CodeEngineCapability, "retained publication cannot select native executable children")
+		}
+		memberSource = nativeExecutableSource{source: platformSource, platform: platform}
+	}
+	member, err := streamExecutableMember(operation, memberSource, child, memberName, platform, maxBytes, destination)
 	if err != nil {
 		return ExecutableMemberDescription{}, err
 	}

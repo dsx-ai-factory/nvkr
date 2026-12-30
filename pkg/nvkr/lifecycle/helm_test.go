@@ -8,12 +8,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
 
 func TestHelmImageDependency(t *testing.T) {
-	t.Chdir(filepath.Join("..", "..", ".."))
+	t.Chdir(nvkefixture.Root(t))
 	definitionPath := filepath.Join("docs", "examples", "nvke-module-tags", "definition.yaml")
 	definition, err := LoadDefinition(t.Context(), definitionPath)
 	if err != nil {
@@ -41,7 +42,7 @@ func TestHelmImageDependency(t *testing.T) {
 }
 
 func TestSourceHelmSelection(t *testing.T) {
-	t.Chdir(filepath.Join("..", "..", ".."))
+	t.Chdir(nvkefixture.Root(t))
 	for _, tc := range []struct {
 		name       string
 		components []string

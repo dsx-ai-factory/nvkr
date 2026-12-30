@@ -6,7 +6,7 @@ This is an offline catalog experiment in a separate Go module, not an NVKR lifec
 producer. No Definition or generated workflow invokes it. Production rendering,
 signing, import and registration remain disabled/unimplemented.
 
-Use Go 1.27.4 (the repository's `.go-version`) and Git 2.45 or newer with
+Use Go 1.27.5 (the repository's `.go-version`) and Git 2.45 or newer with
 `--no-lazy-fetch` support. The separate `go.mod` and
 `go.sum` pin the schema validator and all transitive dependencies; the root module
 does not import this renderer. Acquire the Go modules once before working offline.
@@ -16,17 +16,17 @@ For example, from this directory:
 GOTOOLCHAIN=local go mod download
 GOTOOLCHAIN=local GOPROXY=off go run . \
   --nvke-source /path/to/nvke-git-repository \
-  --nvke-commit 2cfd00081b468d85a4894ec17e9deac13c9d8169 \
+  --nvke-commit dadd39df3fee99ce9ddd20a119b1a4e040c0968c \
   --publication /path/to/primary-boot-description.json \
   --metadata /path/to/proposed-disk-metadata.json > candidate.yaml
 ```
 
 The source can be a normal or bare Git repository containing the `nvke-controller`
-commit in the adjacent `../pins.lock.yaml` (currently NVKE v0.23.0 at `2cfd0008`).
+commit in the adjacent `../pins.lock.yaml` (currently NVKE v0.25.0-rc.6 at `dadd39df`).
 The program always reads that catalog pin; optional `--nvke-commit` must match it.
 When invoking a compiled binary from another directory, set `--catalog-dir` to this
 directory, which owns the template and adjacent catalog pin file.
-It reads `management-engine/config/crd/bases/internal.nvke.nvidia.com_machineimages.yaml`
+It reads `controller/deploy/charts/controller/files/crds/internal.nvke.nvidia.com_machineimages.yaml`
 using `git --no-replace-objects --no-lazy-fetch cat-file blob '<pin>^{commit}:<path>'`.
 Before reading source objects, it checks support for `--no-lazy-fetch`; older Git
 versions fail closed instead of ignoring an unfamiliar environment variable. It

@@ -13,6 +13,15 @@ import (
 )
 
 func TestSourceSeedGitObjectsRefuseLinksAndAlternateMetadata(t *testing.T) {
+	for _, failureCode := range []e.Code{"", e.CodeVerifyFailed} {
+		t.Run("failure-code="+string(failureCode), func(t *testing.T) {
+			testSourceSeedGitObjectsRefuseLinksAndAlternateMetadata(t, failureCode)
+		})
+	}
+}
+
+func testSourceSeedGitObjectsRefuseLinksAndAlternateMetadata(t *testing.T, failureCode e.Code) {
+	t.Helper()
 	for _, scenario := range []string{"regular entries", "symlink", "nested symlink", "alternate metadata", "entry bound", "canceled"} {
 		t.Run(scenario, func(t *testing.T) {
 			root := t.TempDir()
@@ -56,7 +65,10 @@ func TestSourceSeedGitObjectsRefuseLinksAndAlternateMetadata(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer directory.Close()
-			if err := admitSeedGitObjects(ctx, directory, "", &entries); code(err) != want {
+			if want == e.CodeFetchFailed && failureCode != "" {
+				want = failureCode
+			}
+			if err := admitSeedGitObjects(ctx, directory, "", &entries, failureCode); code(err) != want {
 				t.Fatalf("object store admission = %v, want %s", err, want)
 			}
 		})

@@ -29,7 +29,7 @@ func compositeDerivedFixture(t *testing.T) (string, CompositeDefinition) {
 func TestCompositeOwnedInventory(t *testing.T) {
 	root, composite := compositeDerivedFixture(t)
 	writeCompositeFile(t, filepath.Join(root, "defs", "composite.yaml"), composite)
-	composition, err := LoadComposite(t.Context(), root, "defs/composite.yaml")
+	composition, err := loadHistoricalComposite(t.Context(), root, "defs/composite.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestCompositeOwnedInventoryAdmission(t *testing.T) {
 			root, composite := compositeDerivedFixture(t)
 			tc.edit(&composite)
 			writeCompositeFile(t, filepath.Join(root, "defs", "composite.yaml"), composite)
-			_, err := LoadComposite(t.Context(), root, "defs/composite.yaml")
+			_, err := loadHistoricalComposite(t.Context(), root, "defs/composite.yaml")
 			if tc.code == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -119,7 +119,7 @@ func TestCompositeOwnedInventoryAdmission(t *testing.T) {
 func TestCompositeOwnedInventoryRecordTampering(t *testing.T) {
 	root, composite := compositeDerivedFixture(t)
 	writeCompositeFile(t, filepath.Join(root, "defs", "composite.yaml"), composite)
-	composition, err := LoadComposite(t.Context(), root, "defs/composite.yaml")
+	composition, err := loadHistoricalComposite(t.Context(), root, "defs/composite.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -152,8 +152,8 @@ printf '  Build command: substitute the pinned version into hello.sh, then make 
 
 step '2 / 4' 'Choose the output and see the plan'
 sed '/^#/d; /^$/d' definition.yaml
-command_line run plan --definition definition.yaml --environment environment.yaml --json
-if ! "$NVKR" run plan --definition definition.yaml --environment environment.yaml --json >plan.json 2>logs/plan.log; then
+command_line run plan --definition definition.yaml --environment environment.yaml --format json
+if ! "$NVKR" run plan --definition definition.yaml --environment environment.yaml --format json >plan.json 2>logs/plan.log; then
   cat logs/plan.log >&2; die 'Plan compilation failed'
 fi
 if ! "$NVKR" run graph --plan plan.json --format mermaid >plan.mermaid 2>logs/graph.log; then

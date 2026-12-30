@@ -25,7 +25,7 @@ const (
 	cleanupPageLimit          = 100
 	cleanupPageSize           = 100
 	cleanupBatchSize          = 25
-	cleanupCanceledConclusion = "cancelled" //nolint:misspell // Exact GitHub API conclusion spelling.
+	cleanupCanceledConclusion = "cancelled"
 )
 
 // CleanupReport records API-confirmed package deletion, not physical registry

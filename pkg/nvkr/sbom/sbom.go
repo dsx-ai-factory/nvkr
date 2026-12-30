@@ -16,9 +16,10 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/diskinspect"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
@@ -56,9 +57,9 @@ type Dependency struct {
 	DependsOn []string `json:"dependsOn"`
 }
 
-type Component = diskinspect.Component
-type Hash = diskinspect.Hash
-type Property = diskinspect.Property
+type Component = cyclonedx.Component
+type Hash = cyclonedx.Hash
+type Property = cyclonedx.Property
 
 func fromBuild(res *buildgraph.Resolved, buildDigest string, artifactHashes map[string]string,
 ) *BOM {
@@ -131,16 +132,32 @@ const IndexSchemaVersion = "nvkr.dev/sbom-index/v2"
 // PerArtifact builds one SBOM per from-source, prebuilt or pinned-tool component (bound to its
 // artifact digest) plus the aggregate index linking them, all deterministic.
 // These documents describe observed composition and confer no publisher authority.
-func PerArtifact(res *buildgraph.Resolved, buildDigest string, artifactHashes map[string]string) (map[string]*BOM, *Index, error) {
+func PerArtifact(res *buildgraph.Resolved, buildDigest string, artifactHashes map[string]string, runtimes ...RuntimeToolchain) (map[string]*BOM, *Index, error) {
+	runtimeProps, err := runtimeToolchainProperties(res, runtimes)
+	if err != nil {
+		return nil, nil, err
+	}
 	comps := append([]catalog.NamedComponent(nil), res.Components...)
 	sort.Slice(comps, func(i, j int) bool { return comps[i].Name < comps[j].Name })
 	boms := make(map[string]*BOM, len(comps))
 	idx := &Index{SchemaVersion: IndexSchemaVersion, BuildDigest: buildDigest}
 	for _, nc := range comps {
-		if !nc.FromSource && nc.Prebuilt == nil && nc.BuilderType != catalog.BuilderPinnedTool {
+		if !nc.FromSource && nc.Prebuilt == nil && nc.BuilderType != catalog.BuilderPinnedTool && nc.BuilderType != catalog.BuilderReleaseInventory {
 			continue // an exclusion has no artifact SBOM
 		}
 		b := fromComponentForArch(nc, buildDigest, artifactHashes[nc.Name], target.ExecutableArch(res.Platform))
+		if props, ok := runtimeProps[nc.Name]; ok {
+			var sourceProps []Property
+			for _, prop := range b.Metadata.Component.Properties {
+				if prop.Name != "nvkr:toolchain" {
+					sourceProps = append(sourceProps, prop)
+				}
+			}
+			b.Metadata.Component.Properties = append(sourceProps, props...)
+			sort.Slice(b.Metadata.Component.Properties, func(i, j int) bool {
+				return b.Metadata.Component.Properties[i].Name < b.Metadata.Component.Properties[j].Name
+			})
+		}
 		d, err := b.Digest()
 		if err != nil {
 			return nil, nil, err
@@ -168,7 +185,7 @@ func (ix *Index) Validate() error {
 	}
 	previous := ""
 	for i, entry := range ix.Entries {
-		if !canonicalText(entry.Artifact) {
+		if !cyclonedx.CanonicalText(entry.Artifact) {
 			return e.New(e.CodeInvalidCatalog, "SBOM index entry %d has a non-canonical artifact name", i)
 		}
 		if i > 0 && entry.Artifact <= previous {
@@ -220,10 +237,21 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		}
 		return c
 	}
+	if nc.BuilderType == catalog.BuilderReleaseInventory {
+		c := Component{Type: "file", Name: nc.Name, Properties: []Property{
+			{Name: "nvkr:fromSource", Value: "false"},
+			{Name: "nvkr:lane", Value: catalog.BuilderReleaseInventory},
+			{Name: "nvkr:outputType", Value: nc.OutputType},
+			{Name: "nvkr:schema", Value: nc.Schema},
+		}}
+		if artifactHash != "" {
+			c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
+		}
+		return c
+	}
 	if nc.BuilderType == catalog.BuilderPinnedTool {
 		// A pinned-tool result is produced bytes, never from-source: it records the
 		// wrapped-build lane and the exact executable that made it (ADR-27 §7).
-		toolchain := nc.ToolchainImage
 		executable := ""
 		if nc.ToolExecutable != nil {
 			executable = nc.ToolExecutable.ExecutableDigest
@@ -234,14 +262,15 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 			{Name: "nvkr:outputType", Value: nc.OutputType},
 			{Name: "nvkr:tool", Value: "nvkr:tool/" + nc.Tool},
 			{Name: "nvkr:toolExecutable", Value: executable},
-			{Name: "nvkr:toolchain", Value: toolchain},
+			toolchainProperty(nc, arch),
 		}}
 		if artifactHash != "" {
 			c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
 		}
 		return c
 	}
-	if !nc.FromSource {
+	producer := provenance.ProducerFacts(nc)
+	if producer.Source == nil {
 		// A declared Tier-4 exclusion is recorded, never claimed as from-source.
 		component := Component{
 			Type: "application", Name: nc.Name,
@@ -253,29 +282,37 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		sort.Slice(component.Properties, func(i, j int) bool { return component.Properties[i].Name < component.Properties[j].Name })
 		return component
 	}
-	sourceProperty := Property{Name: "nvkr:repo", Value: nc.Repo}
-	toolchain := selectedToolchain(nc, arch)
-	purlValue := purl(nc.Repo, nc.Commit)
+	source := producer.Source
 	props := []Property{
 		{Name: "nvkr:fromSource", Value: "true"},
-		sourceProperty,
-		{Name: "nvkr:commit", Value: nc.Commit},
-		{Name: "nvkr:treeHash", Value: nc.TreeHash},
-		{Name: "nvkr:toolchain", Value: toolchain},
+		{Name: "nvkr:repo", Value: source.Repository},
+		{Name: "nvkr:commit", Value: source.Commit},
+		{Name: "nvkr:tag", Value: producer.SourceTag},
+		{Name: "nvkr:treeHash", Value: source.Tree},
+		toolchainProperty(nc, arch),
 		{Name: "nvkr:outputType", Value: nc.OutputType},
 	}
 	sort.Slice(props, func(i, j int) bool { return props[i].Name < props[j].Name })
 	c := Component{
 		Type:       "application",
 		Name:       nc.Name,
-		Version:    catalog.NormalizeVersion(nc.Tag),
-		PURL:       purlValue,
+		Version:    catalog.NormalizeVersion(producer.SourceTag),
+		PURL:       purl(source.Repository, source.Commit),
 		Properties: props,
 	}
 	if artifactHash != "" {
 		c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
 	}
 	return c
+}
+
+// The selection is descriptive. The Build Digest binds the runtime producer;
+// observed runtime identities remain in the producer result and Run evidence.
+func toolchainProperty(nc catalog.NamedComponent, arch string) Property {
+	if nc.ToolchainTool != "" {
+		return Property{Name: "nvkr:toolchainTool", Value: nc.ToolchainTool}
+	}
+	return Property{Name: "nvkr:toolchain", Value: selectedToolchain(nc, arch)}
 }
 
 func selectedToolchain(nc catalog.NamedComponent, arch string) string {
@@ -415,17 +452,17 @@ func metadataBindings(properties []Property) (string, string, error) {
 	if !canonical.IsDigest(buildDigest) {
 		return "", "", e.New(e.CodeUnverifiedRef, "SBOM metadata has no exact build digest")
 	}
-	if artifact != "" && !canonicalText(artifact) {
+	if artifact != "" && !cyclonedx.CanonicalText(artifact) {
 		return "", "", e.New(e.CodeInvalidCatalog, "SBOM metadata has a non-canonical artifact binding")
 	}
 	return buildDigest, artifact, nil
 }
 
 func validateSBOMComponent(field string, component Component) error {
-	return diskinspect.ValidateComponent(field, component)
+	return cyclonedx.ValidateComponent(field, component)
 }
 func validateProperties(field string, properties []Property) error {
-	return diskinspect.ValidateProperties(field, properties)
+	return cyclonedx.ValidateProperties(field, properties)
 }
 
 func validSerialNumber(value string) bool {

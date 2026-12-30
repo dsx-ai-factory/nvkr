@@ -13,7 +13,7 @@ import (
 )
 
 func TestLocalCommandCapturedPreparation(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	for _, tc := range []struct {
 		name, root string
 		code       e.Code
@@ -48,7 +48,7 @@ func TestLocalCommandCapturedPreparation(t *testing.T) {
 }
 
 func TestLocalRuntimeOverrideRemainsOptional(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	for _, override := range []string{"", "podman", "/opt/bin/docker"} {
 		t.Run(override, func(t *testing.T) {
 			called := false

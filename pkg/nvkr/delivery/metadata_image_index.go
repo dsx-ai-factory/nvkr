@@ -13,6 +13,9 @@ import (
 // imageIndexMetadata checks the exact index, native manifests and configs. Layer
 // descriptors are inventoried without reading payloads or issuing authority.
 func imageIndexMetadata(ctx context.Context, root string, object PublishedObject) ([]Descriptor, []Descriptor, error) {
+	if object.Output != nil && object.Output.ExecutableIndex != nil {
+		return executableIndexMetadata(ctx, root, object)
+	}
 	if err := validateImageIndexObject(object); err != nil {
 		return nil, nil, err
 	}
@@ -32,7 +35,7 @@ func imageIndexMetadata(ctx context.Context, root string, object PublishedObject
 	var payloads []Descriptor
 	description := ImageIndexDescription{Digest: descriptor.Digest, Size: descriptor.Size}
 	for _, child := range index.Manifests {
-		if child.MediaType != MediaOCIManifest || child.ArtifactType != "" || child.Platform == nil {
+		if !runnableImageMediaType(child.MediaType) || child.ArtifactType != "" || child.Platform == nil {
 			return nil, nil, e.New(e.CodeVerifyFailed, "metadata index requires native image descriptors with platforms")
 		}
 		manifest, err := metadataManifest(ctx, root, PublishedObject{DescriptorDigest: child.Digest, Size: child.Size, ArtifactType: child.MediaType})
@@ -57,7 +60,7 @@ func imageIndexMetadata(ctx context.Context, root string, object PublishedObject
 		}
 		controls = append(controls, child.Descriptor, manifest.Config)
 		payloads = append(payloads, manifest.Layers...)
-		description.Children = append(description.Children, ImageIndexChild{Platform: config.OS + "/" + config.Architecture, ManifestDigest: child.Digest, Size: child.Size})
+		description.Children = append(description.Children, ImageIndexChild{Platform: config.OS + "/" + config.Architecture, MediaType: child.MediaType, ManifestDigest: child.Digest, Size: child.Size})
 	}
 	sort.Slice(description.Children, func(i, j int) bool { return description.Children[i].Platform < description.Children[j].Platform })
 	if err := validatePublishedImageIndex(object, description); err != nil {

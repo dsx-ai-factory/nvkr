@@ -4,6 +4,7 @@
 package sourcegit
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -181,4 +182,69 @@ func TestImportLocalRepositoryIsRemoteAddPositional(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestImportLocalCommitReadsASecondCommitAndRefusesBytesThatAreNotNamed(t *testing.T) {
+	source, first := localFixtureRepository(t)
+	firstTree := localFixtureGit(t, source, "rev-parse", "HEAD^{tree}")
+	// A second commit on its own branch, so the first stays the checked-out one and both are tips of the origin.
+	localFixtureGit(t, source, "config", "uploadpack.allowAnySHA1InWant", "true")
+	localFixtureGit(t, source, "checkout", "-q", "-b", "other")
+	if err := os.WriteFile(filepath.Join(source, "input.txt"), []byte("another commit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	localFixtureGit(t, source, "commit", "-qam", "second")
+	second := localFixtureGit(t, source, "rev-parse", "HEAD")
+	secondTree := localFixtureGit(t, source, "rev-parse", "HEAD^{tree}")
+	environment := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	imported := func(t *testing.T) string {
+		t.Helper()
+		destination := filepath.Join(t.TempDir(), "nvke")
+		if err := ImportLocal(t.Context(), environment, destination, source, first, firstTree, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		return destination
+	}
+
+	for _, test := range []struct {
+		name, commit, tree string
+		code               e.Code
+	}{
+		{name: "exact", commit: second, tree: secondTree},
+		{name: "wrong-tree", commit: second, tree: firstTree, code: e.CodeFetchFailed},
+		{name: "missing-commit", commit: strings.Repeat("b", 40), tree: secondTree, code: e.CodeFetchFailed},
+		{name: "option-looking-commit", commit: "--upload-pack=true", tree: secondTree, code: e.CodeUsage},
+		{name: "short-tree", commit: second, tree: "abc", code: e.CodeUsage},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			destination := imported(t)
+			err := ImportLocalCommit(t.Context(), environment, destination, test.commit, test.tree, io.Discard)
+			if test.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if content := localFixtureGit(t, destination, "show", second+":input.txt"); content != "another commit" {
+					t.Fatalf("second commit not readable: %q", content)
+				}
+			} else if errorCode(err) != test.code {
+				t.Fatalf("error code = %q, want %q: %v", errorCode(err), test.code, err)
+			}
+			// Either way the checked-out commit and the working tree are the first import's.
+			if head := localFixtureGit(t, destination, "rev-parse", "HEAD"); head != first {
+				t.Fatalf("HEAD moved to %s", head)
+			}
+			if status := localFixtureGit(t, destination, "status", "--porcelain"); status != "" {
+				t.Fatalf("working tree changed: %q", status)
+			}
+		})
+	}
+
+	t.Run("canceled", func(t *testing.T) {
+		destination := imported(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := ImportLocalCommit(ctx, environment, destination, second, secondTree, io.Discard); errorCode(err) != e.CodeTimeout {
+			t.Fatalf("canceled import returned %v", err)
+		}
+	})
 }

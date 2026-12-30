@@ -4,6 +4,7 @@
 package cicontract
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 )
 
 type storageWorkflowStep struct {
+	ID              string            `json:"id"`
 	Name            string            `json:"name"`
 	Run             string            `json:"run"`
 	Uses            string            `json:"uses"`
@@ -23,30 +25,137 @@ type storageWorkflowStep struct {
 	Env             map[string]string `json:"env"`
 }
 
-func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
+type workflowSteps struct {
+	Filename string `json:"-"`
+	Jobs     map[string]struct {
+		Uses  string                `json:"uses"`
+		Steps []storageWorkflowStep `json:"steps"`
+	} `json:"jobs"`
+}
+
+func workflowPaths(t *testing.T) []string {
+	t.Helper()
 	const directory = "../../.github/workflows"
 	files, err := os.ReadDir(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	codeQLInitializers, codeQLAnalyzers := 0, 0
+	var paths []string
 	for _, file := range files {
 		if file.IsDir() || !strings.HasSuffix(file.Name(), ".yml") && !strings.HasSuffix(file.Name(), ".yaml") {
 			continue
 		}
-		t.Run(file.Name(), func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join(directory, file.Name()))
-			if err != nil {
-				t.Fatal(err)
+		paths = append(paths, filepath.Join(directory, file.Name()))
+	}
+	return paths
+}
+
+// Decode only job references and steps so unrelated fields like permissions
+// can use any supported workflow syntax.
+func readWorkflowSteps(t *testing.T) []workflowSteps {
+	t.Helper()
+	var workflows []workflowSteps
+	for _, filename := range workflowPaths(t) {
+		raw, err := os.ReadFile(filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		workflow := workflowSteps{Filename: filepath.Base(filename)}
+		if err := yaml.Unmarshal(raw, &workflow); err != nil {
+			t.Fatalf("%s: %v", filename, err)
+		}
+		workflows = append(workflows, workflow)
+	}
+	return workflows
+}
+
+func readActionSteps(t *testing.T, repo fs.FS) map[string][]storageWorkflowStep {
+	t.Helper()
+	actions := make(map[string][]storageWorkflowStep)
+	err := fs.WalkDir(repo, ".github", func(filename string, file fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if file.IsDir() || file.Name() != "action.yml" && file.Name() != "action.yaml" {
+			return nil
+		}
+		raw, err := fs.ReadFile(repo, filename)
+		if err != nil {
+			return err
+		}
+		var action struct {
+			Runs struct {
+				Steps []storageWorkflowStep `json:"steps"`
+			} `json:"runs"`
+		}
+		if err := yaml.Unmarshal(raw, &action); err != nil {
+			t.Fatalf("%s: %v", filename, err)
+		}
+		actions[filename] = action.Runs.Steps
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return actions
+}
+
+// The sole shared cache is the public file proxy, outside the runner's
+// GOMODCACHE. Never widen this to extracted sources or the Go build cache.
+func moduleProxyCache(filename string, step storageWorkflowStep) bool {
+	action, _, _ := strings.Cut(step.Uses, "@")
+	_, fallback := step.With["restore-keys"]
+	return filename == "merge-gate.yaml" && pinnedActionRef.MatchString(step.Uses) &&
+		(action == "actions/cache/restore" || action == "actions/cache/save") &&
+		step.With["path"] == "${{ runner.temp }}/go-proxy/cache/download" &&
+		step.With["key"] == "nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}" &&
+		!fallback
+}
+
+func allowedModuleCache(filename, job string, step storageWorkflowStep) bool {
+	return moduleProxyCache(filename, step) &&
+		(job == "check-paths" || strings.HasPrefix(step.Uses, "actions/cache/restore@"))
+}
+
+func TestModuleProxyCacheScope(t *testing.T) {
+	const (
+		workflow = "merge-gate.yaml"
+		path     = "${{ runner.temp }}/go-proxy/cache/download"
+		key      = "nvkr-go-proxy-v1-${{ hashFiles('.go-version', 'go.mod', 'go.sum') }}"
+		pin      = "@0123456789abcdef0123456789abcdef01234567"
+		restore  = "actions/cache/restore" + pin
+		save     = "actions/cache/save" + pin
+	)
+	for _, tc := range []struct {
+		name, file, job, uses, path, key string
+		fallback, want                   bool
+	}{
+		{"producer", workflow, "check-paths", save, path, key, false, true},
+		{"consumer", workflow, "tests", restore, path, key, false, true},
+		{"second writer", workflow, "tests", save, path, key, false, false},
+		{"other workflow", "other.yml", "check-paths", save, path, key, false, false},
+		{"implicit save", workflow, "check-paths", "actions/cache" + pin, path, key, false, false},
+		{"tag", workflow, "tests", "actions/cache/restore@v6", path, key, false, false},
+		{"extra path", workflow, "check-paths", save, path + "\n~/.cache/go-build", key, false, false},
+		{"other key", workflow, "tests", restore, path, "other", false, false},
+		{"prefix fallback", workflow, "tests", restore, path, key, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			step := storageWorkflowStep{Uses: tc.uses, With: map[string]any{"path": tc.path, "key": tc.key}}
+			if tc.fallback {
+				step.With["restore-keys"] = "nvkr-go-proxy-"
 			}
-			var workflow struct {
-				Jobs map[string]struct {
-					Steps []storageWorkflowStep `json:"steps"`
-				} `json:"jobs"`
+			if allowedModuleCache(tc.file, tc.job, step) != tc.want {
+				t.Fatalf("unexpected cache policy for %s/%s: %+v", tc.file, tc.job, step)
 			}
-			if err := yaml.Unmarshal(raw, &workflow); err != nil {
-				t.Fatal(err)
-			}
+		})
+	}
+}
+
+func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
+	codeQLInitializers, codeQLAnalyzers := 0, 0
+	for _, workflow := range readWorkflowSteps(t) {
+		t.Run(workflow.Filename, func(t *testing.T) {
 			for jobID, job := range workflow.Jobs {
 				codeQLAdmitted := false
 				for _, step := range job.Steps {
@@ -59,7 +168,9 @@ func TestWorkflowsDoNotRetainCompiledCaches(t *testing.T) {
 					}
 					switch {
 					case strings.HasPrefix(step.Uses, "actions/cache"):
-						t.Fatalf("%s retains repository-accessible Actions caches", jobID)
+						if !allowedModuleCache(workflow.Filename, jobID, step) {
+							t.Fatalf("%s permits an unreviewed Actions cache", jobID)
+						}
 					case strings.HasPrefix(step.Uses, "actions/setup-go@"):
 						if step.With["cache"] != false && step.With["cache"] != "false" {
 							t.Fatalf("%s permits setup-go compiled caches", jobID)

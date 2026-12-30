@@ -25,6 +25,9 @@ func (failure *BootInventoryError) Error() string {
 }
 func (failure *BootInventoryError) Unwrap() error { return failure.Err }
 
+// MaxBootInventoryBytes bounds one committed selective inventory object.
+const MaxBootInventoryBytes = maxMirrorInventoryBytes
+
 // ValidateBootInventoryAttempt checks only canonical recovery descriptions.
 // Recovery still reauthenticates every original proof and selected object.
 func ValidateBootInventoryAttempt(reference string, attempt StoredObject) error {
@@ -32,11 +35,11 @@ func ValidateBootInventoryAttempt(reference string, attempt StoredObject) error 
 		return err
 	}
 	if !isDigest(attempt.SHA256) || attempt.Key != bootInventoryKey(reference, attempt.SHA256) ||
-		attempt.Size <= 0 || attempt.Size > maxMirrorInventoryBytes || attempt.MediaType != "application/json" {
+		attempt.Size <= 0 || attempt.Size > MaxBootInventoryBytes || attempt.MediaType != "application/json" {
 		return e.New(e.CodeVerifyFailed, "boot recovery requires its exact attempted inventory object")
 	}
 	if attempt.VersionID != "" || attempt.ETag != "" {
-		return validateBootPin(attempt)
+		return ValidateBootPin(attempt)
 	}
 	return nil
 }
@@ -63,7 +66,7 @@ func commitBootInventory(ctx context.Context, store ObjectStore, object Object, 
 			return StoredObject{}, e.New(e.CodeVerifyFailed, "boot inventory provider changed exact object")
 		}
 		attempt = observed
-		if err := validateBootPin(observed); err != nil {
+		if err := ValidateBootPin(observed); err != nil {
 			return StoredObject{}, err
 		}
 	}

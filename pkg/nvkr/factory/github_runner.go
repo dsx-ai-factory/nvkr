@@ -87,6 +87,10 @@ func githubOperationSession(plan *Plan, options GitHubStepOptions) *operationSes
 // launchGitHubUtility runs one hosted utility in its pinned container within
 // the operation's provider stage budget.
 func launchGitHubUtility(ctx context.Context, plan *Plan, node Node, options GitHubStepOptions) error {
+	return launchGitHubUtilityOwned(ctx, plan, node, options, nil)
+}
+
+func launchGitHubUtilityOwned(ctx context.Context, plan *Plan, node Node, options GitHubStepOptions, owner *LocalRunResult) error {
 	bounded, cancel, err := githubUtilityContext(ctx, plan, node.ID)
 	if err != nil {
 		return err
@@ -133,6 +137,19 @@ func launchGitHubUtility(ctx context.Context, plan *Plan, node Node, options Git
 	location.imageAccess, err = plan.runtimeImageAccess(node, "github")
 	if err != nil {
 		return err
+	}
+	if tool, ok := plan.runtimeToolForNode(node); ok {
+		location.runtimeImage, err = owner.borrowInternalImage(ctx, plan, tool.Name)
+		if err != nil {
+			return err
+		}
+		if node.Kind == NodeSBOM && plan.debianPublicationTarget(node.BuildTarget) {
+			profile, err := debianPublicationInspectionProfile(plan)
+			if err != nil {
+				return err
+			}
+			location.packageProfile = &profile
+		}
 	}
 	err = executeUtilityNode(ctx, node, location, options.Stdout, options.Stderr)
 	return githubUtilityError(ctx, err)

@@ -59,10 +59,10 @@ func (description ToolSmokeDescription) Validate() error {
 			if members[member.Output] == nil {
 				members[member.Output] = map[string]ToolSmokeMember{}
 			}
-			if _, exists := members[member.Output][member.Member]; exists {
+			if _, exists := members[member.Output][member.Platform+"\x00"+member.Member]; exists {
 				return e.New(e.CodeReleaseIncomplete, "duplicate smoke output member")
 			}
-			members[member.Output][member.Member] = member
+			members[member.Output][member.Platform+"\x00"+member.Member] = member
 			usedTools[member.Member] = true
 		}
 	}
@@ -73,6 +73,7 @@ func (description ToolSmokeDescription) Validate() error {
 	for _, rule := range policy.Smoke.NonToolOutputs {
 		exemptions[rule.Output] = rule
 	}
+	usedMemberExemptions := map[string]bool{}
 	memberExemptions := map[string]bool{}
 	for _, rule := range policy.Smoke.NonToolMembers {
 		memberExemptions[rule.Key()] = true
@@ -80,27 +81,41 @@ func (description ToolSmokeDescription) Validate() error {
 	for _, output := range description.ArtifactChecks.Outputs {
 		switch output.Kind {
 		case OutputExecutable:
-			if len(members[output.Name]) == 0 || len(output.BuildSubjects) == 0 {
-				return e.New(e.CodeReleaseIncomplete, "smoke does not cover the complete executable component set")
+			natives, err := nativeExecutableChecks(output)
+			if err != nil {
+				return err
 			}
-			for _, subject := range output.BuildSubjects {
-				key := output.Name + "\x00" + subject.Component
-				if memberExemptions[key] {
-					if _, exists := members[output.Name][subject.Component]; exists {
-						return e.New(e.CodeGateUnmet, "non-tool archive cannot also carry a tool smoke result")
+			for _, child := range natives {
+				if len(child.BuildSubjects) == 0 {
+					return e.New(e.CodeReleaseIncomplete, "smoke does not cover the complete executable component set")
+				}
+				covered := 0
+				for _, subject := range child.BuildSubjects {
+					key := output.Name + "\x00" + subject.Component
+					nativeKey := child.Platform + "\x00" + subject.Component
+					if memberExemptions[key] {
+						if _, exists := members[output.Name][nativeKey]; exists {
+							return e.New(e.CodeGateUnmet, "non-tool archive cannot also carry a tool smoke result")
+						}
+						usedMemberExemptions[key] = true
+						continue
 					}
-					delete(memberExemptions, key)
-					continue
+					member, ok := members[output.Name][nativeKey]
+					if !ok || member.PayloadDigest != subject.Digest {
+						return e.New(e.CodeReleaseIncomplete, "smoke omits or substitutes an executable component")
+					}
+					covered++
+					delete(members[output.Name], nativeKey)
 				}
-				if _, ok := members[output.Name][subject.Component]; !ok {
-					return e.New(e.CodeReleaseIncomplete, "smoke omits an executable component")
+				if covered == 0 {
+					return e.New(e.CodeReleaseIncomplete, "smoke omits a native executable child")
 				}
-				delete(members[output.Name], subject.Component)
 			}
 			if len(members[output.Name]) != 0 {
 				return e.New(e.CodeReleaseIncomplete, "smoke contains unselected executable members")
 			}
 			delete(members, output.Name)
+
 		case OutputOCI, OutputAPT, OutputBundle:
 			rule, ok := exemptions[output.Name]
 			components := make([]string, 0, len(output.BuildSubjects))
@@ -129,7 +144,7 @@ func (description ToolSmokeDescription) Validate() error {
 			return e.New(e.CodeEngineCapability, "unsupported smoke artifact kind")
 		}
 	}
-	if len(members) != 0 || len(exemptions) != 0 || len(memberExemptions) != 0 {
+	if len(members) != 0 || len(exemptions) != 0 || len(usedMemberExemptions) != len(memberExemptions) {
 		return e.New(e.CodeReleaseIncomplete, "smoke evidence contains extra output scope")
 	}
 	return nil

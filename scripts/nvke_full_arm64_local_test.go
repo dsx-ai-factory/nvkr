@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
 
@@ -450,6 +451,7 @@ func TestSimulatorLauncherUsesValidatedToolchainID(t *testing.T) {
 			}
 			write("inputs/definitions/diagnostics/demo-arm64/simulator.json", []byte(`{"catalog":{"base":"../../../catalogs/tools"},"outputs":[{"name":"nicosim-tools-arm64"}]}`), 0600)
 			write("toolchains/nvkr-packer/build.sh", []byte(`#!/bin/sh
+[ "${NVKR_UBUNTU_SOURCE:-snapshot}" = snapshot ] || exit 98
 printf 'toolchain-build %s\n' "$*" >>"$TEST_CALLS"
 case " $* " in *' --print-validated-image-id '*) ;; *) exit 99;; esac
 printf '%s\n' "$TEST_RETURNED"
@@ -524,7 +526,7 @@ esac
 			}
 			cmd := exec.CommandContext(ctx, "bash", args...)
 			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "tools")+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"CONTAINER_RUNTIME=docker", "NVKE_LOCAL_CLONE=", "DOCKER_HOST=", "DOCKER_CONTEXT=", "COLIMA_PROFILE=",
+				"NVKR_UBUNTU_SOURCE=archive", "CONTAINER_RUNTIME=docker", "NVKE_LOCAL_CLONE=", "DOCKER_HOST=", "DOCKER_CONTEXT=", "COLIMA_PROFILE=",
 				"TEST_REPO="+dir, "TEST_PLAN="+plan, "TEST_RETURNED="+tc.returned, "TEST_BUILD_EXIT="+tc.buildExit,
 				"TEST_COVERAGE_EXIT="+map[bool]string{true: "42", false: "0"}[tc.name == "coverage failure prevents execution"], "TEST_VALIDATED="+validated, "TEST_CALLS="+filepath.Join(dir, "calls"), "NVKR_LOCAL_BOOTSTRAP="+shared, "TEST_INSPECTED="+tc.inspected,
 				"NVKE_SOURCE_TOKEN=command-log-environment-sentinel", "TEST_GRAPH_EXIT="+graphExit, "TEST_SELECTED_PLAN_EXIT="+selectedPlanExit)
@@ -687,6 +689,8 @@ esac
 
 func TestLocalToolchainScopesFromMaintainedInputs(t *testing.T) {
 	t.Chdir("..")
+	root := nvkefixture.Root(t)
+	nvkefixture.RebindNightly(t, root)
 	bindings, err := factory.LoadLocalToolchainBindings(t.Context(), "toolchains/nvkr-packer/local-bindings.json")
 	if err != nil {
 		t.Fatal(err)
@@ -697,7 +701,7 @@ func TestLocalToolchainScopesFromMaintainedInputs(t *testing.T) {
 		{"arm64-upstream-local-kvm", "arm64"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, _, err := factory.CaptureCompileFiles(t.Context(), ".", "inputs/definitions/demo/"+tc.name+".json", "inputs/environments/local-"+tc.arch+"-kvm.json", "test")
+			plan, _, err := factory.CaptureCompileFiles(t.Context(), root, "inputs/definitions/demo/"+tc.name+".json", "inputs/environments/local-"+tc.arch+"-kvm.json", "test")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -713,7 +717,7 @@ func TestLocalToolchainScopesFromMaintainedInputs(t *testing.T) {
 				t.Fatalf("maintained input groups: %d", len(scopes))
 			}
 			for _, scope := range scopes {
-				if len(scope.Outputs) == 0 || scope.Overlay.RequiresCatalogDigest == "" || len(scope.Overlay.ToolchainSubstitutions) == 0 {
+				if len(scope.Outputs) == 0 || scope.Overlay.RequiresCatalogDigest == "" || len(scope.Overlay.ToolchainSubstitutions)+len(scope.Overlay.Components) == 0 {
 					t.Fatalf("incomplete scope: %+v", scope)
 				}
 			}

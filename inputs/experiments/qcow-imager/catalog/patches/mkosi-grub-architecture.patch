@@ -1,0 +1,13 @@
+diff --git a/mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf b/mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf
+--- a/mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf
++++ b/mkosi/resources/mkosi-tools/mkosi.conf.d/debian-kali-ubuntu/mkosi.conf
+@@ -6,9 +6,8 @@ Distribution=|kali
+ Distribution=|ubuntu
+
+ [Content]
+ Packages=
+-        ?exact-name(grub-pc-bin)
+         apt
+         apt-utils
+         btrfs-progs
+         erofs-utils

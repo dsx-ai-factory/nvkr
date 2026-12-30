@@ -1,0 +1,122 @@
+apiVersion: aicr.run/v1
+kind: Snapshot
+measurements:
+  - subtypes:
+      - data:
+          goVersion: go1.25.0
+          platform: linux/amd64
+          version: v1.33.0
+        subtype: server
+      - data:
+          app: v1
+          built: dev
+          busybox: "1.36"
+          setup: v1
+        subtype: image
+      - data:
+          coverage: complete
+        items:
+          - context:
+              container: app
+              container-type: regular
+              namespace: apps
+              node: node-1
+              node-architecture: amd64
+              node-os: linux
+              node-uid: node-uid-1
+              pod: pending-0
+              pod-uid: pod-uid-pending
+            data:
+              requested-image: registry.example/team/app:v2
+              status: status-missing
+          - context:
+              container: debug
+              container-type: ephemeral
+              namespace: apps
+              node: node-1
+              node-architecture: amd64
+              node-os: linux
+              node-uid: node-uid-1
+              pod: web-0
+              pod-uid: pod-uid-web
+            data:
+              requested-image: busybox:1.36
+              runtime-digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+              runtime-image-id: docker://sha256:2222222222222222222222222222222222222222222222222222222222222222
+              status: observed
+          - context:
+              container: setup
+              container-type: init
+              namespace: apps
+              node: node-1
+              node-architecture: amd64
+              node-os: linux
+              node-uid: node-uid-1
+              pod: web-0
+              pod-uid: pod-uid-web
+            data:
+              requested-image: registry.example/team/setup:v1
+              runtime-digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+              runtime-image-id: docker-pullable://registry.example/team/setup@sha256:1111111111111111111111111111111111111111111111111111111111111111
+              status: observed
+          - context:
+              container: app
+              container-type: regular
+              namespace: apps
+              node: node-1
+              node-architecture: amd64
+              node-os: linux
+              node-uid: node-uid-1
+              pod: web-0
+              pod-uid: pod-uid-web
+            data:
+              requested-image: registry.example/team/app:v1
+              runtime-digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+              runtime-image-id: registry.example/team/app@sha256:1111111111111111111111111111111111111111111111111111111111111111
+              status: observed
+          - context:
+              container: local
+              container-type: regular
+              namespace: apps
+              node: node-1
+              node-architecture: amd64
+              node-os: linux
+              node-uid: node-uid-1
+              pod: web-0
+              pod-uid: pod-uid-web
+            data:
+              requested-image: local/built:dev
+              runtime-digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+              runtime-image-id: sha256:2222222222222222222222222222222222222222222222222222222222222222
+              status: observed
+        subtype: workload-images
+      - subtype: policy
+      - subtype: node
+      - data:
+          api-available: false
+          collection-state: absent
+          detected: false
+        subtype: slinky-slurm
+      - data:
+          api-available: false
+          collection-state: absent
+        subtype: mariadb-operator
+      - data:
+          daemonset: absent
+          nvidia-gpu-device-plugin: none
+        subtype: oke-legacy-plugin
+      - data:
+          device-list-strategy: absent
+        subtype: oke-gpu-plugin
+      - data:
+          collection-state: absent
+          default-count: 0
+        subtype: default-storage-class
+      - data:
+          api-available: false
+          collection-state: absent
+        subtype: percona-server-mongodb
+    type: K8s
+metadata:
+  timestamp: "2026-12-01T10:00:00Z"
+  version: fixture

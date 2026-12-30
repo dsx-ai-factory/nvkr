@@ -36,7 +36,8 @@ func runtimeTransportBootstraps(t *testing.T, plan *Plan) map[string]string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		jobs[projected.RunsOn] = "build-runner-" + shortStableName(projected.RunsOn)
+		runner := githubBootstrapRunner(projected.RunsOn)
+		jobs[runner] = "build-runner-" + shortStableName(runner)
 	}
 	return jobs
 }

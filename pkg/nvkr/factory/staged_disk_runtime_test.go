@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -221,7 +220,7 @@ func stagedDiskRuntimeFixture(t *testing.T, completionAttempt string) (*Plan, ma
 		t.Fatal(err)
 	}
 	component := artifacts[expected.ArtifactID].Component
-	disk := &delivery.DiskOutput{PayloadDigest: payloadPin, Producer: "fixture", Component: component, Format: "qcow2", Encryption: "none", Size: int64(len(raw)), PlanDigest: planDigest, Outcome: "succeeded"}
+	disk := &delivery.DiskOutput{EvidenceMode: sbom.DiskBuildProvenance, PayloadDigest: payloadPin, Producer: "fixture", Component: component, Format: "qcow2", Encryption: "none", Size: int64(len(raw)), PlanDigest: planDigest, Outcome: "succeeded"}
 	output := delivery.Output{Name: expected.Name, Kind: PackageDiskImage, Digest: descriptor.Digest, BuildDigest: expected.BuildDigest, Components: expected.Components, Disk: disk}
 	binding := &delivery.OutputBinding{Repository: expected.Name, Format: PackageDiskImage, BuildDigest: expected.BuildDigest, Components: expected.Components, Disk: disk}
 	objects := []delivery.ObjectInput{{Name: expected.Name, Kind: PackageDiskImage, Path: wrapper.Path, Layout: true, ArtifactType: wrapper.MediaType, SemanticDigest: payloadPin, BlobDigest: built.RootDigest, OS: "linux", Arch: "amd64", Output: binding}}
@@ -235,26 +234,9 @@ func stagedDiskRuntimeFixture(t *testing.T, completionAttempt string) (*Plan, ma
 		if err != nil {
 			t.Fatal(err)
 		}
-		bom, err = sbom.ForSubject(bom, subject, "build-output", subject)
+		bom, err = sbom.ForDiskBuildProvenance(bom, subject)
 		if err != nil {
 			t.Fatal(err)
-		}
-		if member == component {
-			bom.Metadata.Component.Type = "operating-system"
-			bom.Metadata.Component.BOMRef = "artifact:" + strings.TrimPrefix(payloadPin, "sha256:")
-			dependency := "pkg:generic/fixture-installed-package@1"
-			bom.Components = []sbom.Component{{Type: "library", Name: "fixture-installed-package", Version: "1", PURL: dependency, BOMRef: dependency}}
-			bom.Dependencies = []sbom.Dependency{{Ref: bom.Metadata.Component.BOMRef, DependsOn: []string{dependency}}}
-			bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyInspection", Value: "disk-reconciled/v1"})
-			for _, key := range []string{"nvkr:dependencyScannerDigest", "nvkr:diskInspectionRuntimeDigest", "nvkr:diskInspectorDigest", "nvkr:diskCodecDigest"} {
-				bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: key, Value: expected.BuildDigest})
-			}
-			sort.Slice(bom.Metadata.Props, func(i, j int) bool { return bom.Metadata.Props[i].Name < bom.Metadata.Props[j].Name })
-		} else {
-			bom, err = sbom.WithDependencies(bom, []sbom.Component{{Type: "library", Name: "fixture-staged-package", Version: "1"}}, "disk-content/v1", expected.BuildDigest)
-			if err != nil {
-				t.Fatal(err)
-			}
 		}
 		document, err := bom.Marshal()
 		if err != nil {

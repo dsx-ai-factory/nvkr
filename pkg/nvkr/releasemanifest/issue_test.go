@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
@@ -274,8 +275,7 @@ func (c *cancelSigner) AttestReleaseManifest(ctx context.Context, subject sign.S
 
 func TestIssueAdmission(t *testing.T) {
 	fixture := newIssueFixture(t)
-	//nolint:staticcheck // A nil context is the refused input under test.
-	_, err := fixture.issuer.issue(nil, fixture.checks, fixture.raw, fixture.policy)
+	_, err := fixture.issuer.issue(testutil.NilContext(), fixture.checks, fixture.raw, fixture.policy)
 	requireCode(t, err, e.CodeUsage)
 	_, err = (*Issuer)(nil).issue(t.Context(), fixture.checks, fixture.raw, fixture.policy)
 	requireCode(t, err, e.CodeEngineCapability)

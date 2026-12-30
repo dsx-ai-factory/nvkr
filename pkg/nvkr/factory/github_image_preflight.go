@@ -64,11 +64,6 @@ func githubPreflightSubjects(plan *Plan) (map[string][]imagepreflight.Subject, e
 			}
 		}
 		node := stage.Nodes[0]
-		if stage.DiskOutput != "" && githubDiskInspectionRequired(plan, stage.DiskOutput) {
-			if err := add(plan.Environment.DiskInspectionProfiles[node.Platform].Image, node.Platform, node.RunsOn, false); err != nil {
-				return nil, err
-			}
-		}
 		for _, image := range append([]string{plan.Environment.Runtime.RuntimeImage}, plan.Environment.Runtime.Services...) {
 			if err := add(image, node.Platform, node.RunsOn, true); err != nil {
 				return nil, err
@@ -146,7 +141,7 @@ func writeGitHubImagePreflights(out *bytes.Buffer, plan *Plan, bootstrap map[str
 			return err
 		}
 		actions.writeCheckoutStep(out)
-		actions.writeDownloadStep(out, "NVKR runner", "nvkr-exec-"+shortStableName(runner), githubHelperDownloadPath(plan))
+		actions.writeDownloadStep(out, "NVKR runner", githubRunnerArtifact(runner), githubHelperDownloadPath(plan))
 		writeGitHubPrepareHelperStep(out, plan)
 		fmt.Fprintln(out, "      - name: Observe exact image manifests\n        timeout-minutes: 3")
 		private := false
@@ -167,13 +162,9 @@ func writeGitHubImagePreflights(out *bytes.Buffer, plan *Plan, bootstrap map[str
 // Validate the complete support jobs before removing them from the legacy
 // stage validator's view. Dependency admission has already restored full needs.
 func validateGitHubImagePreflights(plan *Plan, document *githubWorkflowDocument, actions githubActionRefs) ([]string, error) {
-	bootstrap := map[string]string{}
-	for _, node := range plan.Graph.Nodes {
-		execution, err := plan.GitHubExecutionFor(node)
-		if err != nil {
-			return nil, err
-		}
-		bootstrap[execution.RunsOn] = "build-runner-" + shortStableName(execution.RunsOn)
+	bootstrap, err := githubBootstrapJobs(plan)
+	if err != nil {
+		return nil, err
 	}
 	var out bytes.Buffer
 	fmt.Fprintln(&out, "jobs:")

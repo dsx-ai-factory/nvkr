@@ -2,8 +2,7 @@
 
 This roadmap summarizes the `pipeline-attested` delivery milestones. The
 [acceptance specification](epics-v1-spec.md) owns artifact scope, numbered acceptance criteria,
-approved fallbacks and completion requirements. [Reconciliation](adr/reconciliation/README.md) owns
-implementation status and scoped operational evidence. A plan, local dry run or contract test does
+approved fallbacks and completion requirements. A plan, local dry run or contract test does
 not complete a milestone.
 
 | Milestone | Outcome | Acceptance owner |
@@ -13,10 +12,12 @@ not complete a milestone.
 | M3 — Qualification | Complete-set build/evidence checks, delivered-tool smoke and signed pass/fail evidence under an independent identity | [M3 criteria](epics-v1-spec.md#epic-m3--qualification) |
 | M4 — Automated releases | Reviewed pin updates, signed immutable release manifests, safe channel/tag behavior and revocation | [M4 criteria](epics-v1-spec.md#epic-m4--automated-releases) |
 
-NVKE disk delivery binds the exact produced disk and traced materials. The
-initial scope decision
-retains producer-only disk evidence and defers deep inventory, material reconciliation, waivers, offline
-pull-request qualification, a dedicated verify-only dispatch and cross-run qualification reuse. Authenticated
+NVKE disk delivery binds the exact produced disk and traced materials. Maintained disks add producer-reported
+guest inventory before shutdown. The evidence mode is selected before execution; an omitted selection
+defaults to provenance-only evidence. Guest-inventory collection failures or missing or malformed reports
+fail the Run rather than switching to provenance-only evidence. Independent final-disk
+inspection, material reconciliation, waivers, offline
+pull-request qualification, a dedicated verify-only dispatch and cross-run qualification reuse remain deferred. Authenticated
 partial retries within one producer or qualification workflow run preserve original evidence and attempt
 identities while keeping complete-output, exact-input and policy checks mandatory.
 
@@ -43,9 +44,9 @@ on a public GitHub-hosted AMD64 runner under ADR-18's separate test-adapter
 contract, outside product milestones and qualification. Its complete site/tenant
 lifecycle includes natural deletion and joined cleanup. NVKE owns guest/cluster
 provisioning and teardown; the parent harness owns outer host/network restoration.
-[Reconciliation](adr/reconciliation/README.md) records exact source revisions, completed
-runs and their limits; the former ARM64 published-artifact cycle is retired.
+The former ARM64 published-artifact cycle is retired.
 
-NVKE’s product floor remains AMD64 producer provenance. The approved initial scope defers strict
-inspection and material reconciliation without organizational ADR ratification. ARM64 is an implementation extension; every additional
+NVKE’s product floor remains AMD64 producer provenance. Independent final-disk inspection and material
+reconciliation remain deferred. Scope approval is not organizational ADR ratification.
+ARM64 is an implementation extension; every additional
 output explicitly selected by a Definition remains mandatory for that Run and Release.

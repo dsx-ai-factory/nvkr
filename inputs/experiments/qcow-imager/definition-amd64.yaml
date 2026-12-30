@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/definition/v5
+kind: Definition
+metadata:
+  name: qcow-imager-amd64
+  description: Experimental amd64 qcow-imager EFI built from pinned source in a nested rootless BuildKit build; unsigned local candidate.
+# Reuse the native scanner pin only. The EFI producer belongs to its own catalog.
+catalog:
+  base: ../../catalogs/tools/packer-runtime
+sbomTool: syft-amd64
+outputs:
+- name: qcow-imager-amd64
+  catalog:
+    base: ./catalog
+  platform: linux/amd64
+  format: executable
+  components:
+  - qcow-imager-amd64
+  imager:
+    member: qcow-imager.efi
+    profile: qcow-imager-v1

@@ -2,9 +2,9 @@
 
 - **Decision status:** Accepted (2026-11-14); the revised `nix` profile and preflight text (§3's Nix paragraph
   and the `nix` profile fields) proposed for maintainer review.
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-07 in the consolidated NVKR ADR set.
@@ -128,8 +128,8 @@ that the runner user is not a trusted Nix user; it probes the sandbox and signat
 it takes the remaining settings, including the trusted key set, from the profile's declaration, checked against
 the host's `nix.conf` (ADR-10 §8). In single-user container mode NVKR holds the `nix` executable and writes the
 complete configuration itself. In both modes the realized closure is observed after the build (ADR-10 §9) and
-bound to the result; a substituted target, a failed probe, or a setting that differs from the profile fails
-closed.
+bound to the result. NVKR disables substitution for the target request. Nix may reuse a valid local path.
+A failed probe or a setting that differs from the required profile fails admission.
 
 
 ### 4. Signing & authentication
@@ -228,7 +228,7 @@ qualified reproduction gate. A nonmatching output is a new Artifact identity eve
 ## Acceptance evidence
 
 The removed profile and qualified-runner tests are available in Git history.
-[Reconciliation](reconciliation/adr-07-08.md) records the current boundary. Future acceptance would require:
+Future acceptance would require:
 
 1. a `profile repin` → plan preflight → runner/toolchain materialization → execution preflight test proving a
    valid repin succeeds rather than failing as an unobservable host field;

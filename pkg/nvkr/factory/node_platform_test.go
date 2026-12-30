@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -99,7 +100,7 @@ func TestNodePlatformRevalidatesPlanAndExactNode(t *testing.T) {
 		})
 	}
 	assertFactoryErrorCode(t, CheckNodePlatform(t.Context(), nil, "node"), e.CodeUsage)
-	assertFactoryErrorCode(t, CheckNodePlatform(nil, nil, "node"), e.CodeUsage) //nolint:staticcheck // Intentional nil-context admission test.
+	assertFactoryErrorCode(t, CheckNodePlatform(testutil.NilContext(), nil, "node"), e.CodeUsage)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	assertFactoryErrorCode(t, CheckNodePlatform(ctx, nil, "node"), e.CodeTimeout)

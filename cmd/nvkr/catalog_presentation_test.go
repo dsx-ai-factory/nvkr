@@ -232,3 +232,64 @@ func TestCatalogComponentPresentationUsesDiscoveredProducerMode(t *testing.T) {
 		t.Fatalf("producer mode = %q, want %q", got, catalog.ProducerPinnedTool)
 	}
 }
+
+func TestCatalogPinExportUpdatePresentation(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		check, tui bool
+		code       e.Code
+	}{
+		{"pin", false, false, ""}, {"check", true, false, e.CodeDiff},
+		{"pin TUI", false, true, ""}, {"check TUI", true, true, e.CodeDiff},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			update := catalog.SourcePinUpdate{Changed: 1, Exports: []catalog.ExportFilePinChange{{Name: "install-spec", Changed: true, After: catalog.ExportFilePin{Source: "consumer", Path: "exports/install.yaml", SHA256: "sha256:" + strings.Repeat("a", 64)}}}}
+			var ownerErr error
+			if tc.code != "" {
+				ownerErr = e.New(tc.code, "export would change")
+			}
+			var shown string
+			app := catalogPresentationApp(true, func(snapshot progress.Snapshot) runpresenter.Result {
+				raw, err := json.Marshal(snapshot)
+				if err != nil {
+					t.Fatal(err)
+				}
+				shown = string(raw)
+				return runpresenter.Result{}
+			})
+			for _, leaf := range app.Commands[0].Subcommands {
+				if leaf.Name == "pin" {
+					leaf.Action = func(c *cli.Context) error {
+						view, err := selectCommandPresentation(c)
+						if err != nil {
+							return err
+						}
+						return presentCatalogSourceUpdate(c, view, update, ownerErr)
+					}
+				}
+			}
+			mode := "plain"
+			if tc.tui {
+				mode = "tui"
+			}
+			args := []string{"nvkr", "catalog", "pin", "--catalog", "unused", "--ui=" + mode}
+			if tc.check {
+				args = append(args, "--check")
+			}
+			output, err := runCLIWithCapturedStdout(t, app, append(args, "consumer")...)
+			if tc.code != "" {
+				assertLifecycleCommandCode(t, err, tc.code)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if e.ExitCode(err) != e.ExitCode(ownerErr) {
+				t.Fatalf("exit=%d, want %d", e.ExitCode(err), e.ExitCode(ownerErr))
+			}
+			for _, want := range []string{"install-spec", "consumer", "exports/install.yaml", "aaaaaaaaaaaa"} {
+				if !strings.Contains(string(output)+shown, want) {
+					t.Errorf("missing %q in %s%s", want, output, shown)
+				}
+			}
+		})
+	}
+}

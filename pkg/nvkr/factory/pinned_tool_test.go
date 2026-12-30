@@ -157,11 +157,12 @@ func TestPinnedToolPlanAdmission(t *testing.T) {
 			cat.Tools = map[string]catalog.ToolPin{"aicr": other}
 			definition.SBOMTool = "aicr"
 		}, e.CodeUnpinnedSource},
-		// The shared pin is admitted; SBOM inspection then refuses the file payload kind.
+		// The shared pin and exact file payload are admitted. Runtime inspection
+		// still requires a successful scanner protocol response.
 		{"SBOM over a file result", func(cat *catalog.Catalog, definition *authored.Definition) {
 			cat.Tools = map[string]catalog.ToolPin{"aicr": pinnedToolFixturePin}
 			definition.SBOMTool = "aicr"
-		}, e.CodeEngineCapability},
+		}, ""},
 		{"KVM execution request without a matching class", func(cat *catalog.Catalog, _ *authored.Definition) {
 			recipe := cat.Components["recipe"]
 			recipe.BuildRequirements = &execution.Requirements{
@@ -183,7 +184,11 @@ func TestPinnedToolPlanAdmission(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			definition, environment, stack := pinnedToolFactoryInputs(t, test.edit)
 			_, err := Compile(t.Context(), definition, environment, stack, "test")
-			assertFactoryErrorCode(t, err, test.code)
+			if test.code != "" {
+				assertFactoryErrorCode(t, err, test.code)
+			} else if err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
@@ -364,5 +369,29 @@ func TestLocalRunAdmitsPinnedToolHostBeforeWork(t *testing.T) {
 	}
 	if got := factoryErrorCode(admitLocalPinnedTools(plan)); got != want {
 		t.Fatalf("local pinned-tool host admission code %q, want %q", got, want)
+	}
+}
+
+// A bound pinned-tool file companion has no pinned source. Packaging keeps it
+// and omits the shared source annotations instead of rejecting the index (ADR-28).
+func TestExecutableIndexPackagesBoundFileCompanion(t *testing.T) {
+	definition, environment, stack := pinnedToolFactoryInputs(t, func(c *catalog.Catalog, d *authored.Definition) {
+		consumer := c.Components["consumer"]
+		consumer.OutputType, consumer.ArtifactPath = "raw", "out/consumer"
+		c.Components["consumer"] = consumer
+		d.Outputs[0].Platform, d.Outputs[0].Platforms = "", []string{"linux/amd64"}
+	})
+	plan, err := Compile(t.Context(), definition, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed := packageExecutableFixture(t, plan, "package/rendered", false)
+	identity := observed.ExecutableIndex.Description.Identity
+	if !identity.UnpinnedProducers || len(identity.Sources) != 1 || identity.Sources[0].Repository != "https://example.test/consumer" {
+		t.Fatalf("companion source identity = %+v", identity)
+	}
+	child := observed.ExecutableIndex.Description.Children[0]
+	if !slices.Equal(child.Executables, []string{"consumer"}) || len(child.Record.Entries) != 2 {
+		t.Fatalf("companion membership = %+v", child)
 	}
 }

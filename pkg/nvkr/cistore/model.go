@@ -43,10 +43,14 @@ type Request struct {
 // Options supplies explicit credentials; ambient Docker credentials are unused.
 // Username defaults to the source repository owner when empty.
 type Options struct {
-	Token    string
-	Username string
+	// PlatformTokenCarrier selects job-token private/internal carrier admission.
+	// It describes policy only; the provider must authenticate every boundary.
+	PlatformTokenCarrier bool
+	Token                string
+	Username             string
 	// RepositoryToken authenticates source repository metadata independently of
-	// the package credential. When empty, Token supplies that explicit fallback.
+	// the package credential. When empty, Token supplies that explicit fallback,
+	// except under PlatformTokenCarrier, which requires it to be non-empty and equal to Token.
 	RepositoryToken string
 	// AllowEarlierAttempts permits same-Run source attempts up to Request.Attempt
 	// in DownloadGitHub and DownloadGitHubNested only. Exact store APIs and
@@ -104,7 +108,7 @@ func (l Locator) Validate(request Request) error {
 		return err
 	}
 	if l.Metadata != nil || l.SchemaVersion == metadataSchema {
-		return l.validateMetadata(request)
+		return l.validateMetadata(request, MaxMetadataRecordBytes)
 	}
 	if l.SchemaVersion != SchemaVersion || l.Request != request {
 		return e.New(e.CodeVerifyFailed, "CI locator does not match the exact source request")

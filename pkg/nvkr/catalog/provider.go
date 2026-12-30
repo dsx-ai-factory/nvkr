@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
 // RegistryFile is the hand-authored catalog entrypoint every provider serves.
@@ -172,6 +173,7 @@ type boundContextProvider struct {
 	mu               sync.Mutex
 	totalBytes       int64
 	directoryEntries int
+	fileTrees        map[string]material.FileTree
 }
 
 func (provider *boundContextProvider) ReadFile(name string) ([]byte, error) {

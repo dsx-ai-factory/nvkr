@@ -197,7 +197,7 @@ func assertGitHubExistingOutputJobs(t *testing.T, beforePlan, afterPlan *Plan, b
 	}{
 		// Decoding resolves aliases, whose definition site may move when a
 		// newly inserted job is the first user of an existing shared sequence.
-		{name: "shared", before: logicalGitHubWorkflow(t, beforePlan, before.Files[before.WorkflowPath]), after: logicalGitHubWorkflow(t, afterPlan, after.Files[after.WorkflowPath])},
+		{name: "shared", before: sharedGitHubWorkflow(t, beforePlan, before), after: sharedGitHubWorkflow(t, afterPlan, after)},
 		{name: "expanded", before: expandedGitHubWorkflow(t, before), after: expandedGitHubWorkflow(t, after)},
 	} {
 		beforeWorkflow := decodeGitHubWorkflow(t, projection.before)

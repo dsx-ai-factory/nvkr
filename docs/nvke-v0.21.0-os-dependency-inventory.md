@@ -71,8 +71,9 @@ Those are not the release source `33fb71b2f4224b470ebc628a9165fc4b92870406`.
 NVKR compiles the NVKE agent and builds the upstream OVN image, but other OS-package producers currently invoke NVKE package preparation or packaging.
 The current selection does not claim v0.21.0 membership.
 
-The native-toolchain overlay is digest-bound to the current catalog and an exact producer list.
-Changing that catalog requires recomputing the overlay and regenerating generated inputs through their owning commands, not hand-patching generated workflows.
+Maintained disk Definitions select an internal Packer runtime producer built during each Run.
+Changing a catalog or retained overlay requires regenerating generated inputs through their owning commands,
+not hand-patching generated workflows.
 
 ## Source-build PR boundaries
 

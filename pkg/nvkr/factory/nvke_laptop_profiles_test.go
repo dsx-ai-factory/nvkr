@@ -5,16 +5,19 @@ package factory
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -24,17 +27,14 @@ import (
 // Apply the authenticated patch with Git, not a second patch interpreter.
 // The overlay adds local profile data without modifying upstream NVKE files.
 func laptopProfilesPatchedFixture(t *testing.T) string {
-	return laptopProfilesPatchedFixtureCatalog(t, "nvke-local-profiles-nvidia")
+	cat := nvkefixture.Catalog(t)
+	return laptopProfilesPatchedFixtureCatalog(t, cat.Components["nvke-local-profiles-nvidia"])
 }
 
-func laptopProfilesPatchedFixtureCatalog(t *testing.T, catalogName string) string {
+func laptopProfilesPatchedFixtureCatalog(t *testing.T, component catalog.Component) string {
 	t.Helper()
 	root := t.TempDir()
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/nvke")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	patches := cat.Components[catalogName].Patches
+	patches := component.Patches
 	if len(patches) != 1 {
 		t.Fatal("expected one authenticated profile patch")
 	}
@@ -253,8 +253,7 @@ func TestLaptopProfilesLocalAPTProjection(t *testing.T) {
 }
 
 func TestLaptopProfilesRejectTamperedPatch(t *testing.T) {
-	source := filepath.Join("..", "..", "..", "inputs/catalogs/nvke")
-	dir := copyMaintainedCatalogFixture(t, source)
+	dir := filepath.Join(nvkefixture.Root(t), "inputs/catalogs/nvke")
 	patch := filepath.Join(dir, "patches/local-profile.patch")
 	data, err := os.ReadFile(patch)
 	if err != nil {
@@ -269,8 +268,9 @@ func TestLaptopProfilesRejectTamperedPatch(t *testing.T) {
 
 // Execute the authored staging command; BuildKit itself is an external gate.
 func TestLaptopProfilesImageContext(t *testing.T) {
+	cat := nvkefixture.Catalog(t)
 	for _, catalogName := range []string{"nvke-local-profiles-nvidia", "nvke-local-profiles-upstream"} {
-		t.Run(catalogName, func(t *testing.T) { testLaptopProfilesImageContext(t, catalogName) })
+		t.Run(catalogName, func(t *testing.T) { testLaptopProfilesImageContext(t, cat.Components[catalogName]) })
 	}
 }
 
@@ -288,13 +288,9 @@ COPY profiles/ /profiles/
 COPY runbooks/ /profiles/runbooks/
 `
 
-func testLaptopProfilesImageContext(t *testing.T, catalogName string) {
+func testLaptopProfilesImageContext(t *testing.T, component catalog.Component) {
 	t.Helper()
-	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/nvke")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := cat.Components[catalogName].BuildCommand
+	command := component.BuildCommand
 	for _, tc := range []struct {
 		name          string
 		missing       string
@@ -312,7 +308,7 @@ func testLaptopProfilesImageContext(t *testing.T, catalogName string) {
 		{"Dockerfile symlink", "", laptopProfilesDockerfile, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fixture := laptopProfilesPatchedFixtureCatalog(t, catalogName)
+			fixture := laptopProfilesPatchedFixtureCatalog(t, component)
 			files := []string{
 				"controller/test/fixtures/runbooks/fixture.yaml",
 				"controller/test/fixtures/profiles/configProfiles/nico-vms-cp.yaml",
@@ -415,11 +411,7 @@ func testLaptopProfilesImageContext(t *testing.T, catalogName string) {
 }
 
 func TestLaptopProfilesDockerfileAdmissionChangesBuildIdentity(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(root)
+	t.Chdir(nvkefixture.Root(t))
 	path := filepath.Join("inputs", "definitions", "diagnostics", "demo-arm64", "profiles.json")
 	envPath := "inputs/environments/local-arm64-tcg.json"
 	for _, catalogName := range []string{"nvke-local-profiles-nvidia", "nvke-local-profiles-upstream"} {
@@ -471,11 +463,7 @@ func TestLaptopProfilesDockerfileAdmissionChangesBuildIdentity(t *testing.T) {
 
 // This admits one diagnostic native image, not profile/disk compatibility.
 func TestLaptopProfilesArtifactContract(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(root)
+	t.Chdir(nvkefixture.Root(t))
 	path := filepath.Join("inputs", "definitions", "diagnostics", "demo-arm64", "profiles.json")
 	for _, tc := range []struct {
 		name     string
@@ -517,6 +505,7 @@ func TestLaptopProfilesArtifactContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			profilesRepository := plan.CatalogSnapshot.Sources["nvke-profiles"].Repo
+			profile := plan.CatalogSnapshot.Components["nvke-local-profiles-nvidia"]
 			if len(plan.Builds) != 1 || len(plan.LifecycleOutputs) != 1 || plan.LifecycleOutputs[0].Name != "controller-profiles" || plan.LifecycleOutputs[0].Kind != "oci" {
 				t.Fatal("profiles must remain a separate single-output selection")
 			}
@@ -534,28 +523,32 @@ func TestLaptopProfilesArtifactContract(t *testing.T) {
 					producers++
 					if node.BuilderType != ir.BuilderBuildKit || node.Network != ir.NetworkDefault || node.OutputType != "oci-image" || node.WriteDir != "bin" ||
 						node.ArtifactPath != "bin/nvke-local-profiles-arm64.oci.tar" || !node.SourceReadOnly ||
-						node.Toolchain != "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4" {
-						t.Fatalf("unexpected producer: %+v", node)
+						node.Toolchain != profile.ToolchainImage || !strings.Contains(profile.ToolchainImage, "-rootless@sha256:") {
+						t.Fatalf("unexpected producer: %+v, want BuildKit image %q", node, profile.ToolchainImage)
 					}
-					if len(node.Command) != 3 || node.Command[0] != "sh" || node.Command[1] != "-ec" {
+					if len(node.Command) != 3 || node.Command[0] != "sh" || node.Command[1] != "-ec" ||
+						len(profile.BuildCommand) != 3 || node.Command[2] != strings.ReplaceAll(profile.BuildCommand[2], "{{.Arch}}", "arm64") {
 						t.Fatalf("expected source-owned Dockerfile image packaging, got %v", node.Command)
 					}
+					// BuildKit looks up the familiar name even for a fully qualified FROM.
+					if !regexp.MustCompile(`\scontext:alpine:3\.24\.1=docker-image://docker\.io/library/alpine@sha256:[0-9a-f]{64}\s`).MatchString(node.Command[2]) {
+						t.Fatal("missing digest-pinned Alpine build context")
+					}
 					for _, required := range []string{
-						"789f7ad1e406b82f0f55a52152eff7b08846b4122582145fade588c7d931cc3e  controller/profiles/example/Dockerfile",
+						fmt.Sprintf("'%x  controller/profiles/example/Dockerfile'", sha256.Sum256([]byte(laptopProfilesDockerfile))), "sha256sum -c -",
 						"--local context=/src/bin/profiles-context", "--local dockerfile=/src/controller/profiles/example",
 						"--opt platform=linux/arm64", "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH",
-						// BuildKit dockerui.NamedContext uses reference.FamiliarString
-						// for lookup even when the source-owned FROM is fully qualified.
-						"context:alpine:3.24.1=docker-image://docker.io/library/alpine@sha256:260479a1cfaf304c4c20da7f8405d3ce313513dcd534bb743257bdd2fe0f3e2d",
 						"type=oci,dest=/src/bin/nvke-local-profiles-arm64.oci.tar,oci-mediatypes=true,rewrite-timestamp=true",
 					} {
 						if !strings.Contains(node.Command[2], required) {
 							t.Fatalf("missing native image instruction %q", required)
 						}
 					}
-					if len(node.Patches) != 1 || node.Patches[0].Name != "patches/local-profile.patch" ||
-						node.Patches[0].SHA256 != "sha256:3928811f56ba0a47011afd16dc066c54189be06c238da43d801e92ae3fd02e22" {
-						t.Fatal("Plan must retain the exact authenticated source patch")
+					if len(node.Patches) != 1 || len(profile.Patches) != 1 || node.Patches[0].Name != "patches/local-profile.patch" {
+						t.Fatal("expected one local profile patch")
+					}
+					if got, want := node.Patches[0].SHA256, profile.Patches[0].SHA256; got != want {
+						t.Fatalf("profile patch digest = %q, want %q", got, want)
 					}
 					command := node.Patches[0].Content
 					for _, required := range []string{

@@ -157,7 +157,7 @@ func restoreBootProofs(ctx context.Context, store ObjectStore, locator StoredObj
 	if locator.Size > limits.Storage.MaxObjectBytes || locator.Size > limits.Storage.MaxTotalBytes {
 		return nil, e.New(e.CodeEngineCapability, "boot inventory exceeds independent consumer storage limits")
 	}
-	if err := validateBootPin(locator); err != nil {
+	if err := ValidateBootPin(locator); err != nil {
 		return nil, err
 	}
 	var raw bytes.Buffer

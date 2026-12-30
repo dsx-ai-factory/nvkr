@@ -34,8 +34,9 @@ import (
 // secret, so the name appears in neither the generated workflow nor its log.
 const bucketEnv = "NVKR_RESULTS_BUCKET"
 
-// verdictNote ends every error: publishing never changes the qualification.
-const verdictNote = "Qualification verdict unaffected. Re-run failed jobs within 24 hours; if it persists, open an issue."
+// verdictNote ends every error: publishing never changes the qualification. The
+// guide distinguishes a publish-only retry from recovery requiring qualification.
+const verdictNote = "Qualification verdict unaffected. See DEVELOPMENT.md, “Publish job failed”, for recovery; missing outcomes or attempt reports require running qualify again."
 
 // selectionRequired are the flags select and publish both require.
 var selectionRequired = []string{"outcomes", "event", "source-workflow", "source-branch", "qualify-workflow", "qualify-result"}
@@ -83,7 +84,7 @@ func selectionFlags(flags *flag.FlagSet) func() (qualificationoutcome.Selection,
 	sourceWorkflow := flags.String("source-workflow", "", "the producer workflow path")
 	sourceBranch := flags.String("source-branch", "", "the branch the producer runs on")
 	qualifyWorkflow := flags.String("qualify-workflow", "", "this qualify workflow's path")
-	result := flags.String("qualify-result", "", "the qualify job's result: success, failure, cancelled or skipped") //nolint:misspell // GitHub's job result spelling.
+	result := flags.String("qualify-result", "", "the qualify job's result: success, failure, cancelled or skipped")
 	attempt := flags.String("qualify-attempt", "", "the run attempt the qualify job last ran in; empty when its report step did not run")
 	written := flags.String("outcome-written", "", "whether that attempt wrote an outcome, true or false; empty when its report step did not run")
 	return func() (qualificationoutcome.Selection, error) {

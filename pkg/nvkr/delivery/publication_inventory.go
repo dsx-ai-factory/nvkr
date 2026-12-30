@@ -40,7 +40,7 @@ func (publication *publicationState) compareDerivedInventory(ctx context.Context
 		return e.New(e.CodeGateUnmet, "publication is closed")
 	}
 	for _, object := range publication.inspection.Root.Objects {
-		if object.Name != output || object.Output == nil || object.Output.Derived == nil {
+		if object.Name != output || object.Output == nil || (object.Output.Derived == nil && !standaloneInventory(object.Output)) {
 			continue
 		}
 		for _, file := range publication.files {

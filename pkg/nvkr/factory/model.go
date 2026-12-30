@@ -13,6 +13,7 @@ import (
 	"context"
 	"regexp"
 	"sort"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -26,9 +27,9 @@ import (
 )
 
 const (
-	// MaxPlanBytes bounds complete captured domain catalogs; maintained composite
-	// Plans require more than 4 MiB after catalog consolidation.
-	MaxPlanBytes        = int64(8 << 20)
+	// MaxPlanBytes bounds decoded complete Plans, including captured catalogs.
+	// ADR-21 records size growth and the threshold for revisiting this bound.
+	MaxPlanBytes        = int64(16 << 20)
 	PlanSchemaVersion   = "nvkr.dev/run-plan/v5"
 	ArtifactGraphSchema = "nvkr.dev/artifact-graph/v5"
 	// DefaultRunsOn is the runner an unset Environment.runsOn falls back to. ADR-18 §8
@@ -94,14 +95,15 @@ const (
 // packageSpec describes dataflow, not ordering. Inputs are artifact selectors:
 // target/component, target/*, or package/name.
 type packageSpec struct {
-	Derived      *derivedoutput.Binding `json:"derived,omitempty"`
-	ImageIndex   *ImageIndexPlan        `json:"imageIndex,omitempty"`
-	HelmImage    *HelmImageBinding      `json:"helmImage,omitempty"`
-	Name         string                 `json:"name"`
-	Kind         string                 `json:"kind"`
-	Inputs       []string               `json:"inputs"`
-	Distribution string                 `json:"distribution,omitempty"`
-	Component    string                 `json:"component,omitempty"`
+	ExecutableIndex *ExecutableIndexPlan   `json:"executableIndex,omitempty"`
+	Derived         *derivedoutput.Binding `json:"derived,omitempty"`
+	ImageIndex      *ImageIndexPlan        `json:"imageIndex,omitempty"`
+	HelmImage       *HelmImageBinding      `json:"helmImage,omitempty"`
+	Name            string                 `json:"name"`
+	Kind            string                 `json:"kind"`
+	Inputs          []string               `json:"inputs"`
+	Distribution    string                 `json:"distribution,omitempty"`
+	Component       string                 `json:"component,omitempty"`
 }
 
 // HelmImage joins one output dependency with its catalog-owned chart mapping.
@@ -132,6 +134,7 @@ type Route struct {
 }
 
 type Plan struct {
+	Exports             []ExportPlan                 `json:"exports,omitempty"`
 	CatalogCandidates   []CatalogCandidate           `json:"catalogCandidates,omitempty"`
 	Actions             map[string]catalog.ActionPin `json:"actions,omitempty"`
 	SchemaVersion       string                       `json:"schemaVersion"`
@@ -161,6 +164,10 @@ type Plan struct {
 	Graph            ArtifactGraph          `json:"graph"`
 	BootPublication  *BootPublicationPlan   `json:"bootPublication,omitempty"`
 
+	// exportCatalog retains the selected root lock for internal recompiles.
+	// It never enters catalog snapshots or serialized Plan identity.
+	exportCatalog *catalog.Catalog
+
 	// identityDigest is the digest of this plan AS COMPILED, carried across the local
 	// runner's workspace relocation. It is deliberately unexported: it never reaches the
 	// wire, so it cannot perturb Digest() or the bytes of a generated CI bundle.
@@ -178,16 +185,25 @@ type Plan struct {
 	// tektonExecution is installed only after the selected API authenticates the
 	// generated task. Serialized Plans cannot restore this execution authority.
 	tektonExecution *tekton.TaskReceipt
+	// localRun is the one start instant of a local publication profile Run, so
+	// every publish, sign and copy names the same invocation. Serialized Plans
+	// cannot set it.
+	localRun time.Time
+	// runOwner is the open local Run that installed itself on this Plan. It holds
+	// in-process evidence such as the imager package report. Serialized Plans,
+	// child operations and hosted steps cannot restore it.
+	runOwner *LocalRunResult
 }
 
 type LifecycleOutputPlan struct {
-	Derived     *derivedoutput.Binding `json:"derived,omitempty"`
-	ImageIndex  *ImageIndexPlan        `json:"imageIndex,omitempty"`
-	Name        string                 `json:"name"`
-	Kind        string                 `json:"kind"`
-	ArtifactID  string                 `json:"artifactId"`
-	BuildDigest string                 `json:"buildDigest"`
-	Components  []string               `json:"components"`
+	ExecutableIndex *ExecutableIndexPlan   `json:"executableIndex,omitempty"`
+	Derived         *derivedoutput.Binding `json:"derived,omitempty"`
+	ImageIndex      *ImageIndexPlan        `json:"imageIndex,omitempty"`
+	Name            string                 `json:"name"`
+	Kind            string                 `json:"kind"`
+	ArtifactID      string                 `json:"artifactId"`
+	BuildDigest     string                 `json:"buildDigest"`
+	Components      []string               `json:"components"`
 }
 
 type LifecycleBoundOutput = delivery.Output
@@ -216,6 +232,10 @@ type ArtifactGraph struct {
 }
 
 type Node struct {
+	ExecutableIndex *ExecutableIndexPlan `json:"executableIndex,omitempty"`
+	// InventoryInputs is the compiler-derived subset of Inputs carried solely
+	// to authenticate an inventory producer against its packaged siblings.
+	InventoryInputs  []string               `json:"inventoryInputs,omitempty"`
 	Derived          *derivedoutput.Binding `json:"derived,omitempty"`
 	ImageIndex       *ImageIndexPlan        `json:"imageIndex,omitempty"`
 	HelmImage        *HelmImageBinding      `json:"helmImage,omitempty"`

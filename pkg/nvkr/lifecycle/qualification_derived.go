@@ -66,6 +66,9 @@ func projectQualificationDerived(plan *factory.Plan, publication delivery.Public
 // Re-projection reads only the bounded inventory layer from the held verified
 // closure. Descriptions never authorize reopening a caller-supplied pathname.
 func checkQualificationDerived(ctx context.Context, plan *factory.Plan, publication delivery.PublicationDescription, output delivery.PublicationOutput, held qualificationPublication) error {
+	if err := checkQualificationInventory(ctx, plan, publication, output, held); err != nil {
+		return err
+	}
 	inventory, err := projectQualificationDerived(plan, publication, output)
 	if err != nil || output.Derived == nil {
 		return err

@@ -26,6 +26,7 @@ const (
 type systemLocalObserver struct{}
 
 type linuxLocalObservation struct {
+	skipKVM     bool
 	workspaceFD int
 	kvmFD       int
 	access      localAccessCheck
@@ -146,7 +147,10 @@ func (observation *linuxLocalObservation) observeCurrent(ctx context.Context) (O
 	if err != nil {
 		return ObservedHostFacts{}, err
 	}
-	kvm, err := observation.observeKVM()
+	kvm := false
+	if !observation.skipKVM {
+		kvm, err = observation.observeKVM()
+	}
 	if err != nil && !unavailableKVMOpen(err) {
 		return ObservedHostFacts{}, err
 	}
@@ -293,3 +297,7 @@ func unavailableKVMOpen(err error) bool {
 		(errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENODEV) ||
 			errors.Is(err, unix.ENXIO) || errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM))
 }
+
+// VM admission selects required devices before the initial observation.
+// Standalone diagnostic discovery continues to observe all host capabilities.
+func (observation *linuxLocalObservation) selectVMKVM(required bool) { observation.skipKVM = !required }

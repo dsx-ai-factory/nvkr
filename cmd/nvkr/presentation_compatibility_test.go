@@ -19,7 +19,7 @@ import (
 )
 
 func TestDefaultLocalAutoWithRedirectedWriterKeepsPlainProducerBytes(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("CI", "")
 	var out bytes.Buffer

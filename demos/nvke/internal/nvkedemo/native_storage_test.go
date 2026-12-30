@@ -94,7 +94,7 @@ func TestNativeSiteStorageFitsPersistentTelemetryQueues(t *testing.T) {
 		claims []int
 	}{
 		{"retained database storage", []int{40, 10}},
-		// NKTP 0.2.0 defaults declare four 1Gi queue claims, one each for the
+		// NKTP 0.4.0 defaults declare four 1Gi queue claims, one each for the
 		// watchdog and three gateways after the demo's one-replica override.
 		{"telemetry before databases", []int{1, 1, 1, 1, 40, 10}},
 	} {

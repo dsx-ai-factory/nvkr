@@ -74,6 +74,13 @@ func (plan Plan) validateLifecyclePlans() error {
 			previous = output.Name
 			continue // Requirements above were rederived; graph equality checks every child edge.
 		}
+		if output.ExecutableIndex != nil {
+			if !ok || artifact.Kind != PackageBinaryBundle || artifact.Name != output.Name || artifact.MediaType != "application/vnd.oci.image.index.v1+json" || output.Name <= previous {
+				return e.New(e.CodeUnverifiedRef, "executable index lacks its exact aggregate artifact")
+			}
+			previous = output.Name
+			continue
+		}
 		build, buildOK := builds[output.Name]
 		producer := nodes[artifact.Producer]
 		var actualComponents []string
@@ -90,6 +97,9 @@ func (plan Plan) validateLifecyclePlans() error {
 			actualBuild = artifact.BuildTarget
 		} else {
 			for _, inputID := range producer.Inputs {
+				if containsString(producer.InventoryInputs, inputID) {
+					continue
+				}
 				input := artifacts[inputID]
 				if input.Kind == "producer-result" || input.BuildTarget == "" {
 					continue

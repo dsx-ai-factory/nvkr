@@ -4,6 +4,7 @@
 package nvkedemo
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -128,7 +130,7 @@ esac
 	work := filepath.Join(repo, ".nvkr/mac-build/first")
 	runner := Runner{Env: append(probeEnv, "PLUGIN="+plugin, "CALLS="+calls, "PLAN="+planPath, "UTILITY="+pin, "EXPECTED_WORK="+work, "EXPECTED_REPOSITORY="+repo)}
 	cfg := BuildConfig{Repository: repo, Definition: "inputs/definitions/demo/arm64-nvidia-local-kvm.json", Environment: "inputs/environments/local-native-mac.json", NVKR: nvkr, AttemptPrefix: "first", Jobs: 2}
-	if err := prepareDefaultNativeBuild(t.Context(), runner, &cfg, "darwin/arm64"); err != nil {
+	if err := prepareDefaultNativeBuild(t.Context(), runner, &cfg, "darwin/arm64", 2*time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(work); err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
@@ -173,7 +175,7 @@ func TestDefaultLinuxPreparationBuildsAndBindsLocalToolchain(t *testing.T) {
 	// The fake runner owns its Git inputs; terminal-injected core.* settings are not local source redirects.
 	t.Setenv("GIT_CONFIG_COUNT", "0")
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, mode := range []string{"validated image", "invalid image ID", "uncovered selection", "coverage mismatch", "wrong observed image"} {
+		for _, mode := range []string{"validated image", "invalid image ID", "uncovered selection", "coverage mismatch", "wrong observed image", "baseline plan timeout", "selected plan timeout", "inherited plan deadline"} {
 			t.Run(arch+"/"+mode, func(t *testing.T) {
 				repo, bin := t.TempDir(), t.TempDir()
 				plan, err := canonical.Marshal(nativeCapturedBuildPlanFixture(t))
@@ -186,8 +188,23 @@ func TestDefaultLinuxPreparationBuildsAndBindsLocalToolchain(t *testing.T) {
 				}
 				for name, body := range map[string]string{
 					"docker": "#!/bin/sh\ncase \"$1\" in image) printf '%s linux/" + arch + "\n' \"${OBSERVED_ID:-$IMAGE_ID}\";; buildx) echo buildx;; version) echo linux/" + arch + ";; *) exit 99;; esac\n",
-					"nvkr":   "#!/bin/sh\nset -eu\nprintf '%s\\n' \"nvkr:$*\" >>\"$CALLS\"\ncase \"$1:$2\" in run:plan) cat \"$FIXTURE_PLAN\";; factory:local-toolchain-scopes) test \"$TEST_MODE\" != 'uncovered selection' || exit 42; case \" $* \" in *' --selected-plan '*) test \"$TEST_MODE\" != 'coverage mismatch' || exit 42;; esac; printf '%s\\n' '[{},{},{},{}]';; *) exit 99;; esac\n",
-					"bash":   "#!/bin/sh\nset -eu\ntest \"$1\" = toolchains/nvkr-packer/build.sh\ntest \"$2:$3\" = --arch:" + arch + "\nprintf '%s\\n' \"bootstrap:$*\" >>\"$CALLS\"\nprintf '%s\\n' \"$IMAGE_ID\"\n",
+					"nvkr": `#!/bin/sh
+set -eu
+printf '%s\n' "nvkr:$*" >>"$CALLS"
+case "$1:$2" in
+ run:plan)
+   case "$TEST_MODE:$4" in
+     'baseline plan timeout':inputs/definitions/demo/*|'inherited plan deadline':inputs/definitions/demo/*|'selected plan timeout':.nvkr/native-build/first/definition.json) exec sleep 5;;
+   esac
+   cat "$FIXTURE_PLAN";;
+ factory:local-toolchain-scopes)
+   test "$TEST_MODE" != 'uncovered selection' || exit 42
+   case " $* " in *' --selected-plan '*) test "$TEST_MODE" != 'coverage mismatch' || exit 42;; esac
+   printf '%s\n' '[{},{},{},{}]';;
+ *) exit 99;;
+esac
+`,
+					"bash": "#!/bin/sh\nset -eu\ntest \"$1\" = toolchains/nvkr-packer/build.sh\ntest \"$2:$3\" = --arch:" + arch + "\nprintf '%s\\n' \"bootstrap:$*\" >>\"$CALLS\"\nprintf '%s\\n' \"$IMAGE_ID\"\n",
 					"jq": `#!/bin/sh
 set -eu
 printf '%s\n' "projection:$*" >>"$CALLS"
@@ -212,7 +229,38 @@ esac
 				calls := filepath.Join(repo, "calls")
 				cfg := BuildConfig{Repository: repo, AttemptPrefix: "first", NVKR: filepath.Join(bin, "nvkr"), Definition: "inputs/definitions/demo/" + arch + "-nvidia-local-kvm.json", Environment: "inputs/environments/local-" + arch + "-kvm.json"}
 				runner := Runner{Env: SetEnv(os.Environ(), map[string]string{"PATH": bin + string(os.PathListSeparator) + os.Getenv("PATH"), "CALLS": calls, "IMAGE_ID": image, "FIXTURE_PLAN": planPath, "TEST_MODE": mode, "OBSERVED_ID": map[bool]string{true: "sha256:" + strings.Repeat("b", 64)}[mode == "wrong observed image"]})}
-				err = prepareDefaultNativeBuild(t.Context(), runner, &cfg, "linux/"+arch)
+				parentTimeout := 10 * time.Second
+				if mode == "inherited plan deadline" {
+					parentTimeout = time.Second
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), parentTimeout)
+				defer cancel()
+				started := time.Now()
+				var planTimeout time.Duration // Preflight inherits the caller's deadline.
+				timeoutPhase := map[string]string{
+					"baseline plan timeout": "native-build-baseline",
+					"selected plan timeout": "native-build-selected-plan",
+				}[mode]
+				if timeoutPhase != "" {
+					planTimeout = time.Second
+				}
+				err = prepareDefaultNativeBuild(ctx, runner, &cfg, "linux/"+arch, planTimeout)
+				if mode == "inherited plan deadline" {
+					// A zero plan timeout must stop at the caller's deadline, not outlive it.
+					raw, _ := os.ReadFile(calls)
+					if err == nil || ctx.Err() == nil || time.Since(started) >= 4*time.Second ||
+						!strings.Contains(string(raw), "nvkr:run plan") || strings.Contains(string(raw), "bootstrap:") {
+						t.Fatalf("zero plan timeout did not stop at the caller deadline: %v after %s\n%s", err, time.Since(started), raw)
+					}
+					return
+				}
+				if timeoutPhase != "" {
+					var child *CommandError
+					if !errors.As(err, &child) || child.Phase != timeoutPhase || !errors.Is(err, errCommandDeadline) || ctx.Err() != nil {
+						t.Fatalf("expected an independent %s deadline, got %v", timeoutPhase, err)
+					}
+					return
+				}
 				if mode != "validated image" {
 					want := e.CodeVerifyFailed
 					if mode == "uncovered selection" {
@@ -258,7 +306,7 @@ func TestDefaultLinuxPreparationRejectsMissingPrerequisitesBeforeWriting(t *test
 					}
 				}
 				cfg := BuildConfig{Repository: repo, AttemptPrefix: "first", NVKR: "/forbidden/nvkr"}
-				err := prepareDefaultNativeBuild(t.Context(), Runner{Env: []string{"PATH=" + bin}}, &cfg, platform)
+				err := prepareDefaultNativeBuild(t.Context(), Runner{Env: []string{"PATH=" + bin}}, &cfg, platform, 2*time.Minute)
 				assertNightlyCode(t, err, e.CodeEngineCapability)
 				if !strings.Contains(err.Error(), "requires "+missing) {
 					t.Fatal("missing prerequisite was not identified", err)
@@ -297,7 +345,7 @@ fi
 				writeTenantFixture(t, filepath.Join(bin, "docker"), []byte(docker), 0700)
 				cfg := BuildConfig{Repository: repo, AttemptPrefix: "first", NVKR: "/forbidden/nvkr"}
 				runner := Runner{Env: []string{"PATH=" + bin, "PROBE_FAIL=" + mode, "TEST_DOCKER_PLATFORM=" + platform, "TEST_OTHER_DOCKER_PLATFORM=" + map[string]string{"linux/amd64": "linux/arm64", "linux/arm64": "linux/amd64"}[platform]}}
-				err := prepareDefaultNativeBuild(t.Context(), runner, &cfg, platform)
+				err := prepareDefaultNativeBuild(t.Context(), runner, &cfg, platform, 2*time.Minute)
 				assertNightlyCode(t, err, e.CodeEngineCapability)
 				if _, err := os.Lstat(filepath.Join(repo, ".nvkr")); !os.IsNotExist(err) {
 					t.Fatal("broken Docker created attempt state", err)
@@ -327,7 +375,7 @@ func TestDefaultMacPreparationRejectsMissingPrerequisitesBeforeWriting(t *testin
 				}
 			}
 			cfg := BuildConfig{Repository: repo, AttemptPrefix: "first"}
-			err := prepareDefaultNativeBuild(t.Context(), Runner{Env: env}, &cfg, "darwin/arm64")
+			err := prepareDefaultNativeBuild(t.Context(), Runner{Env: env}, &cfg, "darwin/arm64", 2*time.Minute)
 			var coded *e.Error
 			if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability || !strings.Contains(err.Error(), want) {
 				t.Fatalf("prerequisite error=%v", err)
@@ -418,7 +466,7 @@ func TestDefaultMacPreparationRejectsBrokenSDKAndRuntimeBeforeWork(t *testing.T)
 				env = SetEnv(env, map[string]string{"TEST_GO_VERSION": "go0.0.0"})
 			}
 			cfg := BuildConfig{Repository: repo, AttemptPrefix: "first", NVKR: "/forbidden/source-preparation"}
-			err := prepareDefaultNativeBuild(t.Context(), Runner{Env: env}, &cfg, "darwin/arm64")
+			err := prepareDefaultNativeBuild(t.Context(), Runner{Env: env}, &cfg, "darwin/arm64", 2*time.Minute)
 			var coded *e.Error
 			if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
 				t.Fatalf("prerequisite failure=%v", err)

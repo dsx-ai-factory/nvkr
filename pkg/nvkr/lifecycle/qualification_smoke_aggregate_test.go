@@ -201,6 +201,10 @@ func TestHostedSmokeAuthenticatesBeforeMintAndFreezesDescriptions(t *testing.T) 
 		t.Fatal(err)
 	}
 	assertCode(t, receipt.Require(report.ArtifactChecks, report.Invocation, nativeSmokeTestDigest("9")), e.CodeGateUnmet)
+	payload := description.Workers[0].Members[0].PayloadDigest
+	description.Workers[0].Members[0].PayloadDigest = nativeSmokeTestDigest("9")
+	assertCode(t, description.Validate(), e.CodeReleaseIncomplete)
+	description.Workers[0].Members[0].PayloadDigest = payload
 	description.Workers[0].Members[0].ObservedVersion = "forged"
 	description.Policy.Smoke.Tools[report.Members[0].Member] = "nvkectl-version-json"
 	artifact.Document[0] = '!'

@@ -5,10 +5,8 @@ package factory
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,110 +17,8 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-func TestGitHubNeedsReductionPreservesCompleteReachability(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		full map[string][]string
-		want map[string][]string
-	}{
-		{name: "diamond", full: map[string][]string{"bootstrap": nil, "a": {"bootstrap"}, "b": {"bootstrap"}, "c": {"bootstrap", "a", "b"}},
-			want: map[string][]string{"bootstrap": nil, "a": {"bootstrap"}, "b": {"bootstrap"}, "c": {"a", "b"}}},
-		{name: "chain and independent component", full: map[string][]string{"a": nil, "b": {"a"}, "c": {"b", "a"}, "d": {"a", "b", "c"}, "x": nil, "y": {"x"}},
-			want: map[string][]string{"a": nil, "b": {"a"}, "c": {"b"}, "d": {"c"}, "x": nil, "y": {"x"}}},
-		{name: "already reduced", full: map[string][]string{"a": nil, "b": {"a"}, "c": {"a"}},
-			want: map[string][]string{"a": nil, "b": {"a"}, "c": {"a"}}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			before := githubNeedsClone(test.full)
-			got, err := reduceGitHubNeeds(t.Context(), test.full)
-			if err != nil || !reflect.DeepEqual(got, test.want) {
-				t.Fatalf("reduction=%v want=%v error=%v", got, test.want, err)
-			}
-			if !reflect.DeepEqual(test.full, before) {
-				t.Fatal("reduction mutated its original dependency map")
-			}
-			assertGitHubNeedsReachability(t, test.full, got)
-			again, err := reduceGitHubNeeds(t.Context(), got)
-			if err != nil || !reflect.DeepEqual(got, again) {
-				t.Fatalf("reduction is not idempotent: %v", err)
-			}
-		})
-	}
-	// A dense deterministic DAG covers overlapping alternate paths. Comparing
-	// independent graph walks checks all ancestors, not just each removed edge.
-	full := map[string][]string{}
-	for index := range 80 {
-		id := fmt.Sprintf("job-%02d", index)
-		full[id] = nil
-		for parent := 0; parent < index; parent++ {
-			if (index+parent)%3 == 0 || parent+1 == index {
-				full[id] = append(full[id], fmt.Sprintf("job-%02d", parent))
-			}
-		}
-	}
-	reduced, err := reduceGitHubNeeds(t.Context(), full)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertGitHubNeedsReachability(t, full, reduced)
-}
-
-func githubNeedsClone(input map[string][]string) map[string][]string {
-	out := map[string][]string{}
-	for id, values := range input {
-		out[id] = slices.Clone(values)
-	}
-	return out
-}
-
-func assertGitHubNeedsReachability(t *testing.T, full, reduced map[string][]string) {
-	t.Helper()
-	ancestors := func(graph map[string][]string, id string) map[string]bool {
-		seen := map[string]bool{}
-		pending := slices.Clone(graph[id])
-		for len(pending) > 0 {
-			parent := pending[len(pending)-1]
-			pending = pending[:len(pending)-1]
-			if !seen[parent] {
-				seen[parent] = true
-				pending = append(pending, graph[parent]...)
-			}
-		}
-		return seen
-	}
-	for id := range full {
-		if !maps.Equal(ancestors(full, id), ancestors(reduced, id)) {
-			t.Fatalf("reduction changed ancestors of %s", id)
-		}
-	}
-}
-
-func TestGitHubNeedsRejectsInvalidGraphsAndContexts(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		full map[string][]string
-	}{
-		{name: "empty job", full: map[string][]string{"": nil}},
-		{name: "unknown dependency", full: map[string][]string{"a": {"missing"}}},
-		{name: "self dependency", full: map[string][]string{"a": {"a"}}},
-		{name: "duplicate dependency", full: map[string][]string{"a": nil, "b": {"a", "a"}}},
-		{name: "cycle", full: map[string][]string{"a": {"b"}, "b": {"c"}, "c": {"a"}}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			got, err := reduceGitHubNeeds(t.Context(), test.full)
-			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
-			if got != nil {
-				t.Fatal("invalid graph returned a partial projection")
-			}
-		})
-	}
-	_, err := reduceGitHubNeeds(nil, nil) //nolint:staticcheck // Intentional nil-context admission test.
-	assertFactoryErrorCode(t, err, e.CodeUsage)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err = reduceGitHubNeeds(ctx, map[string][]string{"a": nil})
-	assertFactoryErrorCode(t, err, e.CodeTimeout)
-	_, err = githubNeedsForPlan(t.Context(), nil)
+func TestGitHubNeedsRejectsNilPlan(t *testing.T) {
+	_, err := githubNeedsForPlan(t.Context(), nil)
 	assertFactoryErrorCode(t, err, e.CodeUsage)
 }
 
@@ -174,7 +70,7 @@ func TestGitHubResultCollectorsHaveStableExactMembership(t *testing.T) {
 			if len(seen) != count || !slices.Equal(projection.Reduced[githubFinalizerJobID], sortedKeys(projection.Collectors)) {
 				t.Fatal("collectors do not cover the exact original finalizer set")
 			}
-			added := githubNeedsClone(full)
+			added := githubResultPartitionFixture(count)
 			newID := "independent-new-output"
 			added[newID] = nil
 			added[githubFinalizerJobID] = append(added[githubFinalizerJobID], newID)
@@ -211,13 +107,16 @@ func TestGitHubResultCollectorsHaveStableExactMembership(t *testing.T) {
 	}
 }
 
-// Fill every widest-layout bucket to at most 63 jobs, so count alone decides
-// whether the finalizer token budget admits the layout.
-func githubUniformResultFixture(count int) map[string][]string {
+// Fill every widest-layout bucket to at most 63 jobs, so the job and runner
+// counts alone decide whether the finalizer token budget admits the layout.
+func githubUniformResultFixture(count, runners int) map[string][]string {
 	full := map[string][]string{}
 	filled := map[string]int{}
 	for index := 0; len(full[githubFinalizerJobID]) < count; index++ {
 		id := fmt.Sprintf("uniform-%05d", index)
+		if index < runners {
+			id = "build-runner-" + id
+		}
 		if bucket := githubResultCollectorID(id, 64); filled[bucket] < 63 {
 			filled[bucket]++
 			full[id] = nil
@@ -228,43 +127,63 @@ func githubUniformResultFixture(count int) map[string][]string {
 }
 
 // The generation-time guard must admit exactly the layouts the finalizer parser
-// accepts for GitHub-shaped all-success reports.
+// accepts for GitHub-shaped all-success reports. With 64 collectors a layout
+// costs 2 + 14*64 + 8*jobs + 2*runners tokens against the 32768 limit.
 func TestGitHubResultCollectorTokenGuardMatchesFinalizerParser(t *testing.T) {
-	const largest = 3983 // (32768 - 2 - 14*64) / 8
-	projection, err := projectGitHubNeeds(t.Context(), githubUniformResultFixture(largest), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(projection.Collectors) != 64 {
-		t.Fatalf("fixture uses %d collectors, want the widest layout", len(projection.Collectors))
-	}
-	report := map[string]any{}
-	for id, members := range projection.Collectors {
-		needs := map[string]any{}
-		statuses := make([]string, 0, len(members))
-		for _, member := range members {
-			needs[member] = map[string]any{"result": "success", "outputs": map[string]string{}}
-			statuses = append(statuses, "success")
-		}
-		results, err := json.MarshalIndent(needs, "", "  ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		report[id] = map[string]any{"result": "success", "outputs": map[string]string{
-			"results": string(results), "statuses": strings.Join(statuses, " ")}}
-	}
-	raw, err := json.MarshalIndent(report, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := parseGitHubCollectedProviderResults(t.Context(), string(raw), projection.Full[githubFinalizerJobID], projection.Collectors)
-	if err != nil || len(got) != largest {
-		t.Fatalf("finalizer rejected the largest admitted layout: %d results, %v", len(got), err)
-	}
-	got2, err := projectGitHubNeeds(t.Context(), githubUniformResultFixture(largest+1), false)
-	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if got2 != nil {
-		t.Fatal("over-budget collector set returned a partial projection")
+	for _, test := range []struct {
+		name          string
+		jobs, runners int
+		admitted      bool
+	}{
+		// 32768 tokens exactly: the largest layout the parser accepts.
+		{"at limit", 3983, 3, true},
+		// One more runner pin adds only its two tokens, so the pin accounting alone refuses it.
+		{"runner pins over limit", 3983, 4, false},
+		{"jobs over limit", 3984, 0, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			projection, err := projectGitHubNeeds(t.Context(), githubUniformResultFixture(test.jobs, test.runners), false)
+			if !test.admitted {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if projection != nil {
+					t.Fatal("over-budget collector set returned a partial projection")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(projection.Collectors) != 64 {
+				t.Fatalf("fixture uses %d collectors, want the widest layout", len(projection.Collectors))
+			}
+			report := map[string]any{}
+			for id, members := range projection.Collectors {
+				needs := map[string]any{}
+				statuses := make([]string, 0, len(members))
+				for _, member := range members {
+					outputs := map[string]string{}
+					if strings.HasPrefix(member, "build-runner-") {
+						outputs["runner-pin"] = strings.Repeat("a", 64) + ":" + strings.Repeat("b", 64)
+					}
+					needs[member] = map[string]any{"result": "success", "outputs": outputs}
+					statuses = append(statuses, "success")
+				}
+				results, err := json.MarshalIndent(needs, "", "  ")
+				if err != nil {
+					t.Fatal(err)
+				}
+				report[id] = map[string]any{"result": "success", "outputs": map[string]string{
+					"results": string(results), "statuses": strings.Join(statuses, " ")}}
+			}
+			raw, err := json.MarshalIndent(report, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := parseGitHubCollectedProviderResults(t.Context(), string(raw), projection.Full[githubFinalizerJobID], projection.Collectors)
+			if err != nil || len(got) != test.jobs {
+				t.Fatalf("finalizer rejected the largest admitted layout: %d results, %v", len(got), err)
+			}
+		})
 	}
 }
 

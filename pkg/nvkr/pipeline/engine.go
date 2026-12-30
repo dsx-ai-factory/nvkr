@@ -14,6 +14,7 @@ import (
 	"os"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 // RunOptions parameterize a local run.
@@ -34,8 +35,9 @@ type RunOptions struct {
 	// It is admitted only by the held source-fetch route, after runtime admission.
 	SourceSeed *SourceSeed
 	// SourceGitEnvironment describes the factory-admitted source-only child
-	// environment. It is used only with SourceWorkspace; nil selects the fixed
-	// public-source baseline, never the ambient process environment.
+	// environment. Credentials apply only to held SourceWorkspace fetches.
+	// Preparation retains its PATH for public child acquisition, export and
+	// patching. Nil selects the fixed public-source baseline, not ambient secrets.
 	SourceGitEnvironment []string
 	Jobs                 int  // number of concurrent producers sharing the host CPU budget
 	DryRun               bool // print the docker invocations instead of executing
@@ -47,6 +49,11 @@ type RunOptions struct {
 	Package    bool   // assemble each artifact into its outputType (oci-image/.deb) and record that digest
 	PackageDir string // where packaged artifacts are written (default .nvkr/work/packages)
 	Runtime    string // container runtime binary (default "docker"; e.g. docker | podman)
+	// BuildAsCaller runs a launched, isolated OCI build as the non-root caller.
+	// Bind mounts require rootful Docker without user namespace remapping.
+	// Admission refuses other runtimes and daemons whose security options report
+	// rootless mode or user namespace remapping, before any source or toolchain work.
+	BuildAsCaller bool
 	// ImageAccess is the factory-admitted route description, when supplied. It
 	// never proves availability: launched consumers authenticate bytes before
 	// source/output work. Omission retains the standalone unqualified runner API;
@@ -66,6 +73,8 @@ type RunOptions struct {
 	fetchRepository       string
 	fetchReceiptDirectory *os.File
 	fetchWorkspace        *os.File
+	fetchInstruction      *ir.Node
+	preparedSourceChild   bool // Normalize checkout modes only within an explicit prepared closure.
 	// Private transport seam for acquisition contract tests; production retains
 	// the default HTTPS transport and the owning redirect policy.
 	releaseExecutableTransport http.RoundTripper
@@ -77,9 +86,19 @@ type RunOptions struct {
 	// It is a path, not authority: the executor re-hashes it against the node's
 	// executable digest before launch and rejects it for every other node.
 	ToolExecutable string
+	// RuntimeTool is issued only by concrete same-Run source production.
+	RuntimeTool *ProducedRuntime
 	// NativeGo is a process-local receipt over installed SDK/compiler bytes.
 	// It admits only explicitly declared local native-go producers.
 	NativeGo *NativeGoToolchain
+	// NestedBuild binds the explicit imager profile to native namespace admission.
+	NestedBuild *NestedBuildAdmission
+	// CollectImagerInventory requests the same-container mkosi report for an
+	// admitted nested build. The request itself grants no execution authority.
+	CollectImagerInventory bool
+	// RuntimeImage is the original, loaded in-Run image capability selected by
+	// ProducedToolchain. A digest or decoded observation cannot replace it.
+	RuntimeImage *ProducedImage
 }
 
 func requireRunContext(ctx context.Context, operation string) error {
@@ -103,11 +122,18 @@ const (
 // ArtifactResult records one built artifact and its content digest — the seed for
 // the expected-digests manifest (SRD §6.3).
 type ArtifactResult struct {
-	AICRValidation *AICRValidation       `json:"aicrValidation,omitempty"`
-	Component      string                `json:"component"`
-	OutputType     string                `json:"outputType"`
-	Qualification  ArtifactQualification `json:"qualification"`
-	Toolchain      string                `json:"toolchain,omitempty"` // digest-pinned toolchain image that produced it (provenance)
+	// ImagerInventory carries the EFI checksum line and mkosi manifest together
+	// from one collection to its caller. It describes producer-reported packages,
+	// not a scan of the final file. It is never serialized: the opening Run's owner
+	// holds it, so a producer result file cannot supply or replace it.
+	ImagerInventory string                  `json:"-"`
+	Runtime         *ProducedRuntimeBinding `json:"runtime,omitempty"`
+	AICRValidation  *AICRValidation         `json:"aicrValidation,omitempty"`
+	Component       string                  `json:"component"`
+	OutputType      string                  `json:"outputType"`
+	Qualification   ArtifactQualification   `json:"qualification"`
+	Toolchain       string                  `json:"toolchain,omitempty"` // digest-pinned toolchain image that produced it (provenance)
+	RuntimeImage    *ProducedImageBinding   `json:"runtimeImage,omitempty"`
 	// InputDigest identifies the exact post-vendor, post-patch source snapshot that
 	// entered this build. It is observed by the runner, not copied from a declaration.
 	InputDigest string `json:"inputDigest,omitempty"`

@@ -40,7 +40,7 @@ func TestLocalBuildActivityFlagAdmitsBeforeAuthoredInput(t *testing.T) {
 }
 
 func TestLocalBuildActivityIsSeparateAndOptional(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	for _, opted := range []bool{false, true} {
 		t.Run(strconv.FormatBool(opted), func(t *testing.T) {
 			reader, writer, err := os.Pipe()

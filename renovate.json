@@ -5,8 +5,22 @@
     "helpers:pinGitHubActionDigests",
     ":gitSignOff"
   ],
-  "enabledManagers": ["gomod", "github-actions"],
-  "includePaths": ["go.mod", "go.sum", "demos/nvke/go.mod", "demos/nvke/go.sum", "inputs/catalogs/nvke/machineimage/go.mod", "inputs/catalogs/nvke/machineimage/go.sum", ".github/workflows/**"],
+  "enabledManagers": ["gomod", "github-actions", "npm", "dockerfile", "custom.regex"],
+  "includePaths": [
+    "go.mod",
+    "go.sum",
+    "demos/nvke/go.mod",
+    "demos/nvke/go.sum",
+    "inputs/catalogs/nvke/machineimage/go.mod",
+    "inputs/catalogs/nvke/machineimage/go.sum",
+    ".github/workflows/**",
+    ".github/scripts/package*.json",
+    "scripts/demo-m1-local.sh",
+    "toolchains/actionlint/go.*",
+    "toolchains/govulncheck/go.*",
+    "toolchains/tekton-kind/Dockerfile",
+    "toolchains/tekton-kind/pins.json"
+  ],
   "ignorePaths": [
     ".github/nvkr-*/**",
     ".github/workflows/nvkr-run*.yml",
@@ -15,26 +29,109 @@
     ".github/workflows/nvkr-smoke*.yml",
     ".github/workflows/catalog-refresh.yaml",
     "**/pins.lock.yaml",
-    "toolchains/**",
     "**/testdata/**"
   ],
   "timezone": "America/Los_Angeles",
-  "schedule": ["* 0-5 * * 1"],
-  "dependencyDashboard": true,
+  "schedule": ["* * * * 1"],
+  "minimumReleaseAge": "3 days",
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
   "automerge": false,
   "packageRules": [
     {
-      "description": "Update the application module together and refresh its sums.",
+      "description": "Skip the age wait for NVKE updates while the current pin is a commit pseudo-version, including the first move to a release tag.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/dsx-ai-factory/nvke/release"],
+      "matchCurrentValue": "/[.-][0-9]{14}-[0-9a-f]{12}$/",
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Pin and refresh digests without waiting for the release age of the tag.",
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Reserve major migrations for explicit maintainer approval.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Update Go modules together and tidy local replacement dependents too.",
       "matchManagers": ["gomod"],
       "groupName": "Go dependencies",
-      "postUpdateOptions": ["gomodTidy"]
+      "postUpdateOptions": ["gomodTidyAll"]
     },
     {
       "description": "Keep related action invocations such as CodeQL init and analyze together.",
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Runner images are admitted by CI contracts and require coordinated changes.",
+      "matchDatasources": ["github-runners"],
+      "enabled": false
+    },
+    {
+      "description": "The linter version must match its checksum-pinned installer and CI contract.",
+      "matchPackageNames": ["golangci/golangci-lint"],
+      "enabled": false
+    },
+    {
+      "description": "Update isolated Go tools and their indirect dependencies separately from the application.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["toolchains/{actionlint,govulncheck}/go.mod"],
+      "enabled": true,
+      "groupName": "Go tools"
+    },
+    {
+      "description": "Keep actionlint YAML on its upstream requirement; newer release candidates break v1.7.12.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["toolchains/actionlint/go.mod"],
+      "matchPackageNames": ["go.yaml.in/yaml/v4"],
+      "enabled": false
+    },
+    {
+      "description": "The Go toolchain patch must move with .go-version and generated inputs.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang", "toolchain"],
+      "enabled": false
+    },
+    {
+      "description": "Preserve exact npm versions and refresh the workflow-script lockfile.",
+      "matchManagers": ["npm"],
+      "groupName": "Workflow scripts",
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "Update the Tekton Docker CLI and daemon pins together.",
+      "matchFileNames": ["toolchains/tekton-kind/Dockerfile", "toolchains/tekton-kind/pins.json"],
+      "groupName": "Tekton Docker",
+      "pinDigests": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Refresh the multi-platform registry index used by the local demo.",
+      "managerFilePatterns": ["/^scripts/demo-m1-local\\.sh$/"],
+      "matchStrings": [
+        "# registry:(?<currentValue>\\d+)\\nREGISTRY_IMAGE=\\$\\{REGISTRY_IMAGE:-(?<depName>docker\\.io/library/registry)@(?<currentDigest>sha256:[a-f0-9]{64})\\}"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Keep the Tekton Docker CLI and daemon versions together; the CLI also appears in the handwritten Dockerfile.",
+      "managerFilePatterns": ["/^toolchains/tekton-kind/pins\\.json$/"],
+      "matchStrings": [
+        "\"(?:runnerBase|runtimeImage)\": \"(?<depName>docker\\.io/library/docker):(?<currentValue>[^\"@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
     }
   ]
 }

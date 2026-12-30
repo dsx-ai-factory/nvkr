@@ -45,5 +45,5 @@ func finishProgress(monitor *progress.Monitor, run *Run, err error, dry bool) {
 	// A returned live Run is issued only after its owning record commit. Do not
 	// add filesystem probes on rejected admission merely for presentation.
 	monitor.Finish(status, lane, observed, code, run != nil && !dry,
-		run != nil && run.Status == RunComplete && err != nil)
+		run != nil && (run.Status == RunComplete || run.Status == RunPartial) && err != nil)
 }

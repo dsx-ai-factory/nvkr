@@ -31,6 +31,22 @@ func publicationOutputSubjects(reference string, inspection delivery.Inspection)
 			return nil, err
 		}
 		subjects = append(subjects, subject)
+		for _, object := range inspection.Root.Objects {
+			if object.Name != name || object.Output == nil || object.Output.ExecutableIndex == nil {
+				continue
+			}
+			children, err := delivery.ExecutableIndexChildReferences(ref, object.Output.ExecutableIndex)
+			if err != nil {
+				return nil, err
+			}
+			for _, child := range children {
+				native := sign.Subject{Ref: child, Digest: child[strings.LastIndexByte(child, '@')+1:]}
+				if err := native.Validate(); err != nil {
+					return nil, err
+				}
+				subjects = append(subjects, native)
+			}
+		}
 	}
 	return subjects, nil
 }

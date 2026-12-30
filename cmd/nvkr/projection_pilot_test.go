@@ -16,7 +16,7 @@ import (
 )
 
 func TestRunGenerateProjectionPilotMatchesInBinaryGeneration(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	previous, selected := selectProjectionPilot, []string{}
 	selectProjectionPilot = func(ctx context.Context, transport, engine string) (context.Context, error) {
 		selected = append(selected, transport)

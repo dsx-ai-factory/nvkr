@@ -54,7 +54,7 @@ func TestLocalKVMInputsPreserveSelectedOutputsAndSources(t *testing.T) {
 				"nvke-controller-chart-local-site": "nvke-controller-chart-native-site",
 				"nvke-local-profiles-nvidia":       "nvke-local-profiles",
 				"nvke-controller-local-site":       "nvke-controller-native-site",
-				"nktp-chart":                       "nktp-chart-native-site", "nvkectl-local-site": "nvkectl-native-site",
+				"nktp-chart-ngc":                   "nktp-chart-ngc-native-site", "nvkectl-local-site": "nvkectl-native-site",
 				"postgresql-chart": "postgresql-chart-native-site", "spire-chart": "spire-chart-native-site",
 				"spire-crds-chart": "spire-crds-chart-native-site", "temporal-chart": "temporal-chart-native-site",
 			}
@@ -114,8 +114,9 @@ func TestLocalKVMInputsPreserveSelectedOutputsAndSources(t *testing.T) {
 					t.Fatal(err)
 				}
 				last := overlays[len(overlays)-1]
-				if len(last.Components) != 1 || len(last.ToolchainSubstitutions) != 0 {
-					t.Fatal("KVM overlay changes more than the disk producer")
+				if len(last.Components) != 2 || last.Components["nvke-node-image"].Component == nil ||
+					last.Components["nvke-image-inputs"].Component == nil || len(last.ToolchainSubstitutions) != 0 {
+					t.Fatal("KVM overlay must pin only the disk and its matching composer")
 				}
 				for name, expected := range previous.Catalog.Components {
 					if expected.BuilderType == catalog.BuilderVMImage && name == "nvke-node-image" {

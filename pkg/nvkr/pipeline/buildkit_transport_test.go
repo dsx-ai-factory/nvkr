@@ -399,8 +399,69 @@ func TestBuildKitTransportFailureCleanup(t *testing.T) {
 	}
 }
 
+func TestBuildKitImagerInventory(t *testing.T) {
+	t.Run("ordinary build cannot request a manifest", func(t *testing.T) {
+		_, n, opts := buildKitPrivateFixture(t)
+		opts.CollectImagerInventory = true
+		if err := admitBuildKit(n, opts); code(err) != e.CodeEngineCapability {
+			t.Fatalf("expected capability refusal, got %v", err)
+		}
+	})
+	const member = "qcow-imager.efi"
+	for _, tc := range []struct {
+		name, report string
+		want         e.Code
+	}{
+		{"same container", "checksum\nmanifest", ""},
+		{"at limit", strings.Repeat("a", 128<<10), ""},
+		{"empty", "", e.CodeProvenanceMissing},
+		{"invalid UTF-8", "checksum\n\xff", e.CodeVerifyFailed},
+		{"oversize", strings.Repeat("a", 128<<10+1), e.CodeVerifyFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, n, opts := buildKitPrivateFixture(t)
+			n.ArtifactPath = "out/" + member
+			opts.CollectImagerInventory = true
+			runtime := &recordingPackerRuntime{run: func(_ io.Reader, out, _ io.Writer, args []string) error {
+				var name, body string
+				switch strings.Join(args, " ") {
+				case "cp producer:/src/out/qcow-imager.efi.manifest -":
+					name, body = member+".manifest", tc.report
+				case "cp producer:/src/out/qcow-imager.efi -":
+					name, body = member, "EFI"
+				default:
+					t.Fatalf("unexpected collection %v", args)
+				}
+				tw := tar.NewWriter(out)
+				if err := tw.WriteHeader(&tar.Header{Name: name, Size: int64(len(body)), Mode: 0o644}); err != nil {
+					return err
+				}
+				if _, err := io.WriteString(tw, body); err != nil {
+					return err
+				}
+				return tw.Close()
+			}}
+			transport := &buildKitTransport{root: t.TempDir(), resources: &packerContainerResources{runtime: runtime}, limit: 1 << 20}
+			err := transport.collect(t.Context(), opts, n, "producer")
+			if tc.want != "" {
+				if code(err) != tc.want || transport.imagerInventory != "" {
+					t.Fatalf("got %v, want %s without inventory", err, tc.want)
+				}
+				return
+			}
+			if err != nil || transport.imagerInventory != tc.report {
+				t.Fatalf("inventory=%q, error=%v", transport.imagerInventory, err)
+			}
+			raw, err := os.ReadFile(artifactHostPath(opts, n))
+			if err != nil || string(raw) != "EFI" {
+				t.Fatalf("wrong output bytes %q: %v", raw, err)
+			}
+		})
+	}
+}
+
 func TestBuildKitDeclaredExport(t *testing.T) {
-	for _, kind := range []string{"exact", "foreign", "oversized", "canceled"} {
+	for _, kind := range []string{"exact", "replaced", "foreign", "oversized", "canceled"} {
 		t.Run(kind, func(t *testing.T) {
 			_, n, opts := buildKitPrivateFixture(t)
 			root := t.TempDir()
@@ -415,6 +476,7 @@ func TestBuildKitDeclaredExport(t *testing.T) {
 			if err := transportarchive.Pack(t.Context(), archive, root, []string{member}); err != nil {
 				t.Fatal(err)
 			}
+			transportRoot := t.TempDir()
 			runtime := &recordingPackerRuntime{run: func(_ io.Reader, out, _ io.Writer, args []string) error {
 				if strings.Join(args, " ") != "cp producer:/src/out/image.tar -" {
 					t.Fatalf("unexpected collection %v", args)
@@ -425,9 +487,16 @@ func TestBuildKitDeclaredExport(t *testing.T) {
 				}
 				defer f.Close()
 				_, err = io.Copy(out, f)
+				if err == nil && kind == "replaced" {
+					export := filepath.Join(transportRoot, "export.tar")
+					if err := os.Rename(export, export+".original"); err != nil {
+						return err
+					}
+					return os.WriteFile(export, []byte("substituted export"), 0o600)
+				}
 				return err
 			}}
-			transport := &buildKitTransport{root: t.TempDir(), resources: &packerContainerResources{runtime: runtime}, limit: 1 << 20}
+			transport := &buildKitTransport{root: transportRoot, resources: &packerContainerResources{runtime: runtime}, limit: 1 << 20}
 			if kind == "oversized" {
 				transport.limit = 1
 			}
@@ -438,7 +507,7 @@ func TestBuildKitDeclaredExport(t *testing.T) {
 				cancel()
 			}
 			err := transport.collect(ctx, opts, n, "producer")
-			if kind == "exact" {
+			if kind == "exact" || kind == "replaced" {
 				if err != nil {
 					t.Fatal(err)
 				}

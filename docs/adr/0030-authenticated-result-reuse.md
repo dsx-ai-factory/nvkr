@@ -2,7 +2,7 @@
 
 - **Decision status:** Accepted (2026-11-14)
 - **Implementation maturity:** Designed, not implemented. No reuse key, discovery, acceptance, receipt or Run
-  binding exists; see `reconciliation/README.md`.
+  binding exists.
 - **Acceptance-test maturity:** None. The test matrix below is the acceptance target for the implementing unit;
   no contract test, hosted Run or qualification result exercises reuse.
 - **Deciders:** njhensley
@@ -361,5 +361,5 @@ asserts the stable coded error.
 | 56 | Dependency-first reuse | Image reused at exactly the digest the prior chart embedded; chart candidate otherwise exact. Run once with the slot in full OCI digest format and once in `sha256-hex`; separately, with an aggregate image whose index digest the chart embeds; as a control, an aggregate binding whose embedded value is one child's manifest digest | Image and chart both reused; chart receipt issued; the normalized embedded digest equals the reused image's manifest digest, or its index digest for the aggregate; control: chart `incompatible` |
 | 57 | Two-slot partial mismatch | Chart with two image slots; one image reused at its embedded digest, the other reused at a different digest; separately, the other image executes; each case with the mismatch in either slot | Chart `incompatible`, no chart receipt, and executes against each current image digest; the matching image's own reuse is unaffected |
 
-Rows 2, 32, 33, 37–48 and 51 also need one hosted development Run before reconciliation may claim the path was
+Rows 2, 32, 33, 37–48 and 51 also need one hosted development Run before claiming the path was
 externally exercised. No qualified or production claim follows from these tests.

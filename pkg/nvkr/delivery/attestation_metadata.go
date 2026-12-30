@@ -109,7 +109,7 @@ func requirePreparedEvidence(root PublicationRoot) error {
 // opened; evidence layers are bounded by the existing metadata reader.
 func copyAttestationControls(ctx context.Context, writer layoutWriter, source string, object PublishedObject) error {
 	var controls []Descriptor
-	if object.Output != nil && object.Output.ImageIndex != nil {
+	if hasIndexOutput(object.Output) {
 		var err error
 		controls, _, err = imageIndexMetadata(ctx, source, object)
 		if err != nil {

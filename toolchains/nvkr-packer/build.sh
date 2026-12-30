@@ -157,6 +157,25 @@ if [[ "${nightly}" -eq 1 ]]; then
   ' "${packer_lock}" >/dev/null
 fi
 
+# shellcheck source=toolchains/nvkr-packer/ubuntu-sources.sh
+source "${here}/ubuntu-sources.sh"
+ubuntu_source="${NVKR_UBUNTU_SOURCE:-snapshot}"
+case "${ubuntu_source}" in
+  snapshot) ;;
+  archive)
+    [[ "${diagnostic_local}" -eq 1 && "${nightly}" -eq 0 && -z "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]] || {
+      echo 'archive mode requires --diagnostic-local, refuses --nightly and snapshot mirror overrides' >&2; exit 1;
+    }
+    echo 'WARNING: live Ubuntu archive; non-reproducible diagnostic image, forbidden for release or production' >&2
+    ;;
+  *) echo 'unsupported Ubuntu source mode' >&2; exit 1 ;;
+esac
+if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
+  nvkr_validate_ubuntu_snapshot_base "${NVKR_UBUNTU_SNAPSHOT_BASE_URL}"
+  export NVKR_UBUNTU_SNAPSHOT_BASE_URL
+  echo 'snapshot mirror override in use' >&2
+fi
+
 if [[ "${check_only}" -eq 1 ]]; then
   echo "Packer toolchain source lock is valid"
   exit 0
@@ -204,15 +223,29 @@ if [[ -n "${NVKR_BUILD_CA_BUNDLE:-}" ]]; then
   build_inputs+=(--secret "id=nvkr_ca_bundle,src=${NVKR_BUILD_CA_BUNDLE}")
 fi
 
+if [[ -n "${NVKR_UBUNTU_SNAPSHOT_BASE_URL:-}" ]]; then
+  build_inputs+=(--secret "id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL")
+fi
+
 uid="$(id -u)"
 gid="$(id -g)"
 identity_dir=""
 image_archive=""
+build_context=""
 cleanup_identity() {
   local cleanup_status=0
   if [[ -n "${identity_dir}" ]]; then
     if [[ -n "${image_archive}" ]] && ! rm -f -- "${image_archive}"; then
       cleanup_status=1
+    fi
+    if [[ -n "${build_context}" ]]; then
+      if ! rm -f -- "${build_context}/Dockerfile" "${build_context}/ubuntu-sources.sh" \
+        "${identity_dir}/source/apt-stall.patch" "${identity_dir}/source/signed-repository.patch"; then
+        cleanup_status=1
+      fi
+      if ! rmdir -- "${build_context}" "${identity_dir}/source/toolchains" "${identity_dir}/source"; then
+        cleanup_status=1
+      fi
     fi
     if ! rm -f -- "${identity_dir}/passwd" "${identity_dir}/group"; then
       cleanup_status=1
@@ -255,6 +288,35 @@ case "${runtime##*/}" in
     exit 1
     ;;
 esac
+
+# Mirror the catalog's admitted patch list and order. Contract tests bind these
+# exact hashes to both runtime producers; no YAML parser or host Go is required.
+# Apply only authenticated copies in private scratch, never to the checkout.
+command -v git >/dev/null 2>&1 || { echo 'git is required' >&2; exit 1; }
+build_context="${identity_dir}/source/toolchains/nvkr-packer"
+mkdir -p "${build_context}"
+cp "${here}/Dockerfile" "${here}/ubuntu-sources.sh" "${build_context}/"
+while read -r patch_digest patch_name; do
+  patch_copy="${identity_dir}/source/${patch_name}"
+  cp "${here}/../../inputs/catalogs/tools/packer-runtime/patches/${patch_name}" "${patch_copy}"
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual_digest="$(sha256sum "${patch_copy}" | cut -d' ' -f1)"
+  else
+    actual_digest="$(shasum -a 256 "${patch_copy}" | cut -d' ' -f1)"
+  fi
+  [[ "${actual_digest}" == "${patch_digest}" ]] || {
+    echo "runtime patch hash mismatch: ${patch_name}" >&2; exit 1;
+  }
+  (
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+    export GIT_CEILING_DIRECTORIES="${identity_dir}"
+    git -C "${identity_dir}/source" -c core.hooksPath=/dev/null apply \
+      --no-index --whitespace=error-all "${patch_copy}"
+  )
+done <<'PATCHES'
+a2e2757b6121f6b5f308566cc386edcd918068a83d3ab9bed6d8882fa340d6ac apt-stall.patch
+e4c01c09bc2a5a067634b5ecbdf66471ded049e9318dcb56ed8fc6bd7772c04e signed-repository.patch
+PATCHES
 
 base_image="$(jq -r '.baseImage' "${lock}")"
 download_image="$(jq -r '.downloadImage' "${lock}")"
@@ -325,6 +387,7 @@ build_command+=(
   --build-arg "BASE_IMAGE=${base_image}" \
   --build-arg "DOWNLOAD_IMAGE=${download_image}" \
   --build-arg "UBUNTU_SNAPSHOT=${snapshot}" \
+  --build-arg "UBUNTU_SOURCE=${ubuntu_source}" \
   --build-arg "PACKER_VERSION=${packer_version}" \
   --build-arg "PACKER_ARCHIVE_SHA256=${packer_digest#sha256:}" \
   --build-arg "PACKER_BINARY_SHA256=${packer_binary_digest#sha256:}" \
@@ -339,7 +402,7 @@ build_command+=(
   --build-arg "NFPM_VERSION=${nfpm_version}" \
   --build-arg "NFPM_ARCHIVE_SHA256=${nfpm_digest#sha256:}" \
   --build-arg "NFPM_BINARY_SHA256=${nfpm_binary_digest#sha256:}" \
-  --file "${here}/Dockerfile" \
+  --file "${build_context}/Dockerfile" \
   --tag "${tag}")
 
 # Helm and ORAS are shared preparation/transport tools, not separate images.
@@ -350,7 +413,7 @@ for tool in helm oras; do
     --build-arg "${prefix}_ARCHIVE_SHA256=$(jq -r --arg tool "${tool}" --arg arch "${arch}" '.[$tool].archives[$arch] | ltrimstr("sha256:")' "${lock}")"
     --build-arg "${prefix}_BINARY_SHA256=$(jq -r --arg tool "${tool}" --arg arch "${arch}" '.[$tool].binaries[$arch] | ltrimstr("sha256:")' "${lock}")")
 done
-build_command+=("${here}")
+build_command+=("${build_context}")
 
 if [[ "${runtime##*/}" == docker ]]; then
   if "${build_command[@]}" >"${image_archive}"; then
@@ -453,6 +516,7 @@ fi
   command -v git >/dev/null
   command -v go >/dev/null
   command -v gpg >/dev/null
+  command -v reprepro >/dev/null
   command -v gzip >/dev/null
   command -v make >/dev/null
   command -v crane >/dev/null

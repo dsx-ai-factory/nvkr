@@ -86,7 +86,7 @@ func TestPinnedToolRunArgsAreFixed(t *testing.T) {
 		"docker": invocation("--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())),
 		"podman": invocation("--user", "0:0"),
 	} {
-		got := pinnedToolRunArgs(node, runtimeName, "nvkr-1", "/private/tool", "aicr", "/private/inputs", "/private/out")
+		got := pinnedToolRunArgs(node, runtimeName, "nvkr-1", "/private/tool", "aicr", "/private/inputs", "/private/out", "")
 		if !slices.Equal(got, want) {
 			t.Fatalf("%s pinned tool invocation\n got %q\nwant %q", runtimeName, got, want)
 		}

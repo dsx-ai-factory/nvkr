@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/tekton"
 )
 
@@ -19,6 +20,10 @@ func admitReferenceInvocation(candidate, current string) error {
 	// Tekton has no admitted retry reuse. The complete UID-bound invocation
 	// must match; authentication remains with the selected provider and signer.
 	if candidate == current && tekton.ValidateInvocation(current) == nil {
+		return nil
+	}
+	// A local profile Run has one run-wide invocation and no retry reuse.
+	if candidate == current && provenance.ValidateLocalInvocation(current) == nil {
 		return nil
 	}
 	parse := func(raw string) (string, uint64, bool) {

@@ -24,40 +24,37 @@ import (
 )
 
 func TestPublicCommandPresentationCoverage(t *testing.T) {
-	var leaves []string
-	canonicalDiagnostics := 0
-	var visit func([]*cli.Command, string)
-	visit = func(commands []*cli.Command, parent string) {
+	foundLeaf := false
+	var visit func([]*cli.Command, string, bool)
+	visit = func(commands []*cli.Command, parent string, parentHidden bool) {
 		for _, command := range commands {
-			if command.Hidden {
-				continue
-			}
 			name := strings.TrimSpace(parent + " " + command.Name)
+			hidden := parentHidden || command.Hidden
 			if len(command.Subcommands) > 0 {
-				visit(command.Subcommands, name)
+				visit(command.Subcommands, name, hidden)
 				continue
 			}
-			leaves = append(leaves, name)
-			flags := make(map[string]bool)
-			for _, flag := range command.Flags {
-				for _, name := range flag.Names() {
-					flags[name] = true
-				}
+			// TestInterfaceConventions checks both flags on every public leaf.
+			if !hidden {
+				foundLeaf = true
+				continue
 			}
-			if name == "run check-artifacts" || name == "run qualify" || name == "run qualify-local" || name == "validate" {
-				// Qualification and validation diagnostics retain their canonical JSON contracts.
-				canonicalDiagnostics++
-				if flags["ui"] || flags["no-color"] {
-					t.Errorf("canonical diagnostic command %s unexpectedly offers presentation flags", name)
+			// The deprecated alias retains presentation flags for existing callers.
+			if name == "catalog source-pin" {
+				continue
+			}
+			for _, flag := range command.Flags {
+				for _, key := range flag.Names() {
+					if key == "ui" || key == "no-color" {
+						t.Errorf("hidden command %s has public presentation flag --%s", name, key)
+					}
 				}
-			} else if !flags["ui"] || !flags["no-color"] {
-				t.Errorf("public command %s has no presentation flags", name)
 			}
 		}
 	}
-	visit(newApp().Commands, "")
-	if len(leaves) != 36 || canonicalDiagnostics != 4 {
-		t.Fatalf("public coverage changed: %d leaves, %d canonical diagnostic commands: %v", len(leaves), canonicalDiagnostics, leaves)
+	visit(newApp().Commands, "", false)
+	if !foundLeaf {
+		t.Fatal("found no public leaf commands")
 	}
 }
 

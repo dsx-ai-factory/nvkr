@@ -30,7 +30,7 @@ func LoadDefinition(ctx context.Context, path string) (Definition, error) {
 	if err := decodeStrict(raw, "definition", &definition); err != nil {
 		return Definition{}, err
 	}
-	if err := definition.Validate(); err != nil {
+	if err := definition.ValidateAuthored(); err != nil {
 		return Definition{}, err
 	}
 	return definition, nil

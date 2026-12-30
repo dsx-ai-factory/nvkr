@@ -109,9 +109,7 @@ func renderGitHub(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 			bundle.Files[path] = raw
 		}
 		bundle.Files[bundle.WorkflowPath] = entry
-		if err := addGitHubScriptIndex(plan, bundle.Files); err != nil {
-			return nil, err
-		}
+		addGitHubNavigationHeader(bundle.Files)
 		data := bundle.githubActionData
 		bundle = newGeneratedBundle(EngineGitHub, githubLayoutFor(plan), bundle.Files, bundle.PlanDigest)
 		bundle.githubActionData = data
@@ -157,8 +155,14 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	if plan.Environment.Tekton != nil {
 		return nil, e.New(e.CodeEngineCapability, "Tekton execution policy cannot be lowered to GitHub")
 	}
+	if err := admitGenerationEnvironment(plan, EngineGitHub); err != nil {
+		return nil, err
+	}
 	if len(plan.Environment.Runtime.NativeToolchains) != 0 {
 		return nil, e.New(e.CodeEngineCapability, "native toolchain bundle execution is local-only")
+	}
+	if err := admitReleaseExports(plan, EngineGitHub); err != nil {
+		return nil, err
 	}
 	if err := plan.Validate(); err != nil {
 		return nil, err
@@ -216,13 +220,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	if err != nil {
 		return nil, err
 	}
-	bootstrapJobs := map[string]string{}
-	for _, node := range plan.Graph.Nodes {
-		node, err := plan.GitHubExecutionFor(node)
-		if err != nil {
-			return nil, err
-		}
-		bootstrapJobs[node.RunsOn] = "build-runner-" + shortStableName(node.RunsOn)
+	bootstrapJobs, err := githubBootstrapJobs(plan)
+	if err != nil {
+		return nil, err
 	}
 
 	var body bytes.Buffer
@@ -288,7 +288,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if plan.Environment.GitHubRuntimePlan && runner == sortedKeys(bootstrapJobs)[0] {
 			writeGitHubRuntimeInputsUpload(&body, plan, actions)
 		}
-		actions.writeUploadStep(&body, plan, "NVKR runner", "nvkr-exec-"+shortStableName(runner), "nvkr-exec")
+		actions.writeUploadStep(&body, plan, "NVKR runner", githubRunnerArtifact(runner), "nvkr-exec")
 	}
 	preflightJobs, err := githubImagePreflightJobs(plan)
 	if err != nil {
@@ -307,7 +307,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			return nil, e.Wrap(e.CodeTimeout, err, "GitHub factory rendering canceled")
 		}
 		jobID := stage.ID
-		needs := uniqueSorted(append(stage.needs(artifacts, nodeJobs, bootstrapJobs[node.RunsOn]), preflightJobs...))
+		needs := uniqueSorted(append(stage.needs(artifacts, nodeJobs, githubBootstrapID(node.RunsOn)), preflightJobs...))
 		fmt.Fprintf(&body, "  %s:\n", jobID)
 		fmt.Fprintf(&body, "    name: %s\n", yamlSingle(stage.Name))
 		fmt.Fprintf(&body, "    runs-on: %s\n", yamlSingle(node.RunsOn))
@@ -326,7 +326,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		}
 		fmt.Fprintf(&body, "    needs: [%s]\n", strings.Join(needs, ", "))
 		fmt.Fprintf(&body, "    if: %s\n", stage.condition(plan, preflightJobs...))
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			fmt.Fprintf(&body, "    environment: %s\n", yamlSingle(githubARCEnvironmentFor(plan)))
 		}
 		if githubProtectedPublication(plan, node) {
@@ -356,7 +356,13 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			if err != nil {
 				return nil, err
 			}
-			env["NVKR_S3_ROLE_ARN"] = "${{ vars['" + strings.TrimPrefix(destination.S3.RoleRef, "github:") + "'] }}"
+			env["NVKR_S3_ROLE_ARN"] = objectRoleExpression(destination)
+			if owner := objectBucketOwnerExpression(destination); owner != "" {
+				env[ObjectBucketOwnerEnv] = owner
+			}
+			if token := bootReaderTokenExpression(destination); token != "" {
+				env[BootReaderTokenEnv] = token
+			}
 		}
 		if len(env) > 0 {
 			fmt.Fprintln(&body, "    env:")
@@ -368,7 +374,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if err := writeGitHubPlatformCheck(&body, plan, node.RunsOn); err != nil {
 			return nil, err
 		}
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			check := githubKVMAccessCheck()
 			fmt.Fprintf(&body, "      - name: %s\n        timeout-minutes: %d\n        run: |-\n", check.Name, check.TimeoutMinutes)
 			for _, line := range strings.Split(check.Run, "\n") {
@@ -376,9 +382,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			}
 		}
 		actions.writeCheckoutStep(&body)
-		actions.writeDownloadStep(&body, "NVKR runner", "nvkr-exec-"+shortStableName(node.RunsOn), githubHelperDownloadPath(plan))
-		// upload-artifact/download-artifact do not preserve the execute bit, so the helper
-		// arrives non-executable. Restore it in a dedicated step IMMEDIATELY after the helper
+		actions.writeDownloadStep(&body, "NVKR runner", githubRunnerArtifact(node.RunsOn), githubHelperDownloadPath(plan))
+		// The private transfer writes verified bytes without the execute bit.
+		// Restore it in a dedicated step IMMEDIATELY after the helper
 		// download, before ANY ./nvkr-exec invocation: the input Restore steps below are
 		// themselves helper invocations, so a chmod folded into the later Execute step leaves
 		// every input-bearing job failing at its first Restore.
@@ -402,19 +408,16 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "prepare-images", "stage", stage.ID))
 		}
 		if stage.DiskOutput != "" {
+			if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
+				writeStagedDiskPreflight(&body)
+			}
 			fmt.Fprintf(&body, "      - name: %s\n        id: run-disk\n", yamlSingle(stage.Name))
 			if minutes := githubDiskStepTimeoutMinutes(stage); minutes != 0 {
 				fmt.Fprintf(&body, "        timeout-minutes: %d\n", minutes)
 			}
 			fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "run-disk", "output", stage.DiskOutput))
-			writeGitHubPackerDiagnosticStep(&body, plan, stage, actions)
-			if githubDiskInspectionRequired(plan, stage.DiskOutput) {
-				// Diagnostics are short-lived descriptions, never planned evidence
-				// carriers. Preserve them even when the live inspection fails.
-				diagnostic := githubInspectionDiagnosticStep(plan, actions, stage.DiskOutput)
-				fmt.Fprintf(&body, "      - name: %s\n        uses: %s\n        if: %s\n        continue-on-error: %t\n        timeout-minutes: %d\n        with:\n          name: %s\n          path: %s\n          include-hidden-files: %s\n          if-no-files-found: %s\n          retention-days: %s\n",
-					diagnostic.Name, diagnostic.Uses, diagnostic.If, diagnostic.ContinueOnError, diagnostic.TimeoutMinutes,
-					yamlSingle(diagnostic.With["name"]), yamlSingle(diagnostic.With["path"]), diagnostic.With["include-hidden-files"], diagnostic.With["if-no-files-found"], diagnostic.With["retention-days"])
+			if !plan.debianPublicationTarget(stage.DiskOutput) {
+				writeGitHubPackerDiagnosticStep(&body, plan, stage, actions)
 			}
 			if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
 				fmt.Fprintln(&body, "      - name: Stage disk at destination by digest\n        id: stage-disk\n        timeout-minutes: 35\n        env:")
@@ -423,6 +426,17 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 				}
 				fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "stage-disk", "output", stage.DiskOutput))
 			}
+			for _, member := range stage.Nodes {
+				writeGitHubOutputSteps(&body, plan, member, artifacts, nodeJobs, actions)
+			}
+			continue
+		}
+		if stage.RuntimeGroup != "" {
+			minutes, err := githubStageTimeoutMinutes(stage)
+			if err != nil {
+				return nil, err
+			}
+			fmt.Fprintf(&body, "      - name: %s\n        id: run-runtime\n        timeout-minutes: %d\n        run: %s\n", yamlSingle(stage.Name), minutes, githubRunnerCommand(plan, "run-runtime", "stage", stage.ID))
 			for _, member := range stage.Nodes {
 				writeGitHubOutputSteps(&body, plan, member, artifacts, nodeJobs, actions)
 			}
@@ -467,7 +481,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			if err != nil {
 				return nil, err
 			}
-			if bootstrapJobs[runner] == "" {
+			if bootstrapJobs[githubBootstrapRunner(runner)] == "" {
 				return nil, e.New(e.CodeEngineCapability, "build-only finalizer has no matching native helper")
 			}
 			runsOn = runner
@@ -492,12 +506,15 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			}
 		}
 		writeGitHubPermissions(&body, githubFinalizerPermissions(plan))
+		if len(githubHostedReleaseExports(plan)) > 0 {
+			fmt.Fprintln(&body, "    outputs:\n      release: ${{ steps.release-reference.outputs.reference }}")
+		}
 		fmt.Fprintln(&body, "    steps:")
 		if err := writeGitHubPlatformCheck(&body, plan, runner); err != nil {
 			return nil, err
 		}
 		actions.writeCheckoutStep(&body)
-		actions.writeDownloadStep(&body, "NVKR runner", "nvkr-exec-"+shortStableName(runner), githubHelperDownloadPath(plan))
+		actions.writeDownloadStep(&body, "NVKR runner", githubRunnerArtifact(runner), githubHelperDownloadPath(plan))
 		writeGitHubPrepareHelperStep(&body, plan)
 		if err := writeGitHubFinalizerRestoreSteps(&body, plan, nodeJobs); err != nil {
 			return nil, err
@@ -513,6 +530,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		if githubQualificationHandoffEnabled(plan) {
 			writeGitHubQualificationHandoffStep(&body, plan, actions)
 		}
+		if len(githubHostedReleaseExports(plan)) > 0 {
+			step := githubExportReferenceStep(plan)
+			fmt.Fprintf(&body, "      - name: %s\n        id: %s\n        run: %s\n", step.Name, step.ID, step.Run)
+		}
 		summary := githubRunEndSummary(len(allNeeds))
 		if len(needsProjection.Collectors) != 0 {
 			summary = githubCollectedRunEndSummary(len(allNeeds))
@@ -524,6 +545,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		return nil, err
 	}
 	workflow, err = shareGitHubActions(plan, workflow, actionFiles, actions)
+	if err != nil {
+		return nil, err
+	}
+	workflow, err = appendGitHubExports(plan, workflow, actions)
 	if err != nil {
 		return nil, err
 	}
@@ -545,9 +570,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		}
 	}
 	files[layout.workflowPath] = append([]byte(nil), workflow...)
-	if err := addGitHubScriptIndex(plan, files); err != nil {
-		return nil, err
-	}
+	addGitHubNavigationHeader(files)
 	if !plan.Environment.GitHubExecutionPartitions {
 		if err := validateGitHubWorkflowSize(files[layout.workflowPath]); err != nil {
 			return nil, err
@@ -743,7 +766,7 @@ func githubRuntimeInputPaths() []string {
 }
 
 func githubRuntimeGenerationCommand(plan *Plan) string {
-	command := strings.TrimSuffix(generationCommand(plan, EngineGitHub), " --check") + " --runtime"
+	command := strings.TrimSuffix(generationCommand(plan, EngineGitHub), " --check") + " --runtime-plan"
 	if plan.Environment.GitHubRuntimeSource != nil {
 		command += ` --source-commit "$NVKR_RUNTIME_SOURCE_COMMIT"`
 	}
@@ -821,17 +844,20 @@ func releasedGeneratorBuild(info *debug.BuildInfo, ok bool) bool {
 // githubRunnerModule is the module that owns nvkrRunnerPackage.
 var githubRunnerModule = strings.TrimSuffix(nvkrRunnerPackage, "/cmd/nvkr")
 
+// Do not let go install silently switch away from setup-go's selected toolchain.
+const githubRunnerBuildEnv = "GOTOOLCHAIN=local CGO_ENABLED=0"
+
 // githubRunnerHelperEnvironment is the build environment of one bootstrap's
 // runner: native, or the exact Linux platform of a native hosted runner route.
 func githubRunnerHelperEnvironment(plan *Plan, runner string) (string, error) {
 	if len(plan.Environment.GitHubRunners) == 0 {
-		return "CGO_ENABLED=0", nil
+		return githubRunnerBuildEnv, nil
 	}
 	platform, err := authored.GitHubRunnerPlatform(githubBootstrapRunner(runner))
 	if err != nil {
 		return "", err
 	}
-	return "CGO_ENABLED=0 GOOS=linux GOARCH=" + strings.TrimPrefix(platform, "linux/"), nil
+	return githubRunnerBuildEnv + " GOOS=linux GOARCH=" + strings.TrimPrefix(platform, "linux/"), nil
 }
 
 // githubRunnerInstallCommand builds the runner from the checkout's NVKR source,
@@ -1033,7 +1059,7 @@ func githubDispatchCondition(plan *Plan) string {
 	}
 	refs := []string{"github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"}
 	for _, branch := range plan.Environment.GitHubDispatchBranches {
-		refs = append(refs, "github.ref == 'refs/heads/"+branch+"'")
+		refs = append(refs, "github.ref == "+githubExpressionString("refs/heads/"+branch))
 	}
 	return "github.event_name == 'workflow_dispatch' && (" + strings.Join(refs, " || ") + ")"
 }

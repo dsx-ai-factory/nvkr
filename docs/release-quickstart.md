@@ -69,14 +69,16 @@ bin/nvkr release pull --reference "$RELEASE_REF" \
 
 The destination contains the selected format's files: executable bundle members, a QCOW2 disk, a Helm chart
 archive, an OCI image layout, or an APT repository tree. See the [output format table](release-navigation.md#pull-an-output)
-for exact filenames and layout. For example, if the listing includes `nvkectl-linux-arm64`:
+for exact filenames and layout. For example, if the listing includes the `nvkectl` index:
 
 ```sh
 bin/nvkr release pull --reference "$RELEASE_REF" \
-  --output nvkectl-linux-arm64 --out ./nvkectl-linux-arm64
+  --output nvkectl --out ./nvkectl
 ```
 
-This creates `./nvkectl-linux-arm64/nvkectl` with its recorded permission mode. For every format, `--out` is
+This creates `./nvkectl/linux-amd64/nvkectl-module-tags` and
+`./nvkectl/linux-arm64/nvkectl-module-tags` with their recorded permission modes. The member name follows
+the selected component. For every format, `--out` is
 required, must not already exist, and needs an existing parent directory. The command does not install or
 execute the files, and it does not select a platform automatically. An aggregate image includes all its
 declared platforms. A disk retains its plain or declared LUKS2-encrypted QCOW2 bytes; pulling does not decrypt it.
@@ -100,7 +102,7 @@ policy; do not derive accepted identities from an untrusted candidate merely to 
 : "${COSIGN_DIGEST:?Set the independently trusted cosign SHA-256 digest}"
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST"
 ```
 
@@ -111,7 +113,7 @@ with `--scope authenticity`:
 ```sh
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope authenticity \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST"
 ```
 
@@ -119,12 +121,11 @@ Authenticity verifies the root and every required output's signatures and produc
 required signed SBOMs and their metadata membership. Its result explicitly reports
 `payloadIntegrityVerified: false`: **authenticity verified; payload integrity not checked**. It cannot
 authorize payload export or exact-input matching. Both scopes enforce the selected disk-evidence minimum;
-`--minimum-disk-evidence packages` requires a signed installed-package inventory or
-strict reconciliation for every disk member; `strict` requires reconciled evidence.
-The default `build-provenance-v1` also accepts producer-only evidence. Maintained
-disks currently remain producer-only pending refreshed inspector appliances and
-measured pins; LUKS2 will retain that scope after activation. A Release containing them fails a
-packages or strict minimum. Authenticity does not inspect the disk itself. Neither
+`--minimum-disk-evidence guest-inventory-v1` requires signed guest inventory for every
+disk member, including LUKS2. The default `build-provenance-v1` also accepts producer-only
+evidence. Maintained disks select guest inventory; historical producer-only Releases fail
+the guest-inventory minimum. The retired `packages` and `strict` minima are rejected for
+pipeline-attested verification. Authenticity does not inspect the disk itself. Neither
 scope provides qualification or the capability-gated full `release` scope.
 
 To export the verified held closure, also supply the exact producing inputs and
@@ -139,7 +140,7 @@ Run; use a fresh directory:
 : "${VERIFIED_LAYOUT:?Set a fresh output directory}"
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --definition "$PRODUCING_DEFINITION" --environment "$PRODUCING_ENVIRONMENT" \
   --plan "$PRODUCING_PLAN" --expected-invocation "$EXPECTED_INVOCATION" \
@@ -174,20 +175,19 @@ See [release navigation](release-navigation.md) for local layouts and inspection
 
 The NVKE GPU-site product path uses one composite Release built from the family Definitions. The
 [working Definitions and GPU system matrix](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#working-definitions-for-an-nvke-gpu-site)
-list each family's outputs and the disk and AICR bundle for GB200, GB300 and VR200. NVKE `v0.23.0`, the
+list each family's outputs and the disk and AICR bundle for GB200, GB300 and VR200. NVKE `v0.25.0-rc.6`, the
 version `main` pins, takes its management-plane inputs from the core member. The composite also supplies
-PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this 83-output
-composite description, including those charts, is outside the
-[recorded acceptance scope](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-26.md#hosted-gpu-site-publication).
+PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this
+composite description, including those charts, has not been established.
 
 The [GPU site composite](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#gpu-site-composite)
 publishes every family output under one reference; `qcow-imager.efi` and the GPU stack still come
-separately, as in the steps below. The [accepted hosted publication proof](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-26.md#hosted-gpu-site-publication)
-for [#342](https://github.com/dsx-ai-factory/nvkr/issues/342) is the November 6 composite Run,
-attempt 2, with 83 outputs under one signed root. It covers that exact candidate; a fresh Run is
+separately, as in the steps below. The accepted hosted publication proof
+for [#342](https://github.com/dsx-ai-factory/nvkr/issues/342) is the [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2),
+with 83 outputs under one signed root. It covers that exact candidate; a fresh Run is
 not required for this proof. [#352](https://github.com/dsx-ai-factory/nvkr/issues/352) is the next
-independent consumer verification step. The record keeps later-candidate execution, published-disk
-guest boots and site installation outside that acceptance scope.
+independent consumer verification step. Later-candidate execution, published-disk
+guest boots and site installation remain outside that acceptance scope.
 
 ### Get the inputs from NVKR
 
@@ -206,8 +206,8 @@ guest boots and site installation outside that acceptance scope.
    bin/nvkr release export --reference "$RELEASE_REF" > nvkr-release.json
    ```
 
-4. **Pull `nvkectl` and the node disks** you need. The core member has `nvkectl` (AMD64) and
-   `nvkectl-linux-arm64`. A disk pull writes `<output-name>.qcow2`. For AMD64 management nodes on Ubuntu 26.04:
+4. **Pull `nvkectl` and the node disks** you need. The core member has one `nvkectl` index
+   with AMD64 and ARM64 children. A disk pull writes `<output-name>.qcow2`. For AMD64 management nodes on Ubuntu 26.04:
 
    ```sh
    bin/nvkr release pull --reference "$RELEASE_REF" --output nvkectl --out ./nvkectl
@@ -216,8 +216,13 @@ guest boots and site installation outside that acceptance scope.
    ```
 
    Pull from the same reference you verified in step 2: `release pull` checks each payload against its
-   Release but does not check the signer. Put the pulled `./nvkectl/nvkectl` first on `PATH`, or set
-   `NVKECTL` to it, so the stages below and `nvke-deploy.sh` use this CLI.
+   Release but does not check the signer. Select the CLI for the bootstrap host (use `linux-arm64` on ARM64):
+
+   ```sh
+   export NVKECTL="$PWD/nvkectl/linux-amd64/nvkectl-module-tags"
+   ```
+
+   Use `"$NVKECTL"` wherever the linked stages call `nvkectl`; `nvke-deploy.sh` reads this variable.
 
    GB200 workers use the Ubuntu 24.04 ARM64 disk, `nvke-node-image-ubuntu24-arm64` or
    `nvke-node-fde-ubuntu24-arm64`, contributed by the Ubuntu 24.04 disks member of the same composite
@@ -227,39 +232,39 @@ guest boots and site installation outside that acceptance scope.
 
 ### Install with NVKE
 
-Each stage links the NVKE `v0.23.0` page that owns it. Run them from an NVKE checkout at that tag.
+Each stage links the NVKE `v0.25.0-rc.6` page that owns it. Run them from an NVKE checkout at that tag.
 
-1. [Plan the installation](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/plan-installation.md).
-2. [Serve the disk over HTTP(S)](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/build-node-images.md#serve-the-boot-artifacts-over-https).
+1. [Plan the installation](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/operate/plan-installation.md).
+2. [Serve the disk over HTTP(S)](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/operate/build-node-images.md#serve-the-boot-artifacts-over-https).
    NVKR does not build the `qcow-imager.efi` that writes the disk; take it from your NICo site.
-3. [Prepare the management nodes](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/prepare-nodes.md).
-4. [Bootstrap the management cluster](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/bootstrap-management-cluster.md). `nvkectl bootstrap
+3. [Prepare the management nodes](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/operate/prepare-nodes.md).
+4. [Bootstrap the management cluster](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/operate/bootstrap-management-cluster.md). `nvkectl bootstrap
    site -f sitespec.yaml --release nvkr-release.json` takes the CAPNICo image from the core member; its `--arch` defaults to the
    bootstrap host's architecture. Run the later stages with the `<CLUSTER_NAME>.kubeconfig` the bootstrap
    writes.
 5. Give the cluster a default StorageClass; the bootstrap installs none
-   ([troubleshooting](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/troubleshoot.md?plain=1#L255-L259)). The services member's
+   ([troubleshooting](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/operate/troubleshoot.md?plain=1#L255-L259)). The services member's
    `local-path-provisioner` chart can supply one for one architecture.
-6. [Install Cluster API](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/get-started/local-site.md#install-the-management-plane) at the version NVKE
+6. [Install Cluster API](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/get-started/local-site.md#install-the-management-plane) at the version NVKE
    pins. `clusterctl init` reads the provider releases from GitHub; a local repository in the core member is
    pending [#324](https://github.com/dsx-ai-factory/nvkr/issues/324).
-7. [Install the management plane](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/site-bootstrap/deploy-repository.md) with
+7. [Install the management plane](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/site-bootstrap/deploy-repository.md) with
    `deploy/nvke-deploy.sh install --deploy-path deploy/nico --sitespec sitespec.yaml --stack-config stack-config.json --release nvkr-release.json`.
    NVKE refuses a release without
    `controller-profiles`
-   ([troubleshooting](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/troubleshoot.md?plain=1#L249-L253)). The core member
+   ([troubleshooting](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/operate/troubleshoot.md?plain=1#L249-L253)). The core member
    carries it as the same build as `nico-reference-profiles-fixture`: NVKE's reference test profiles, not fleet
    configuration. Set the stack config's `images.profiles` to your site's profile image; it replaces the image
    only after NVKE finds `controller-profiles` in the Release. If you leave `images.profiles` unset, NVKE installs
    the Release's image instead
-   ([`site.go`](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/cli/internal/deploypath/site.go#L131-L139)).
+   ([`site.go`](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/cli/internal/deploypath/site.go#L160-L168)).
    Its `nico-vms-cp` and `nico-vms-worker` profiles then appear among the controller's config profiles, and a node
    set uses one only when it names it in `configProfile`
-   ([`get_node_config_profile.go`](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/controller/internal/temporal/activities/get_node_config_profile.go#L55-L87)).
-8. [Register the image for provisioning](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/build-node-images.md#register-the-image-for-provisioning).
-9. [Create a workload cluster](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/workload-clusters/create.md).
+   ([`get_node_config_profile.go`](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/controller/internal/temporal/activities/get_node_config_profile.go#L55-L87)).
+8. [Register the image for provisioning](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/operate/build-node-images.md#register-the-image-for-provisioning).
+9. [Create a workload cluster](https://github.com/dsx-ai-factory/nvke/blob/dadd39df3fee99ce9ddd20a119b1a4e040c0968c/docs/workload-clusters/create.md).
 10. Apply the GPU stack. The
-    [GB200 Kubeflow training Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/aicr/README.md#gb200-nvke-kubeflow-training)
+    [GB200 Kubeflow training Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/accelerated-clusters/README.md#gb200-nvke-kubeflow-training)
     contributes three bundles to the composite Release. Pull the bundle for your AICR deployer from the
     same verified reference, for example the Helm bundle:
 

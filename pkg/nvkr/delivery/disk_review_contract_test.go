@@ -148,8 +148,18 @@ func TestReleaseSBOMSubjectGateRejectsSelfPinnedChanges(t *testing.T) {
 			pin := rewriteDiskPublicationRoot(t, root, inspection, func(*PublicationRoot) {})
 			owner, err := openDiskPublicationFixture(t.Context(), root, pin)
 			code, diagnostic := e.CodeVerifyFailed, "SBOM document differs from its exact release subject"
-			if strings.HasSuffix(scenario, "missing provenance") {
-				code, diagnostic = e.CodeProvenanceMissing, "disk inventory lacks an exact nvkr:dependencyScannerDigest"
+			// Structural and scanner admission can reject hostile bytes before
+			// the exact release-subject comparison. Material provenance carries
+			// no scanner claim, so its changed subject reaches that comparison.
+			switch scenario {
+			case "no subject hash":
+				diagnostic = "SBOM has an invalid stage binding"
+			case "two subject hashes":
+				code, diagnostic = e.CodeInvalidCatalog, "ambiguous duplicate hash identities"
+			case "component name":
+				code, diagnostic = e.CodeUnverifiedRef, "per-artifact SBOM subject does not equal its metadata artifact binding"
+			case "subject hash missing provenance":
+				code, diagnostic = e.CodeUnverifiedRef, "dependency inventory has no scanner pin"
 			}
 			assertRegistryCode(t, err, code)
 			if owner != nil || !strings.Contains(err.Error(), diagnostic) {

@@ -22,6 +22,7 @@ type producedExecutableReceipt struct {
 	result         ArtifactResult
 	root, relative string
 	info           os.FileInfo
+	maxBytes       int64
 }
 
 type producedExecutableReceiptView struct {
@@ -44,21 +45,20 @@ type producedExecutableArtifactView struct {
 	LivePath string         `json:"livePath,omitempty"`
 }
 
-func captureProducedExecutableReceipt(ctx context.Context, buildDigest string, node ir.Node, result ArtifactResult, opts RunOptions) (producedExecutableReceipt, error) {
-	var zero producedExecutableReceipt
+func producedExecutableLocation(node ir.Node, result ArtifactResult, opts RunOptions) (string, string, error) {
 	if result.Ref != "" || result.Packaged {
-		return zero, e.New(e.CodeVerifyFailed, "produced executable must be a raw regular file")
+		return "", "", e.New(e.CodeVerifyFailed, "produced executable must be a raw regular file")
 	}
 	var root, expected string
 	switch node.Kind {
 	case ir.KindBuild:
 		if result.Toolchain != node.Toolchain || result.BuilderType != node.BuilderType || result.Path != node.ArtifactPath {
-			return zero, e.New(e.CodeVerifyFailed, "produced executable differs from its pinned build declaration")
+			return "", "", e.New(e.CodeVerifyFailed, "produced executable differs from its pinned build declaration")
 		}
 		root, expected = privOutDir(opts, node), artifactHostPath(opts, node)
 	case ir.KindPull:
 		if result.SHA256 != node.Digest {
-			return zero, e.New(e.CodeVerifyFailed, "produced executable differs from its pinned acquisition")
+			return "", "", e.New(e.CodeVerifyFailed, "produced executable differs from its pinned acquisition")
 		}
 		root = prebuiltDir(opts, node)
 		name := node.ArtifactPath
@@ -68,23 +68,36 @@ func captureProducedExecutableReceipt(ctx context.Context, buildDigest string, n
 		var err error
 		expected, err = pathWithin(root, name)
 		if err != nil {
-			return zero, e.Wrap(e.CodeVerifyFailed, err, "locating acquired executable")
+			return "", "", e.Wrap(e.CodeVerifyFailed, err, "locating acquired executable")
 		}
 	default:
-		return zero, e.New(e.CodeVerifyFailed, "produced executable requires a build or pull")
+		return "", "", e.New(e.CodeVerifyFailed, "produced executable requires a build or pull")
 	}
 	if result.AbsPath != expected {
-		return zero, e.New(e.CodeVerifyFailed, "produced executable live path differs from its graph-derived path")
+		return "", "", e.New(e.CodeVerifyFailed, "produced executable live path differs from its graph-derived path")
 	}
 	absoluteRoot, err := filepath.Abs(root)
 	if err != nil {
-		return zero, e.Wrap(e.CodeVerifyFailed, err, "locating executable root")
+		return "", "", e.Wrap(e.CodeVerifyFailed, err, "locating executable root")
 	}
 	relative, err := filepath.Rel(absoluteRoot, expected)
 	if err != nil {
-		return zero, e.Wrap(e.CodeVerifyFailed, err, "locating produced executable")
+		return "", "", e.Wrap(e.CodeVerifyFailed, err, "locating produced executable")
 	}
-	digest, size, info, err := hashRegularBeneathContext(ctx, root, relative)
+	return root, relative, nil
+}
+
+func captureProducedExecutableReceipt(ctx context.Context, buildDigest string, node ir.Node, result ArtifactResult, opts RunOptions) (producedExecutableReceipt, error) {
+	return captureBoundedProducedExecutableReceipt(ctx, buildDigest, node, result, opts, 0)
+}
+
+func captureBoundedProducedExecutableReceipt(ctx context.Context, buildDigest string, node ir.Node, result ArtifactResult, opts RunOptions, maxBytes int64) (producedExecutableReceipt, error) {
+	var zero producedExecutableReceipt
+	root, relative, err := producedExecutableLocation(node, result, opts)
+	if err != nil {
+		return zero, err
+	}
+	digest, size, info, err := hashRegularBeneathLimitContext(ctx, root, relative, maxBytes)
 	if err != nil {
 		return zero, mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "capturing produced executable receipt"), "produced executable capture")
 	}
@@ -99,18 +112,21 @@ func captureProducedExecutableReceipt(ctx context.Context, buildDigest string, n
 	if err != nil {
 		return zero, e.Wrap(e.CodeVerifyFailed, err, "binding produced executable receipt")
 	}
-	return producedExecutableReceipt{binding: binding, result: result, root: root, relative: relative, info: info}, nil
+	return producedExecutableReceipt{binding: binding, result: result, root: root, relative: relative, info: info, maxBytes: maxBytes}, nil
 }
 
 func (receipt producedExecutableReceipt) require(ctx context.Context) error {
 	if receipt.binding == "" || receipt.info == nil {
 		return e.New(e.CodeVerifyFailed, "produced executable lacks its original receipt")
 	}
-	digest, size, info, err := hashRegularBeneathContext(ctx, receipt.root, receipt.relative)
+	digest, size, info, err := hashRegularBeneathLimitContext(ctx, receipt.root, receipt.relative, receipt.maxBytes)
 	if ctx.Err() != nil {
 		return e.Wrap(e.CodeTimeout, ctx.Err(), "produced executable revalidation canceled")
 	}
-	if err != nil || !os.SameFile(receipt.info, info) || digest != receipt.result.SHA256 || size != receipt.result.Size {
+	if err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "revalidating produced executable")
+	}
+	if !os.SameFile(receipt.info, info) || digest != receipt.result.SHA256 || size != receipt.result.Size {
 		return e.New(e.CodeVerifyFailed, "produced executable changed after receipt capture")
 	}
 	return nil

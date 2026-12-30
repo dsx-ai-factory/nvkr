@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -53,7 +54,48 @@ func CheckFrozenAuthoredInputs(ctx context.Context, plan *Plan, root string) err
 // ref. The returned Plan binds all authored bytes and exact source observations.
 // Only the trusted coordinator bootstrap calls this; workers restore its same-Run Plan.
 func FreezeRuntimeSources(ctx context.Context, root, definitionPath, environmentPath, version string) (*Plan, error) {
-	baseline, inputs, err := CaptureCompileFiles(ctx, root, definitionPath, environmentPath, version)
+	state, err := rootedInputState(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	rawEnvironment, err := state.readFile(ctx, environmentPath)
+	if err != nil {
+		return nil, err
+	}
+	environment, err := authored.DecodeEnvironment(rawEnvironment)
+	if err != nil {
+		return nil, err
+	}
+	rawDefinition, err := state.readFile(ctx, definitionPath)
+	if err != nil {
+		return nil, err
+	}
+	kind, err := authored.DocumentKind(rawDefinition)
+	if err != nil {
+		return nil, err
+	}
+	var exports []authored.Export
+	if kind == authored.CompositeKind {
+		definition, err := authored.DecodeComposite(rawDefinition)
+		if err != nil {
+			return nil, err
+		}
+		exports = definition.Exports
+	} else {
+		definition, err := authored.DecodeDefinition(rawDefinition)
+		if err != nil {
+			return nil, err
+		}
+		exports = definition.Exports
+	}
+	var options CompileOptions
+	if len(exports) != 0 {
+		options, err = GeneratedExportOptions(ctx, root, EngineGitHub, environment)
+		if err != nil {
+			return nil, err
+		}
+	}
+	baseline, inputs, err := CaptureCompileFiles(ctx, root, definitionPath, environmentPath, version, options)
 	if err != nil {
 		return nil, err
 	}

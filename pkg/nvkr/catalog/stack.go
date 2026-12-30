@@ -309,6 +309,9 @@ func materializeReplacement(name string, original Component, replacement Compone
 		out = Component{Platforms: append([]string(nil), original.Platforms...), OutputType: outputType, Tag: replacement.Version,
 			SourceDate: replacement.SourceDateEpoch, Prebuilt: &prebuilt}
 	}
+	if out.Bindings != original.Bindings || out.BindingsContent != original.BindingsContent {
+		return Component{}, e.New(e.CodeInvalidCatalog, "component %q replacement changes captured bindings; update the catalog input instead", name)
+	}
 	if !slices.Equal(out.Platforms, original.Platforms) {
 		return Component{}, fmt.Errorf("component %q replacement changes supported targets; use a new logical component for a different contract", name)
 	}
@@ -330,7 +333,9 @@ func cloneCatalog(in *Catalog) (*Catalog, error) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, e.Wrap(e.CodeInternal, err, "cloning catalog stack base")
 	}
+	out.exportFiles = cloneExportFiles(in.exportFiles)
 	out.sourcePins = make(map[string]Pin, len(in.sourcePins))
+	out.sourceNames = cloneStringMap(in.sourceNames)
 	for name, pin := range in.sourcePins {
 		out.sourcePins[name] = clonePin(pin)
 	}

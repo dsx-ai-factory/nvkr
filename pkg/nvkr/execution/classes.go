@@ -25,7 +25,8 @@ type ResourceCapacity struct {
 // Class is one Environment-advertised execution route. It is a declaration used
 // for deterministic planning, not proof of the host selected at runtime.
 type Class struct {
-	Name              string           `json:"name"`
+	Name string `json:"name"`
+	// RunsOn is a provider selector. Native GitLab routes use tags instead.
 	RunsOn            string           `json:"runsOn"`
 	HostPlatform      HostPlatform     `json:"hostPlatform"`
 	Resources         ResourceCapacity `json:"resources"`
@@ -72,7 +73,7 @@ func ValidateClasses(classes []Class) error {
 			return e.New(e.CodeInvalidCatalog,
 				"execution classes must be sorted by unique name")
 		}
-		if owner, duplicate := routes[class.RunsOn]; duplicate {
+		if owner, duplicate := routes[class.RunsOn]; class.RunsOn != "" && duplicate {
 			return e.New(e.CodeInvalidCatalog,
 				"execution classes %q and %q declare the same runsOn route %q",
 				owner, class.Name, class.RunsOn)
@@ -90,10 +91,10 @@ func (class Class) Validate() error {
 		return e.New(e.CodeInvalidCatalog,
 			"execution class name %q is not canonical", class.Name)
 	}
-	if strings.TrimSpace(class.RunsOn) == "" || class.RunsOn != strings.TrimSpace(class.RunsOn) ||
+	if class.RunsOn != strings.TrimSpace(class.RunsOn) ||
 		strings.ContainsAny(class.RunsOn, "\r\n\x00") {
 		return e.New(e.CodeInvalidCatalog,
-			"execution class %q requires a safe nonempty runsOn route", class.Name)
+			"execution class %q requires a safe literal runsOn route", class.Name)
 	}
 	if !supportedHostPlatform(class.HostPlatform) {
 		return e.New(e.CodeInvalidCatalog,

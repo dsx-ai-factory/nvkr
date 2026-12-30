@@ -10,16 +10,13 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func TestPreparedFilesDryRunPreservesFrozenRequirements(t *testing.T) {
-	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	for _, suffix := range []string{"", "-amd64", "-arm64"} {
 		t.Run("tutorial"+suffix, func(t *testing.T) {
 			directory := "docs/examples/nvke-tutorial/"
@@ -59,11 +56,7 @@ func TestPreparedFilesDryRunPreservesFrozenRequirements(t *testing.T) {
 }
 
 func TestPrepareFilesRejectsInputsWithoutIssuingCapability(t *testing.T) {
-	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	for _, tc := range []struct{ name, definition, environment, attempt string }{
 		{"missing definition", "missing.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "attempt"},
 		{"missing environment", "docs/examples/nvke-module-tags/definition.yaml", "missing.yaml", "attempt"},

@@ -61,8 +61,7 @@ Build it with `make demo`; run its separate checks with `make demo-check`.
 | Verify a signed publication under a consumer policy | [Release consumer script](../scripts/demo-release-consumer.sh) |
 
 Operational scripts stay in `scripts/`. Their [usage guide](../scripts/README.md) explains runtime,
-credentials, storage ownership, and cleanup. The [facilitator guide](team-guide.md) and
-[reconciliation](../docs/adr/reconciliation/README.md) describe the subjects and limits of recorded demonstrations.
+credentials, storage ownership, and cleanup. The [facilitator guide](team-guide.md) describes the subjects and limits of recorded demonstrations.
 
 ## Before sharing an updated tour
 

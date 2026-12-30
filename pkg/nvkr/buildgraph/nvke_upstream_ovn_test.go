@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -158,8 +159,8 @@ func TestNVKEUpstreamOVNDiskSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Outputs) != 32 || len(baseline.Outputs) != 32 {
-		t.Fatal("alternative changed required output count")
+	if len(d.Outputs) != len(baseline.Outputs) {
+		t.Fatalf("alternative has %d outputs, baseline has %d", len(d.Outputs), len(baseline.Outputs))
 	}
 	old := map[string]definition.DefinitionOutput{}
 	for _, output := range baseline.Outputs {
@@ -193,10 +194,7 @@ func TestNVKEUpstreamOVNDiskSelection(t *testing.T) {
 	if len(old) != 4 {
 		t.Fatalf("alternative replaces %d baseline slots, want four", len(old))
 	}
-	profile, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	profile := nvkefixture.Catalog(t)
 	raw, err := os.ReadFile("../../../inputs/catalogs/nvke/patches/controller-profiles-upstream-arm64/local-profile.patch")
 	if err != nil {
 		t.Fatal(err)
@@ -228,11 +226,7 @@ func TestNVKEUpstreamOVNDiskSelection(t *testing.T) {
 	if string(raw) != expected {
 		t.Fatal("upstream profile alters unrelated bootstrap behavior")
 	}
-	baselineProfiles, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	baselineComponent := baselineProfiles.Components["nvke-local-profiles-nvidia"]
+	baselineComponent := profile.Components["nvke-local-profiles-nvidia"]
 	if component.Commit != baselineComponent.Commit || component.TreeHash != baselineComponent.TreeHash || component.SourceDate != baselineComponent.SourceDate {
 		t.Fatal("upstream profile changes the approved NVKE source pin")
 	}
@@ -261,8 +255,8 @@ func TestNVKEUpstreamOVNFullPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Builds) != 32 {
-		t.Fatal("full alternative Plan lost frozen membership")
+	if want := nvkeBuildCount(d); len(plan.Builds) != want {
+		t.Fatalf("alternative Plan has %d builds, want %d", len(plan.Builds), want)
 	}
 }
 

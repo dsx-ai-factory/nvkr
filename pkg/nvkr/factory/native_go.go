@@ -88,9 +88,12 @@ func closeLocalNativeGo(tools map[string]*pipeline.NativeGoToolchain) {
 	}
 }
 
-func admitLocalNativeGo(ctx context.Context, plan *Plan) (map[string]*pipeline.NativeGoToolchain, error) {
+func admitLocalNativeGoFor(ctx context.Context, plan *Plan, selection *localNativeSelection) (map[string]*pipeline.NativeGoToolchain, error) {
 	tools := make(map[string]*pipeline.NativeGoToolchain)
 	for _, node := range plan.Graph.Nodes {
+		if !selection.includes(node.ID) {
+			continue
+		}
 		if node.Kind != NodeBuild || node.IRNode == "" {
 			continue
 		}

@@ -190,8 +190,9 @@ func TestGitHubWorkflowPinUpdateBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Equal(beforeManifest, afterManifest) || manifest.PlanDigest != after.PlanDigest || manifest.WorkflowDigest != after.WorkflowDigest {
-				t.Fatal("manifest does not bind the new Plan to its exact workflow")
+			sameInventory := slices.Equal(sortedFileNames(before.Files), sortedFileNames(after.Files))
+			if bytes.Equal(beforeManifest, afterManifest) != sameInventory || manifest.PlanDigest != "" || manifest.WorkflowDigest != "" {
+				t.Fatal("path-only manifest change did not match its member inventory")
 			}
 			assertFactoryErrorCode(t, ValidateGitHubBundle(t.Context(), afterPlan, before), e.CodePipelineDrift)
 			changedActions := 0

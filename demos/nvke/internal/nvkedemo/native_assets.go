@@ -476,10 +476,20 @@ func prepareNativeCAPIAuth(ctx context.Context, assets NativeAssets, acquired ma
 			if !exists || len(refs[role]) != 1 || selected.Reference != "docker.io/nvkr-local/"+role+"@"+selected.ManifestDigest || !canonical.IsDigest(selected.ManifestDigest) {
 				return errors.New("CAPI authentication overlay differs from its selected local image handoff")
 			}
+			// Report only parsed references: unparsed overlay or acquired values may carry credentials.
 			source, err := name.NewDigest(refs[role][0])
-			parent, parentErr := name.NewDigest(acquired[role], name.StrictValidation)
-			if err != nil || parentErr != nil || source.Name() != parent.Name() || strings.Count(string(raw), refs[role][0]) != 1 {
-				return errors.New("CAPI authentication overlay differs from its acquired producer image")
+			if err != nil {
+				return fmt.Errorf("CAPI authentication overlay %s has a malformed %s reference", controller, role)
+			}
+			parent, err := name.NewDigest(acquired[role], name.StrictValidation)
+			if err != nil {
+				return fmt.Errorf("acquired %s parent for CAPI authentication overlay %s is malformed", role, controller)
+			}
+			if strings.Count(string(raw), refs[role][0]) != 1 {
+				return fmt.Errorf("CAPI authentication overlay %s repeats its %s reference", controller, role)
+			}
+			if source.Name() != parent.Name() {
+				return fmt.Errorf("CAPI authentication overlay %s differs from its acquired producer image: %s overlay %s, acquired %s", controller, role, source.Name(), parent.Name())
 			}
 			raw = []byte(strings.Replace(string(raw), refs[role][0], selected.Reference, 1))
 		}
@@ -623,9 +633,10 @@ func cleanNativeImageProjection(ctx context.Context, projection *os.Root) error 
 // source: a path in the NVKE tree, or a Helm repository.
 const nativeNKTPReleasePath = "deploy/nico/nktp/release.yaml"
 
-// admitNativeNKTPChart requires the chart a by-path NKTP item installs. NVKE
-// releases before the in-tree chart's removal install it from the bundle; later
-// ones name a repository, so the bundle carries no chart.
+// admitNativeNKTPChart requires the chart a by-path NKTP item installs. Selected
+// NVKE releases name a repository, and installers built by this repository no
+// longer carry an NKTP chart, so a by-path item fails with them here, before any
+// network or VM work. An archive that does carry the chart is still admitted.
 func admitNativeNKTPChart(ctx context.Context, installer string) error {
 	raw, err := readRunFile(ctx, installer, nativeNKTPReleasePath, 64<<10)
 	if err != nil {

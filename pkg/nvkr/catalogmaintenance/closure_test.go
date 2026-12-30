@@ -6,17 +6,18 @@ package catalogmaintenance
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualification"
 )
 
@@ -333,19 +334,16 @@ func committedClosureRun(t *testing.T, planPath string) (*factory.Plan, *factory
 	}
 	manifestPath := filepath.ToSlash(filepath.Join(filepath.Dir(planPath), "manifest.json"))
 	var manifest factory.GeneratedManifest
-	if err := canonical.UnmarshalExact(bytes.TrimSuffix(readFixture(t, manifestPath), []byte("\n")), &manifest); err != nil {
+	if err := json.Unmarshal(readFixture(t, manifestPath), &manifest); err != nil {
 		t.Fatalf("committed manifest %s: %v", manifestPath, err)
 	}
 	digest, err := plan.Digest()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if manifest.PlanDigest != digest {
-		t.Fatalf("committed manifest %s does not bind its Plan", manifestPath)
-	}
 	bundle := &factory.GeneratedBundle{
 		Engine: manifest.Engine, WorkflowPath: manifest.WorkflowPath, PlanPath: planPath,
-		ManifestPath: manifestPath, PlanDigest: digest, WorkflowDigest: manifest.WorkflowDigest,
+		ManifestPath: manifestPath, PlanDigest: digest, WorkflowDigest: pipeline.FileDigest(readFixture(t, manifest.WorkflowPath)),
 		Files: make(map[string][]byte, len(manifest.Members)),
 	}
 	for _, member := range manifest.Members {

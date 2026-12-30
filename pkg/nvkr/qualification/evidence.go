@@ -168,7 +168,7 @@ func (evidence Evidence) validate() error {
 		}
 		if output.Kind == lifecycle.OutputDiskImage {
 			switch output.DiskEvidence {
-			case lifecycle.DiskEvidenceDescriptionBuildProvenance, lifecycle.DiskEvidenceDescriptionPackages, lifecycle.DiskEvidenceDescriptionStrict:
+			case lifecycle.DiskEvidenceDescriptionBuildProvenance, lifecycle.DiskEvidenceDescriptionGuestInventory:
 			default:
 				return e.New(e.CodeVerifyFailed, "qualification has an unknown disk evidence description")
 			}
@@ -229,6 +229,9 @@ func validateOutputSubjects(output lifecycle.ArtifactCheckOutput) error {
 	}
 	if err := delivery.ValidatePublicationReference(output.Reference); err != nil {
 		return err
+	}
+	if output.ExecutableIndex != nil {
+		return output.ValidateExecutableIndex()
 	}
 	if output.Derived != nil {
 		if output.ImageIndex != nil || len(output.BuildSubjects) != 0 || output.Platform != "" {

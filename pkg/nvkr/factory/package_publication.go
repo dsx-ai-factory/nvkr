@@ -165,6 +165,21 @@ func collectPublicationObjects(ctx context.Context, plan *Plan, output Artifact,
 			object.ArtifactType = image.MediaType
 			object.OS, object.Arch = image.OS, image.Arch
 		case PackageBinaryBundle:
+			if planNode(plan, input.Producer).ExecutableIndex != nil {
+				var expected LifecycleOutputPlan
+				for _, candidate := range plan.LifecycleOutputs {
+					if candidate.Name == input.Name {
+						expected = candidate
+					}
+				}
+				observation, err := observeExecutableIndex(ctx, plan, expected, input, artifacts)
+				if err != nil {
+					return nil, nil, err
+				}
+				object.Kind, object.ArtifactType = "executable-index", delivery.MediaOCIIndex
+				object.Layout, object.SemanticDigest, object.BlobDigest = true, observation.Digest, observation.Digest
+				break
+			}
 			_, inspected, err := delivery.InspectBinaryBundle(ctx, input.Path)
 			if err != nil {
 				return nil, nil, err
@@ -242,18 +257,28 @@ func bindPublicationMetadata(ctx context.Context, plan *Plan, node Node, artifac
 		}
 		metadata = &delivery.ReleaseMetadata{DefinitionDigest: plan.DefinitionDigest, EnvironmentDigest: plan.EnvironmentDigest,
 			PlanDigest: planDigest, ContentSubject: contentSubject, Composition: plan.Composition.Clone()}
-		if PerOutputPublication(plan) {
-			run, err := publicationRunContext(plan, planDigest, time.Now().UTC(), time.Now().UTC())
-			if err != nil {
-				return nil, err
-			}
-			metadata.InvocationID = run.InvocationID()
+		if metadata.InvocationID, err = publicationMetadataInvocation(plan, planDigest); err != nil {
+			return nil, err
 		}
 		if err := bindPublicationOutputObjects(ctx, plan, node, artifacts, objects, outputs); err != nil {
 			return nil, err
 		}
 	}
 	return metadata, nil
+}
+
+// publicationMetadataInvocation is the invocation release metadata binds: the
+// per-output Run's, or a local profile Run's one invocation so an object copy
+// can join it. Other aggregate metadata binds none.
+func publicationMetadataInvocation(plan *Plan, planDigest string) (string, error) {
+	if !PerOutputPublication(plan) && plan.localRun.IsZero() {
+		return "", nil
+	}
+	run, err := publicationRunContext(plan, planDigest, time.Now().UTC(), time.Now().UTC())
+	if err != nil {
+		return "", err
+	}
+	return run.InvocationID(), nil
 }
 
 // bindPublicationOutputObjects shares exact producer/output metadata between
@@ -273,7 +298,7 @@ func bindPublicationOutputObjects(ctx context.Context, plan *Plan, node Node, ar
 			continue
 		}
 		var subjects []delivery.BuildSubject
-		if output.ImageIndex == nil {
+		if output.ImageIndex == nil && output.ExecutableIndex == nil {
 			var err error
 			subjects, err = publicationBuildSubjects(ctx, output, node.Inputs, artifacts)
 			if err != nil {
@@ -281,8 +306,14 @@ func bindPublicationOutputObjects(ctx context.Context, plan *Plan, node Node, ar
 			}
 		}
 		objects[i].Output = &delivery.OutputBinding{Repository: output.Name, Format: output.Kind,
-			Derived:     output.Derived.Clone(),
-			BuildDigest: output.BuildDigest, Components: output.Components, BuildSubjects: subjects, Disk: output.Disk, ImageIndex: output.ImageIndex.Clone()}
+			ExecutableIndex: output.ExecutableIndex.Clone(),
+			Derived:         output.Derived.Clone(),
+			BuildDigest:     output.BuildDigest, Components: output.Components, BuildSubjects: subjects, Disk: output.Disk, ImageIndex: output.ImageIndex.Clone()}
+		inventoryEvidence, err := observeInventoryEvidence(ctx, plan, output.Name, artifacts)
+		if err != nil {
+			return err
+		}
+		objects[i].Output.InventoryProducers = inventoryEvidence
 		if output.Derived != nil {
 			materials, err := observeDerivedMaterials(ctx, plan, output.Derived, artifacts)
 			if err != nil {

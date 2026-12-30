@@ -70,7 +70,7 @@ func buildClosure(ctx context.Context, config Config, generatorVersion string, p
 				return nil, err
 			}
 		}
-		runPlan, err := lifecycle.CompileFiles(ctx, run.Definition, run.Environment, generatorVersion)
+		runPlan, err := lifecycle.CompileGenerationFiles(ctx, run.Definition, run.Environment, generatorVersion, factory.EngineGitHub, ".", true)
 		if err != nil {
 			return nil, err
 		}
@@ -320,10 +320,10 @@ func admitPlanStampAtRoot(ctx context.Context, root, plan, generatorVersion stri
 // Runtime members are admitted against their committed baseline before any write.
 func generateClosure(ctx context.Context, config Config, generatorVersion string, check bool) (string, error) {
 	inputs := []qualification.GenerationInput{{Definition: config.Definition, Environment: config.Environment,
-		QualificationPolicy: config.QualificationPolicy}}
+		QualificationPolicy: config.QualificationPolicy, ReuseExports: true}}
 	for _, run := range otherRuns(config) {
 		input := qualification.GenerationInput{Definition: run.Definition, Environment: run.Environment,
-			QualificationPolicy: run.QualificationPolicy}
+			QualificationPolicy: run.QualificationPolicy, ReuseExports: true}
 		if run.Environment == config.DevelopmentEnvironment && input.QualificationPolicy == "" {
 			input.QualificationPolicy = config.DevelopmentQualificationPolicy
 		}

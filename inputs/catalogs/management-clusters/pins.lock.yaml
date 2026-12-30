@@ -1,0 +1,29 @@
+# Machine-managed by `nvkr catalog pin` / `nvkr catalog bump`. Do not hand-edit.
+apiVersion: nvkr.dev/lock/v1
+kind: PinLock
+pins:
+  management-aicr:
+    commit: aefcc3d2fd72a6d5b64dae35682c8f12be917a7e
+    goVersion: 1.27.5
+    sourceDateEpoch: 1797280417
+    tag: v1.5.0
+    tools:
+    - archiveDigest: sha256:df25c148e8d175e83cde3b8cc406881033837a718264d3d7d6e3a2c8b2582188
+      executableDigest: sha256:b81d47956fef48e81a91a0be0ef2335a1b2c382b39caa2fd77f1a25f9c73ba30
+      executablePath: aicr
+      format: tar-gzip
+      platform: linux/amd64
+      url: https://github.com/NVIDIA/aicr/releases/download/v1.5.0/aicr_1.5.0_linux_amd64.tar.gz
+    - archiveDigest: sha256:5aebe1193c0b0d85daa3466d46e48e62c2638751e335b0045ed8cbbd0a9b0e86
+      executableDigest: sha256:24c741788402e093e4b2db1f00e21b00ac224f87eda6f5578385802390a276b4
+      executablePath: aicr
+      format: tar-gzip
+      platform: linux/arm64
+      url: https://github.com/NVIDIA/aicr/releases/download/v1.5.0/aicr_1.5.0_linux_arm64.tar.gz
+    treeHash: 5c3aa291dec06c63bea5c99349b39de6ca38e37c
+  management-runtime:
+    commit: 1fba934ac66427dcb4839d828bcc75173b8c9c82
+    goVersion: 1.27.4
+    sourceDateEpoch: 1796613232
+    tag: 1fba934ac66427dcb4839d828bcc75173b8c9c82
+    treeHash: 9bd0ae71a63931f8d4890a9e0385b19a87379e8c

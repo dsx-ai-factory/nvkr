@@ -45,7 +45,7 @@ func TestCompositeDerivedInventoryMember(t *testing.T) {
 			writeCompositeFile(t, filepath.Join(root, "defs", "alpha.yaml"), member)
 			composite.Members[0] = memberPin(t, "alpha", "alpha.yaml", member)
 			writeCompositeFile(t, filepath.Join(root, "defs", "composite.yaml"), composite)
-			admitted, err := LoadComposite(t.Context(), root, "defs/composite.yaml")
+			admitted, err := loadHistoricalComposite(t.Context(), root, "defs/composite.yaml")
 			if err != nil {
 				t.Fatal(err)
 			}

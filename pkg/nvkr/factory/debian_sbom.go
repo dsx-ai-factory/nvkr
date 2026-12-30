@@ -13,18 +13,27 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
-// Existing inspection profiles supply pinned tools and bounded expansion only;
-// this projection does not claim disk runtime inspection or qualification.
-func debianPublicationInspectionProfile(plan *Plan) (definition.DiskInspectionProfile, error) {
-	profile, ok := plan.Environment.DiskInspectionProfiles[plan.Environment.UtilityPlatform]
+// Package profiles select only a same-job runtime, pinned tools and bounded
+// expansion. They do not claim disk runtime inspection or qualification.
+func debianPublicationInspectionProfile(plan *Plan) (definition.PackageInspectionProfile, error) {
+	profile, ok := plan.Environment.PackageInspectionProfiles[plan.Environment.UtilityPlatform]
 	if !ok || plan.Definition.SBOMTool == "" {
-		return definition.DiskInspectionProfile{}, e.New(e.CodeEngineCapability, "Debian dependency inspection requires its pinned package-reader/scanner profile")
+		return definition.PackageInspectionProfile{}, e.New(e.CodeEngineCapability, "Debian dependency inspection requires its in-Run package-reader/scanner profile")
 	}
 	if err := profile.Validate(plan.Environment.UtilityPlatform); err != nil {
-		return definition.DiskInspectionProfile{}, err
+		return definition.PackageInspectionProfile{}, err
 	}
 	if toolExecutableDigest(plan, plan.Definition.SBOMTool) != profile.ScannerDigest {
-		return definition.DiskInspectionProfile{}, e.New(e.CodeVerifyFailed, "Debian profile changes selected scanner executable")
+		return definition.PackageInspectionProfile{}, e.New(e.CodeVerifyFailed, "Debian profile changes selected scanner executable")
+	}
+	found := false
+	for _, tool := range plan.InternalTools {
+		if tool.Name == profile.RuntimeTool && tool.Platform == plan.Environment.UtilityPlatform && tool.Format == definition.OutputOCI {
+			found = true
+		}
+	}
+	if !found {
+		return definition.PackageInspectionProfile{}, e.New(e.CodeEngineCapability, "Debian profile lacks its exact native runtime producer")
 	}
 	return profile, nil
 }

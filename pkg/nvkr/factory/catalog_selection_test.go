@@ -94,7 +94,7 @@ func TestCatalogListUnusedPinSetSourceAccess(t *testing.T) {
 	}
 }
 
-func TestCatalogListMigrationKeepsAcquiredImagesNative(t *testing.T) {
+func TestCatalogListCompilesAcquiredImageIndex(t *testing.T) {
 	base, def, env := pinSetSemanticInputs(t)
 	def.Outputs[0].Platform = ""
 	def.Outputs[0].Platforms = []string{"linux/amd64"}
@@ -103,9 +103,12 @@ func TestCatalogListMigrationKeepsAcquiredImagesNative(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan, err := Compile(t.Context(), def, env, stack, "test")
-	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if plan != nil {
-		t.Fatal("acquired image aggregate emitted a Plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := plan.LifecycleOutputs[0].ImageIndex
+	if index == nil || len(index.Children) != 1 || index.Children[0].Platform != "linux/amd64" {
+		t.Fatal("acquired index lost its explicit native membership")
 	}
 }
 

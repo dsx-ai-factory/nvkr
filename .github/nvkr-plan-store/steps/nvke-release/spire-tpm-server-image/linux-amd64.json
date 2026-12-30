@@ -1,6 +1,5 @@
 {
-  "buildDigest": "sha256:d72273b2730689d5099480ad873c0873bd391af818ebed625e2e62289e5bff14",
-  "catalogDigest": "sha256:846dcc17957d283482e241ed117d4d61060b1a37930c85f2a799e3de717ba092",
+  "buildDigest": "sha256:5200e0328c22a8c7445f3691d38388f3cda69809e97a12a5d0bc9899102f008c",
   "components": [
     "spire-tpm-server-image"
   ],
@@ -16,7 +15,7 @@
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
-        "version": "0.23.0"
+        "version": "0.25.0-rc.6"
       },
       {
         "id": "verify",
@@ -29,12 +28,12 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "spire-tpm-server-image",
+  "name": "spire-tpm-server-image/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {
       "Name": "spire-tpm-server-image",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -53,8 +52,8 @@
         "imageParentDigest": "sha256:9d3c69f9a9a59b274e7d6d9f8e75d89691d7d9204f2063d7917685a17b8828dc"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0"
+      "sourceDateEpoch": 1797379604,
+      "tag": "v0.25.0-rc.6"
     }
   ]
 }

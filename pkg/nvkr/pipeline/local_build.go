@@ -125,6 +125,9 @@ func (l Local) build(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 	if n.Network != "" {
 		args = append(args, "--network="+n.Network)
 	}
+	if opts.BuildAsCaller {
+		args = append(args, "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()))
+	}
 	// Only bound per-build CPU when builds actually run concurrently. `go build`
 	// already parallelizes across all cores, so with jobs>1 we share the host cores
 	// across the budget to avoid oversubscription; with jobs==1 the single build
@@ -142,7 +145,13 @@ func (l Local) build(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 		args = append(args, "-e", ev.Name+"="+ev.Value)
 	}
 	if n.BuilderType == ir.BuilderBuildKit {
-		args = append(args, buildKitRuntimeArgs(opts.Runtime)...)
+		var runtimeArgs []string
+		if opts.NestedBuild != nil {
+			runtimeArgs = opts.NestedBuild.runtimeArgs()
+		} else {
+			runtimeArgs = buildKitRuntimeArgs(opts.Runtime)
+		}
+		args = append(args, runtimeArgs...)
 	}
 	if buildKit != nil {
 		args = append(args, buildKitVolumeArgs(filepath.Base(opts.Runtime), buildKit.source, "/src", true)...)
@@ -162,7 +171,12 @@ func (l Local) build(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 	if stagedMaterials != nil {
 		args = append(args, buildMaterialMountArgs(stagedMaterials.root)...)
 	}
-	args = append(args, "-w", n.Workdir, n.Toolchain)
+	image := n.Toolchain
+	if n.ToolchainProducer != nil {
+		image = opts.preparedImage.subject
+		args = append(args, "--entrypoint", "")
+	}
+	args = append(args, "-w", n.Workdir, image)
 	args = append(args, n.Command...)
 
 	fmt.Fprintf(opts.Stdout, "\n=== build %s (%s, --network=%s, isolated=%t) ===\n", n.Component, n.Toolchain, n.Network, isolated)
@@ -215,12 +229,22 @@ func (l Local) build(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 		Size:        size,
 		AbsPath:     binPath,
 	}
+	if opts.CollectImagerInventory {
+		res.ImagerInventory = buildKit.imagerInventory
+	}
 	// When packaging, assemble the compiled binary into its delivery artifact and
 	// record THAT digest — a real oci-image/.deb digest, not a raw-binary hash.
 	if opts.Package {
 		if err := packageArtifact(n, binPath, opts, res); err != nil {
 			return nil, err
 		}
+	}
+	if n.ToolchainProducer != nil {
+		binding, err := opts.RuntimeTool.BindingContext(opts.ctx())
+		if err != nil {
+			return nil, err
+		}
+		res.Runtime = &binding
 	}
 	return res, nil
 }

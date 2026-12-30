@@ -4,7 +4,6 @@
 package factory
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -16,16 +15,35 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
-// PlanStoreIndexPath is the generated, descriptive inventory of store variants
-// and their owners. Loads authenticate their own manifests without consulting it.
+// PlanStoreIndexPath is the retired descriptive index. Generation sweeps a
+// leftover file at this reserved path; navigation is reconstructed on demand.
 const PlanStoreIndexPath = PlanStoreDirectory + "/index.json"
+
+// ReadPlanStoreIndex reconstructs descriptive navigation from the repository's
+// owning manifests and frozen records. It does not read the stored index, write
+// files, resolve catalogs, or confer execution authority.
+func ReadPlanStoreIndex(ctx context.Context, root string) ([]byte, error) {
+	if ctx == nil || strings.TrimSpace(root) == "" {
+		return nil, e.New(e.CodeUsage, "Plan-store navigation requires context and repository root")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "reading Plan-store navigation")
+	}
+	raw, err := planStoreIndex(ctx, root)
+	var coded *e.Error
+	if err != nil && !errors.As(err, &coded) {
+		return nil, e.Wrap(e.CodePipelineDrift, err, "reading Plan-store navigation")
+	}
+	return raw, err
+}
 
 type planStoreOwner struct {
 	Member  GeneratedMember
 	Bundles []string
+	// Observed is populated only for path-only owners, with bounded disk bytes.
+	Observed []byte
 }
 
 type planStoreVariant struct {
@@ -34,27 +52,12 @@ type planStoreVariant struct {
 	Bundles []string `json:"bundles"`
 }
 
-func planStoreIndex(ctx context.Context, root string, incoming ...*GeneratedBundle) ([]byte, error) {
-	except := make([]string, 0, len(incoming))
-	for _, bundle := range incoming {
-		except = append(except, bundle.ManifestPath)
-	}
-	owners, err := planStoreOwners(ctx, root, except...)
+func planStoreIndex(ctx context.Context, root string) ([]byte, error) {
+	owners, bundles, err := planStoreOwnership(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	for _, bundle := range incoming {
-		for name, raw := range bundle.Files {
-			if !isPlanStorePath(name) {
-				continue
-			}
-			owner := owners[name]
-			owner.Member = GeneratedMember{Path: name, SHA256: pipeline.FileDigest(raw), Mode: 0o644}
-			owner.Bundles = append(owner.Bundles, path.Base(path.Dir(bundle.ManifestPath)))
-			owners[name] = owner
-		}
-	}
-	jobs, err := planStoreNavigation(ctx, root, owners, incoming)
+	jobs, err := planStoreNavigation(ctx, root, bundles)
 	if err != nil {
 		return nil, err
 	}
@@ -81,57 +84,6 @@ func encodePlanStoreIndex(owners map[string]planStoreOwner, jobs map[string][]pl
 		return nil, e.New(e.CodePipelineDrift, "shared Plan index exceeds member bound")
 	}
 	return raw, nil
-}
-
-func checkPlanStoreIndex(ctx context.Context, root string, bundle *GeneratedBundle, owners map[string]planStoreOwner) error {
-	filename := filepath.Join(root, PlanStoreIndexPath)
-	info, err := os.Lstat(filename)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o644 {
-		return e.New(e.CodePipelineDrift, "shared Plan index is missing or unsafe; regenerate the bundle")
-	}
-	raw, err := readGeneratedContext(ctx, filename)
-	if err != nil {
-		return e.Wrap(e.CodePipelineDrift, err, "reading shared Plan index")
-	}
-	var index planStoreIndexDocument
-	if err := decodeTreeJSON(raw, &index); err != nil {
-		return err
-	}
-	expected, err := encodePlanStoreIndex(owners, index.Jobs)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(raw, expected) {
-		return e.New(e.CodePipelineDrift, "shared Plan index differs from bundle ownership; regenerate the bundle")
-	}
-	return checkPlanStoreNavigation(ctx, bundle, owners, index.Jobs)
-}
-
-// Publication follows the bundle manifests and sweep. An interruption leaves a
-// stale descriptive index; the next generation recomputes it from current owners.
-func writePlanStoreIndex(ctx context.Context, root string, raw []byte) error {
-	if err := ensureGeneratedDirectory(root, PlanStoreDirectory); err != nil {
-		return err
-	}
-	filename := filepath.Join(root, PlanStoreIndexPath)
-	staged, err := os.CreateTemp(filepath.Dir(filename), ".nvkr-run-stage-*")
-	if err != nil {
-		return e.Wrap(e.CodePipelineDrift, err, "staging shared Plan index")
-	}
-	defer func() { _ = staged.Close(); _ = os.Remove(staged.Name()) }()
-	if err := staged.Chmod(0o644); err != nil {
-		return err
-	}
-	if _, err := copyContext(ctx, staged, bytes.NewReader(raw)); err != nil {
-		return err
-	}
-	if err := staged.Sync(); err != nil {
-		return err
-	}
-	if err := staged.Close(); err != nil {
-		return err
-	}
-	return os.Rename(staged.Name(), filename)
 }
 
 // Traverse only the reserved store, without following links. Both existing
@@ -191,6 +143,9 @@ func prunePlanStoreDirectories(ctx context.Context, root string) error {
 	var directories []string
 	count := 0
 	err := filepath.WalkDir(filepath.Join(root, PlanStoreDirectory), func(name string, entry os.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) && name == filepath.Join(root, PlanStoreDirectory) {
+			return nil // No shared records in a packed legacy bundle.
+		}
 		if err != nil {
 			return err
 		}

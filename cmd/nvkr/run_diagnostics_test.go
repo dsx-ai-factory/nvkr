@@ -38,7 +38,7 @@ func (w *restoredDiagnosticWriter) Write(raw []byte) (int, error) {
 }
 
 func TestLocalAutoTUIDiagnosticsReplayAfterRestorationAndJoining(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	// This fixture exercises interactive auto selection outside CI. CI fallback
 	// and explicit TUI admission are covered independently by selection tests.
 	t.Setenv("CI", "")
@@ -146,7 +146,7 @@ func TestLocalAutoTUIDiagnosticsReplayAfterRestorationAndJoining(t *testing.T) {
 }
 
 func TestLocalTUIDiagnosticsTruncationKeepsFailureTail(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	var out, diagnostic bytes.Buffer
 	execute := func(_ context.Context, _ *lifecycle.PreparedRun, options lifecycle.LocalOptions) (*lifecycle.Run, error) {
 		_, _ = options.Stdout.Write(bytes.Repeat([]byte("x"), 3*rundiagnostics.MaxBytes))
@@ -166,7 +166,7 @@ func TestLocalTUIDiagnosticsTruncationKeepsFailureTail(t *testing.T) {
 }
 
 func TestLocalTUIDiagnosticReplayFailuresPreserveOwningOutcome(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	for _, retained := range []bool{false, true} {
 		for _, short := range []bool{false, true} {
 			t.Run(strings.Join([]string{map[bool]string{false: "failed", true: "retained"}[retained], map[bool]string{false: "broken writer", true: "short writer"}[short]}, "/"), func(t *testing.T) {

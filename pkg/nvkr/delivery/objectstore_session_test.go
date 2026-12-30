@@ -4,11 +4,14 @@
 package delivery
 
 import (
+	"bytes"
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -176,5 +179,56 @@ func TestObjectStoreWorkloadSessionAllowsBoundedClockSkew(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+// An operator-supplied root CA pairs only with operator-supplied credentials.
+func TestObjectStoreRootCAsRequireExplicitCredentials(t *testing.T) {
+	explicit := objectTestOptions()
+	explicit.RootCAs = x509.NewCertPool()
+	if _, err := admitObjectOptions(explicit); err != nil {
+		t.Fatal(err)
+	}
+	workload := objectTestOptions()
+	workload.Credentials = nil
+	workload.RoleARN = "arn:aws:iam::123456789012:role/synthetic"
+	workload.TokenSource = func(context.Context) ([]byte, error) { return nil, errors.New("unused") }
+	workload.RootCAs = x509.NewCertPool()
+	_, err := admitObjectOptions(workload)
+	requireObjectCode(t, err, e.CodeUsage)
+}
+
+// RootCAs is the only trust for the endpoint: a pool without the server's CA
+// fails the handshake even though the default transport trusts the server.
+func TestObjectStoreRootCAsAreTheOnlyEndpointTrust(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		trust bool
+	}{{"server CA", true}, {"another CA", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, fixture := newObjectFixture(t, "", func(options *S3ObjectStoreOptions, server *httptest.Server) {
+				options.RootCAs = x509.NewCertPool()
+				if tc.trust {
+					options.RootCAs.AddCert(server.Certificate())
+				} else {
+					options.RootCAs.AddCert(metadataRegistryTLSCertificate(t, "127.0.0.1", false).Leaf)
+				}
+			})
+			raw := []byte("synthetic")
+			object := objectDescription(raw)
+			_, err := store.PutIfAbsent(t.Context(), object, bytes.NewReader(raw))
+			fixture.mu.Lock()
+			requests, stored := len(fixture.calls), bytes.Clone(fixture.data[object.Key])
+			fixture.mu.Unlock()
+			if tc.trust {
+				if err != nil || !bytes.Equal(stored, raw) {
+					t.Fatalf("trusted endpoint: %v", err)
+				}
+				return
+			}
+			if err == nil || requests != 0 {
+				t.Fatalf("untrusted endpoint reached the server: %v, %d request kinds", err, requests)
+			}
+		})
 	}
 }

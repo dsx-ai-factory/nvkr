@@ -50,6 +50,10 @@ func InventoryContext(ctx context.Context, root string) ([]InventoryCatalog, err
 	if err != nil {
 		return nil, normalizeCatalogContextError(ctx, e.Wrap(e.CodeInvalidCatalog, err, "scanning catalog root %q", root), "catalog inventory")
 	}
+	files, err = FilterProducerFilesContext(ctx, abs, files)
+	if err != nil {
+		return nil, err
+	}
 	result := []InventoryCatalog{}
 	for _, file := range files {
 		if path.Base(file) != RegistryFile {

@@ -184,7 +184,7 @@ func TestSeedVisibilityDefaultWaitHonorsParentDeadline(t *testing.T) {
 			return admissionResponseFor(r, http.StatusNotFound, "", ""), nil
 		})
 		source := repositoryRecord{Owner: account{Login: "Example", Type: "Organization"}}
-		err := b.confirmSeedPrivacy(ctx, "source/releases", source, publisherOptions, true)
+		err := b.confirmSeedPrivacy(ctx, "source/releases", source, publisherOptions, unlinkedSeed)
 		assertCode(t, err, e.CodeTimeout)
 		if reads != 1 || time.Since(started) != time.Second {
 			t.Fatalf("confirmation reads=%d, elapsed=%s; want one read and parent deadline", reads, time.Since(started))

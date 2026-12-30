@@ -1,0 +1,8 @@
+{
+  "name": "nvkr-git-cliff",
+  "private": true,
+  "description": "Pinned changelog generator for make changelog.",
+  "dependencies": {
+    "git-cliff": "2.13.1"
+  }
+}

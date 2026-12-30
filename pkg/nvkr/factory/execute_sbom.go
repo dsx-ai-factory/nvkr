@@ -23,6 +23,7 @@ import (
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
@@ -50,6 +51,9 @@ func executeSBOM(ctx context.Context, plan *Plan, node Node, artifacts map[strin
 	// observation input is a scheduling gate, not a source of hashes.
 	hashes := make(map[string]string)
 	for _, input := range node.Inputs {
+		if containsString(node.InventoryInputs, input) {
+			continue
+		}
 		artifact := artifacts[input]
 		if artifact.Kind != "producer-result" || plan.internalToolInput(node, artifact) {
 			continue
@@ -98,18 +102,37 @@ func executeSBOM(ctx context.Context, plan *Plan, node Node, artifacts map[strin
 			}
 			var bom *sbom.BOM
 			method := "original Debian payload"
-			if plan.debianPublicationTarget(node.BuildTarget) && payload.Kind == "host-package" {
+			kind, kindErr := plan.sbomPayloadKind(payload)
+			if kindErr != nil {
+				return kindErr
+			}
+			if kind == "imager" {
+				result, observeErr := observeProducerPayload(ctx, plan, payload, artifacts)
+				if observeErr != nil {
+					return observeErr
+				}
+				if result.SHA256 != entry.ArtifactSHA {
+					return e.New(e.CodeVerifyFailed, "imager changed during SBOM observation")
+				}
+				report, reportErr := plan.runOwner.imagerReport(ctx, plan, payload.Producer, result.SHA256)
+				if reportErr != nil {
+					return reportErr
+				}
+				method = sbom.ImagerInventoryMethod
+				bom, err = sbom.WithImagerInventory(boms[entry.Artifact], buildPlan.Platform, report)
+			} else if plan.debianPublicationTarget(node.BuildTarget) && payload.Kind == "host-package" {
 				bom, err = inspectDebianProducerSBOM(ctx, plan, payload, artifacts, scanner, boms[entry.Artifact])
 			} else {
-				kind, kindErr := plan.sbomPayloadKind(payload)
-				if kindErr != nil {
-					return kindErr
-				}
 				if kind == "bundle-material" {
-					if tool != "" {
-						return e.New(e.CodeEngineCapability, "bundle materials support composition evidence only")
+					continue // Admitted only when this build selects no scanner.
+				}
+				if kind == "file" {
+					if _, err := observeProducerPayload(ctx, plan, payload, artifacts); err != nil {
+						return err
 					}
-					continue
+					if tool == "" {
+						continue
+					}
 				}
 				var inventory sbom.DependencyInventory
 				if kind == "bundle-layout" {
@@ -201,23 +224,10 @@ func (plan *Plan) validateSBOMGraph() error {
 			continue
 		}
 		if plan.hasCompiledDiskTarget(node.BuildTarget, artifacts) {
-			if diskBuildProvenance(plan, node.BuildTarget) {
+			if diskProducerEvidence(plan, node.BuildTarget) {
 				continue
 			}
-			var selected BuildPlan
-			for _, build := range plan.Builds {
-				if build.Name == node.BuildTarget {
-					selected = build
-				}
-			}
-			platform, profile, err := diskPublicationInspectionProfile(selected, plan.Environment)
-			if err != nil {
-				return err
-			}
-			if node.Container != profile.Image || node.Platform != platform || node.Network != ir.NetworkNone {
-				return e.New(e.CodeEngineCapability, "disk SBOM requires its exact offline Plan-selected inspection profile")
-			}
-			continue
+			return e.New(e.CodeEngineCapability, "unsupported disk evidence mode")
 		}
 		tool := sbomToolName(plan, node)
 		if tool != "" {
@@ -231,17 +241,22 @@ func (plan *Plan) validateSBOMGraph() error {
 			if err != nil {
 				return err
 			}
-			if node.Container != profile.Image || node.Platform != plan.Environment.UtilityPlatform || node.Network != ir.NetworkNone {
+			runtimeTool, ok := plan.runtimeToolForNode(node)
+			if !ok || runtimeTool.Name != profile.RuntimeTool || node.Container != "" || node.Platform != plan.Environment.UtilityPlatform || node.Network != ir.NetworkNone {
 				return e.New(e.CodeEngineCapability, "Debian SBOM requires its exact offline reader/scanner tooling profile")
 			}
 		}
 		if tool == "" && !plan.hasBundleTarget(node.BuildTarget) {
 			continue
 		}
-		if node.Network != ir.NetworkNone || node.Container == "" || (tool != "" && !containsString(node.Inputs, "tool/"+tool)) {
+		_, runtimeTool := plan.runtimeToolForNode(node)
+		if node.Network != ir.NetworkNone || (node.Container == "" && !runtimeTool) || (tool != "" && !containsString(node.Inputs, "tool/"+tool)) {
 			return e.New(e.CodeEngineCapability, "SBOM inspection must be offline with explicit scanner input")
 		}
 		for _, input := range node.Inputs {
+			if containsString(node.InventoryInputs, input) {
+				continue
+			}
 			result := artifacts[input]
 			if result.Kind != "producer-result" || plan.internalToolInput(node, result) {
 				continue
@@ -257,11 +272,8 @@ func (plan *Plan) validateSBOMGraph() error {
 					if err != nil {
 						return err
 					}
-					if kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "bundle-material" {
+					if kind != "host-package" && kind != "imager" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "file" && kind != "bundle-material" {
 						return e.New(e.CodeEngineCapability, "SBOM dependency inspection does not support %q", candidate.Kind)
-					}
-					if kind == "bundle-material" && tool != "" {
-						return e.New(e.CodeEngineCapability, "bundle materials support composition evidence only")
 					}
 					matches++
 				}
@@ -343,6 +355,37 @@ func readProducerResult(ctx context.Context, path string) (pipeline.ArtifactResu
 // sbomPayloadKind dispatches archive readers only through exact output and
 // producer selections. Bundle, executable-asset and Helm inventories stay distinct.
 func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
+	if payload.Kind == "host-package" {
+		producer := planNode(plan, payload.Producer)
+		build, instruction, err := plan.producerInstruction(producer)
+		for _, output := range plan.Definition.Outputs {
+			if output.Name != payload.BuildTarget || output.Imager == nil {
+				continue
+			}
+			if err != nil || output.Format != authored.OutputExecutable || output.Imager.Member != "qcow-imager.efi" || len(output.Components) != 1 ||
+				output.Components[0] != payload.Component || output.Platform != build.Platform ||
+				producer.Kind != NodeBuild || producer.BuildTarget != payload.BuildTarget || !containsString(producer.Outputs, payload.ID) ||
+				instruction.Component != payload.Component || instruction.OutputType != payload.Kind || instruction.Platform != build.Platform ||
+				instruction.BuilderType != ir.BuilderBuildKit || instruction.BuildKitProfile != execution.RootlessNestedBuildProfile ||
+				instruction.BuildKitProfileGrant != instruction.BuildKitProfile {
+				return "", e.New(e.CodeEngineCapability, "imager SBOM requires the exact nested EFI producer")
+			}
+			return "imager", nil
+		}
+		if instruction.BuildKitProfile != "" {
+			return "", e.New(e.CodeEngineCapability, "nested EFI inventory requires an imager output")
+		}
+	}
+	if payload.Kind == "file" {
+		instruction, err := producerInstructionFor(plan, payload)
+		producer := planNode(plan, payload.Producer)
+		if err != nil || (instruction.BuilderType != ir.BuilderPinnedTool && instruction.BuilderType != ir.BuilderReleaseInventory) ||
+			producer.Kind != NodeBuild || producer.BuildTarget != payload.BuildTarget ||
+			producer.ID != payload.BuildTarget+"/"+instruction.ID || !containsString(producer.Outputs, payload.ID) {
+			return "", e.New(e.CodeEngineCapability, "SBOM payload %q is not its exact file producer", payload.ID)
+		}
+		return "file", nil
+	}
 	if plan.hasBundleTarget(payload.BuildTarget) {
 		for _, output := range plan.Definition.Outputs {
 			if output.Name != payload.BuildTarget || output.Format != authored.OutputBundle || !containsString(output.Components, payload.Component) {
@@ -357,6 +400,12 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 					return "", err
 				}
 				if payload.Component != root {
+					if _, err := producerInstructionFor(plan, payload); err != nil {
+						return "", e.Wrap(e.CodeEngineCapability, err, "bundle material differs from its declared producer")
+					}
+					if plan.sbomToolForBuild(payload.BuildTarget) != "" {
+						return "", e.New(e.CodeEngineCapability, "non-file bundle materials support composition evidence only")
+					}
 					return "bundle-material", nil
 				}
 				if payload.Kind == ir.OutputOCILayout {
@@ -365,6 +414,9 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 			}
 			producer := planNode(plan, payload.Producer)
 			if payload.Kind == "tarball" && producer.Kind == NodeBuild && producer.BuildTarget == payload.BuildTarget && containsString(producer.Outputs, payload.ID) {
+				if _, err := producerInstructionFor(plan, payload); err != nil {
+					return "", e.Wrap(e.CodeEngineCapability, err, "bundle archive differs from its declared producer")
+				}
 				return "bundle-archive", nil
 			}
 		}
@@ -372,7 +424,7 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 	}
 	if payload.Kind == "tarball" {
 		for _, output := range plan.Definition.Outputs {
-			if output.Name != payload.BuildTarget || output.Format != authored.OutputExecutable || !containsString(output.Components, payload.Component) {
+			if !executableOutputOwnsTarget(output, payload.BuildTarget) || output.Format != authored.OutputExecutable || !containsString(output.Components, payload.Component) {
 				continue
 			}
 			for _, build := range plan.Builds {
@@ -422,4 +474,18 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 		}
 	}
 	return "", e.New(e.CodeEngineCapability, "raw SBOM payload %q is not an acquired Helm output", payload.ID)
+}
+
+// An indexed executable owns one exact native target per required platform;
+// a native output owns the target named after it.
+func executableOutputOwnsTarget(output authored.DefinitionOutput, target string) bool {
+	if len(output.Platforms) == 0 {
+		return output.Name == target
+	}
+	for _, platform := range output.Platforms {
+		if target == output.Name+"/"+platform {
+			return true
+		}
+	}
+	return false
 }

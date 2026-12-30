@@ -15,8 +15,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
-// These transport subjects are the source-owned operator selections at NVKE
-// ff21ba8c07cafff74b68e238a8876af11e5beded, kubeadm-distro's AMD64 v1.36.3 lock.
+// These transport subjects are the source-owned operator selections in NVKE's
+// kubeadm-distro locks: helm from the AMD64 v1.36.3 lock at ff21ba8c07cafff74b68e238a8876af11e5beded,
+// kubectl from the AMD64 and ARM64 v1.37.4 locks at v0.25.0-rc.5 (676e67942b206f4ab4fff02ca8f7a3a5d215850a).
 // This freezes membership and logical pins, not publication or measured runtime.
 func TestMaintainedOperatorInputMembership(t *testing.T) {
 	const inputRoot = "../../../inputs/definitions/nvke"
@@ -44,16 +45,17 @@ func TestMaintainedOperatorInputMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, test := range []struct{ component, version, url, format, member, transport string }{
-		{"helm-operator", "v4.1.4", "https://get.helm.sh/helm-v4.1.4-linux-amd64.tar.gz", "tar-gzip", "linux-amd64/helm", "sha256:70b2c30a19da4db264dfd68c8a3664e05093a361cefd89572ffb36f8abfa3d09"},
-		{"kubectl-operator", "v1.36.3", "https://dl.k8s.io/release/v1.36.3/bin/linux/amd64/kubectl", "raw", "kubectl", "sha256:ebbd080e7c2e275093b55915722043257eb24004363e20acb3c4d71919f88336"},
+	for _, test := range []struct{ component, platform, version, url, format, member, transport string }{
+		{"helm-operator", "linux/amd64", "v4.1.4", "https://get.helm.sh/helm-v4.1.4-linux-amd64.tar.gz", "tar-gzip", "linux-amd64/helm", "sha256:70b2c30a19da4db264dfd68c8a3664e05093a361cefd89572ffb36f8abfa3d09"},
+		{"kubectl-operator", "linux/amd64", "v1.37.4", "https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl", "raw", "kubectl", "sha256:dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8"},
+		{"kubectl-operator", "linux/arm64", "v1.37.4", "https://dl.k8s.io/release/v1.37.4/bin/linux/arm64/kubectl", "raw", "kubectl", "sha256:266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871"},
 	} {
-		t.Run(test.component, func(t *testing.T) {
+		t.Run(test.component+"/"+test.platform, func(t *testing.T) {
 			component, exists := cat.Components[test.component]
 			if !exists {
 				t.Fatal("missing operator producer")
 			}
-			component, err = component.ForPlatform("linux/amd64")
+			component, err = component.ForPlatform(test.platform)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +63,7 @@ func TestMaintainedOperatorInputMembership(t *testing.T) {
 				t.Fatal("operator input is not a source-pinned executable acquisition")
 			}
 			pin := component.Prebuilt.Executable
-			if component.Tag != test.version || pin.Platform != "linux/amd64" || pin.URL != test.url ||
+			if component.Tag != test.version || pin.Platform != test.platform || pin.URL != test.url ||
 				pin.Format != test.format || pin.ExecutablePath != test.member || pin.ArchiveDigest != test.transport {
 				t.Fatalf("operator input differs from selected source-owned release: %+v, %+v", component, pin)
 			}

@@ -1,0 +1,160 @@
+{
+  "buildDigest": "sha256:22a6fceab6d6af380f4988e2178b418b44c286accb6cdc806e73eaa8231035c7",
+  "components": [
+    "cluster-api-provider-provisioned-chart"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "charts/cluster-api-provider-provisioned-0.1.0.tgz",
+        "builderType": "oci-hermetic",
+        "command": [
+          "make",
+          "-C",
+          "cluster-api-provider-provisioned",
+          "chart-package",
+          "GOBIN=/tmp",
+          "CHART_OUTPUT_DIR=/src/charts",
+          "CHART_VERSION=0.1.0",
+          "CHART_APP_VERSION=b3a5d1721227e55843417fd172f32b8da1b1dfb5"
+        ],
+        "component": "cluster-api-provider-provisioned-chart",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1796853640"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-cluster-api-provider-provisioned-chart",
+        "kind": "build",
+        "needs": [
+          "fetch-source-5a72d3b8a4a5c0a25ba7dc27e32c49503499aec03807664d2619a56e37ad521e"
+        ],
+        "network": "none",
+        "outputType": "tarball",
+        "platform": "linux/amd64",
+        "sourceCommit": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+        "sourceDest": "source-5a72d3b8a4a5c0a25ba7dc27e32c49503499aec03807664d2619a56e37ad521e",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "56b5afce6b05805053aba6b553fccbdc54c37c28",
+        "toolchainProducer": {
+          "buildDigest": "sha256:fc2d7488bd5e34bda55ff9efcab214946f690a01235bc2280842e08df6fd4240",
+          "component": "provisioned-provider-chart-runtime",
+          "name": "provisioned-provider-chart-runtime",
+          "platform": "linux/amd64"
+        },
+        "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec",
+        "version": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+        "workdir": "/src",
+        "writeDir": "charts"
+      },
+      {
+        "commit": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+        "dest": "source-5a72d3b8a4a5c0a25ba7dc27e32c49503499aec03807664d2619a56e37ad521e",
+        "id": "fetch-source-5a72d3b8a4a5c0a25ba7dc27e32c49503499aec03807664d2619a56e37ad521e",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvke",
+        "treeHash": "56b5afce6b05805053aba6b553fccbdc54c37c28",
+        "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-cluster-api-provider-provisioned-chart"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "provisioned-provider-chart",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "cluster-api-provider-provisioned-chart",
+      "artifactPath": "charts/cluster-api-provider-provisioned-0.1.0.tgz",
+      "buildCommand": [
+        "make",
+        "-C",
+        "cluster-api-provider-provisioned",
+        "chart-package",
+        "GOBIN=/tmp",
+        "CHART_OUTPUT_DIR=/src/charts",
+        "CHART_VERSION=0.1.0",
+        "CHART_APP_VERSION=b3a5d1721227e55843417fd172f32b8da1b1dfb5"
+      ],
+      "builderType": "oci-hermetic",
+      "commit": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+      "fromSource": true,
+      "helm": {
+        "chart": ".",
+        "images": {
+          "manager": {
+            "values": {
+              "digest": "manager.image.digest"
+            }
+          }
+        }
+      },
+      "outputType": "tarball",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796853640,
+      "sourceRecipe": {
+        "artifactPath": "charts/cluster-api-provider-provisioned-{{.ReleaseVersion}}.tgz",
+        "buildCommand": [
+          "make",
+          "-C",
+          "cluster-api-provider-provisioned",
+          "chart-package",
+          "GOBIN=/tmp",
+          "CHART_OUTPUT_DIR=/src/charts",
+          "CHART_VERSION={{.ReleaseVersion}}",
+          "CHART_APP_VERSION={{.Tag}}"
+        ],
+        "commitVersion": "0.1.0"
+      },
+      "tag": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+      "toolchainTool": "provisioned-provider-chart-runtime",
+      "treeHash": "56b5afce6b05805053aba6b553fccbdc54c37c28",
+      "writeDir": "charts"
+    }
+  ]
+}

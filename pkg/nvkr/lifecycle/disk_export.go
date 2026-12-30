@@ -47,6 +47,7 @@ type diskAttemptTransaction struct {
 	marker        bool
 	recordLinked  bool
 	recordRemoved bool
+	inputsLinked  bool
 	markerRemoved bool
 	unlink        func(int, string, int) error
 	syncRoot      func(*os.File) error
@@ -95,6 +96,13 @@ func (transaction *diskAttemptTransaction) rollback(recordLinked bool, stages []
 			rollbackErr = errors.Join(rollbackErr, err)
 		} else {
 			transaction.recordRemoved = true
+		}
+	}
+	if transaction.inputsLinked {
+		if err := transaction.unlink(int(transaction.root.Fd()), testInputsFile, 0); err != nil {
+			rollbackErr = errors.Join(rollbackErr, err)
+		} else {
+			transaction.inputsLinked = false
 		}
 	}
 	rollbackErr = errors.Join(rollbackErr, cleanupDiskExports(stages, false))

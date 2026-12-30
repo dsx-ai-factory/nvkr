@@ -109,6 +109,9 @@ func admitLocalVM(
 		return nil, cause
 	}
 
+	if selected, ok := capability.(interface{ selectVMKVM(bool) }); ok {
+		selected.selectVMKVM(resolvedCapabilityEnabled(validated.Binding, CapabilityKVM))
+	}
 	observed, observeErr := capability.Observe(ctx)
 	if observeErr != nil {
 		return nil, closeLocalVMAdmissionError(capability, observeErr)

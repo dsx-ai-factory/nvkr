@@ -6,12 +6,13 @@ metadata:
 sources:
   nvke-controller:
     repo: https://github.com/dsx-ai-factory/nvke
-    constraint: v0.23.0
+    constraint: v0.24.0
     toolchainImage: golang@sha256:0d1d3a794be25f809dd2cb3160d8c73276c4056a9f8242a138e908ddeee7b6b6
     pinSet:
       format: nvke-deploy-v1
       file: deploy/nico/nvke-deploy.yaml
       members:
+        nktp: {artifact: nktp-chart}
         postgresql: {artifact: postgresql-chart}
         spire: {artifact: spire-chart}
         spire-crds: {artifact: spire-crds-chart}
@@ -23,8 +24,16 @@ sources:
         spire-oidc-provider-nodeport: {type: manifest}
         capnico: {type: manifest}
         controller: {type: helm, path: ../../controller/deploy/charts/controller, chartName: nvke-controller}
-        nktp: {type: helm, path: ../../nktp/deploy/charts/nktp}
 components:
+  nktp-chart:
+    platforms: [linux/amd64, linux/arm64]
+    pinnedBy: nvke-controller
+    outputType: raw
+    prebuilt:
+      chart:
+        name: nktp
+        repository: https://helm.ngc.nvidia.com/nvidia
+      evidence: {none: true}
   nvke-controller:
     artifactPath: bin/nvke-controller.oci.tar
     buildCommand:
@@ -40,7 +49,7 @@ components:
     platforms:
     - linux/amd64
     source: nvke-controller
-    toolchainImage: moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.ModuleTag}}'
       GIT_VERSION: '{{.Commit}}'

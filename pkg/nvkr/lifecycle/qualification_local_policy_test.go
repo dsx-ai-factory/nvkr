@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -72,7 +73,7 @@ func TestLoadLocalQualificationPolicy(t *testing.T) {
 	cancel()
 	_, err = LoadLocalQualificationPolicy(ctx, "missing")
 	assertCode(t, err, e.CodeTimeout)
-	_, err = LoadLocalQualificationPolicy(nil, "missing") //nolint:staticcheck // Exercise the public boundary's nil-context refusal.
+	_, err = LoadLocalQualificationPolicy(testutil.NilContext(), "missing")
 	assertCode(t, err, e.CodeUsage)
 }
 

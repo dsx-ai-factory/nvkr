@@ -87,28 +87,31 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 			if err := addBuildDataflow(target, nativeUtilityRunner(delivery, platform, runsOn), build.Graph, selected, container, platform, delivery.Publication != nil, nodes, artifacts); err != nil {
 				return ArtifactGraph{}, err
 			}
-			if target.Format == "disk-image" && delivery.Publication != nil {
-				if err := admitDiskPublicationProducer(build); err != nil {
+			if target.Format == "disk-image" && (delivery.Publication != nil || delivery.GitLab != nil) {
+				if err := admitDiskPublicationProducer(build, delivery.Publication != nil); err != nil {
 					return ArtifactGraph{}, err
+				}
+				// GitLab retains the raw disk only for in-process observation.
+				// It has no disk evidence or inspection operation.
+				if delivery.GitLab != nil {
+					continue
 				}
 				for _, producer := range build.Graph.Nodes {
 					if producer.Disk != nil {
+						if diskGuestInventory(&plan, target.Name) {
+							if _, err := guestScannerDigest(build, producer.Component); err != nil {
+								return ArtifactGraph{}, err
+							}
+						}
 						if err := admitDiskPublicationEncryption(&plan, target.Name, producer); err != nil {
 							return ArtifactGraph{}, err
 						}
 					}
 				}
-				if diskBuildProvenance(&plan, target.Name) {
+				if diskProducerEvidence(&plan, target.Name) {
 					continue
 				}
-				host, profile, err := diskPublicationInspectionProfile(build, delivery)
-				if err != nil {
-					return ArtifactGraph{}, err
-				}
-				node := nodes[target.Name+"/sbom"]
-				node.Container, node.Platform = profile.Image, host
-				node.RunsOn = nativeUtilityRunner(delivery, host, runsOn)
-				nodes[node.ID] = node
+				return ArtifactGraph{}, e.New(e.CodeEngineCapability, "unsupported disk evidence mode")
 			}
 		}
 	}
@@ -118,12 +121,12 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 		if !plan.debianPublicationTarget(output.Name) || definition.SBOMTool == "" {
 			continue
 		}
-		profile, err := debianPublicationInspectionProfile(&toolPlan)
+		_, err := debianPublicationInspectionProfile(&toolPlan)
 		if err != nil {
 			return ArtifactGraph{}, err
 		}
 		node := nodes[output.Name+"/sbom"]
-		node.Container, node.Platform = profile.Image, delivery.UtilityPlatform
+		node.Container, node.Platform = "", delivery.UtilityPlatform
 		nodes[node.ID] = node
 	}
 	for id, node := range nodes {
@@ -182,9 +185,6 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 				switch nodes[input.Producer].Kind {
 				case NodeBuild:
 				case NodeAcquire:
-					if spec.ImageIndex != nil {
-						return ArtifactGraph{}, e.New(e.CodeEngineCapability, "aggregate image requires built OCI exports")
-					}
 					inputs = append(inputs, "result/"+input.BuildTarget+"/"+input.Component)
 				default:
 					return ArtifactGraph{}, e.New(e.CodeEngineCapability, "image package %q requires a build or acquired-image producer", spec.Name)
@@ -236,6 +236,14 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 				inputs = append(inputs, child.ResultArtifactID, child.SBOMArtifactID)
 			}
 		}
+		if spec.ExecutableIndex != nil {
+			for _, child := range spec.ExecutableIndex.Children {
+				inputs = append(inputs, "sbom/"+child.BuildTarget)
+				for _, component := range child.Components {
+					inputs = append(inputs, "result/"+child.BuildTarget+"/"+component)
+				}
+			}
+		}
 		if spec.Kind == PackageOCI || spec.Derived != nil {
 			inputs = append(inputs, packageProducerResults(inputs, nodes, artifacts)...)
 		}
@@ -250,16 +258,20 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 		nodeID := "package/" + spec.Name
 		artifactID := "package/" + spec.Name
 		nodes[nodeID] = Node{ID: nodeID, Kind: NodePackage, PackageKind: spec.Kind,
-			Derived:      spec.Derived.Clone(),
-			HelmImage:    spec.HelmImage,
-			ImageIndex:   spec.ImageIndex.Clone(),
-			Distribution: spec.Distribution, PackageComponent: spec.Component,
+			Derived:         spec.Derived.Clone(),
+			HelmImage:       spec.HelmImage,
+			ImageIndex:      spec.ImageIndex.Clone(),
+			ExecutableIndex: spec.ExecutableIndex.Clone(),
+			Distribution:    spec.Distribution, PackageComponent: spec.Component,
 			Inputs: inputs, Outputs: []string{artifactID}, Network: ir.NetworkNone, RunsOn: nativeUtilityRunner(delivery, platform, runsOn),
 			Container: container, Platform: platform}
 		artifacts[artifactID] = Artifact{ID: artifactID, Name: spec.Name, Kind: spec.Kind,
 			MediaType: packageSpecMediaType(spec), Path: filepath.ToSlash(filepath.Join(".nvkr", "factory", "packages", spec.Name)), Producer: nodeID}
 	}
 
+	if err := bindInventoryPackageEdges(plan, nodes, artifacts); err != nil {
+		return ArtifactGraph{}, err
+	}
 	routes := append([]Route(nil), plan.Routes...)
 	sort.Slice(routes, func(i, j int) bool { return routes[i].Name < routes[j].Name })
 	for _, route := range routes {
@@ -297,12 +309,13 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 	if err := addObjectPublicationDataflow(&plan, runsOn); err != nil {
 		return ArtifactGraph{}, err
 	}
+	bindInventoryContexts(&plan)
 	return plan.Graph, nil
 }
 
 // Production reconciliation consumes the original held Packer capability.
 // Generic VM command builds remain supported as local raw diagnostics only.
-func admitDiskPublicationProducer(build BuildPlan) error {
+func admitDiskPublicationProducer(build BuildPlan, publication bool) error {
 	root, err := buildgraph.DiskRootName(build.ResolvedComponents)
 	if err != nil {
 		return err
@@ -313,7 +326,7 @@ func admitDiskPublicationProducer(build BuildPlan) error {
 	for _, node := range build.Graph.Nodes {
 		if node.Component == root && node.Kind == ir.KindBuild && node.OutputType == PackageDiskImage {
 			if node.BuilderType == ir.BuilderVMImage && node.Packer != nil {
-				if node.Packer.AcquisitionArchive == "" {
+				if publication && node.Packer.AcquisitionArchive == "" {
 					return e.New(e.CodeEngineCapability, "disk publication requires a declared producer-owned package acquisition carrier")
 				}
 				return nil

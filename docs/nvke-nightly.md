@@ -3,10 +3,12 @@
 The authored [workflow](../.github/workflows/nvkr-nightly.yml) runs daily at
 03:17 UTC in `dsx-ai-factory/nvkr` and supports ordinary manual branch dispatch.
 Forks can dispatch their branches manually; scheduled jobs run only upstream.
-One public `ubuntu-24.04` AMD64 job builds and tests together, without NVIDIA
-runners, repository secrets, signing permissions or registry writes.
+Both triggers run `make nightly-preflight` on native Linux AMD64 and ARM64
+with the catalog pins. A separate AMD64 job builds and tests NVKE `main`.
+All jobs use public GitHub-hosted runners without repository secrets, signing
+permissions or registry writes.
 
-The job checks out the selected NVKR commit and resolves NVKE `main` once.
+The end-to-end job checks out the selected NVKR commit and resolves NVKE `main` once.
 The existing `TestEndToEnd` Go test uses that exact source revision to build fresh
 local Runs, bootstrap a real site-controller KVM VM through kind/Lima, and test
 one tenant control-plane node and one worker. Acceptance requires actual host
@@ -14,11 +16,107 @@ cloud-init completion on both tenant nodes, the selected workload image and
 architecture, workload completion and cluster DNS. The parent passes only after
 natural tenant deletion, deletion verification and joined VM/backend/network cleanup.
 
-Source preparation reuses the existing AMD64 NVIDIA Definition and v0.23.0
-catalogs, preserving their producer commands, material graph and toolchains. It leaves
+After those site/tenant checks, before cleanup, `observe-site` and `observe-tenant`
+invoke `observe` with the same NVKR executable used to build the Runs. Each uses
+a fresh owner-only kubeconfig copy pinned by its exact SHA-256, an explicit context,
+the live kube-system UID, and all existing namespaces, including NVKE's namespaces.
+The CLI accepts at most
+64 namespaces; a larger inventory fails admission without narrowing the scope.
+The request budget is 256, allowing pagination beyond one request per list,
+with collection still bounded to one minute and by the collector's byte/page limits.
+The assertions require complete capture, both completed Node lists (initial and
+identity recheck), and one completed Pod list per namespace. They freeze deployed
+container placements before collection and require each inventoried container
+using a selected Run image to appear with the manifest digest verified during
+that Run's native image handoff.
+Digest assertions cover only Pods present in that inventory. Pods first appearing
+during collection are outside those assertions, even if they use a Run image at
+a different digest. A correctly imaged additional Pod is allowed; a replacement
+cannot satisfy a missing inventoried Pod UID, so either correctly or incorrectly
+imaged replacements fail when the original is absent.
+The site must include the NVKE controller, CAPNICo and OVN;
+the tenant must include OVN and the workload/DNS Job. Missing identities, changed
+placements or digest differences fail the E2E with a coded verification error.
+
+These are local Run assertions, not authenticated Release comparison. This nightly
+does not produce a signed published Release root, so `--release`/`--profile` remain
+uncovered. Image-volume contents, host binaries and chart identity are also outside
+these runtime container assertions. The temporary bootstrap cluster and its
+provisioned provider have already stopped before these subtests. Adding these tests
+does not establish a live acceptance result; that requires a successful workflow
+run at the candidate commit.
+
+Source preparation reuses the existing AMD64 NVIDIA Definition and the maintained
+NVKE catalogs, preserving their producer commands, material graph and toolchains. It leaves
 committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
 has its separate maintenance owner, including its post-squash canonical-main re-pin.
+
+The AMD64 KVM selection uses the maintained image-inputs producer. It builds the
+`nvke-os` publisher binary, passes the frozen NVKE commit SHA as `--version`, and
+consumes the node sysconfig, boot and identity package archives selected by the
+Definition.
+
+## Reproduce build preparation
+
+On native Linux AMD64 or ARM64, run `make nightly-preflight` from the repository
+root with the pinned Go version, Git, jq, Docker and a container-backed Buildx
+builder. The check uses [the nightly configuration](../demos/nightly-nvke.yaml)
+and the host architecture's catalog pins. It does not follow NVKE `main`, build
+NVKE artifacts, start VMs or publish anything. Each run writes diagnostics to
+`.nvkr/native-build/preflight-<id>` and tags a toolchain image of several GiB as
+`localhost/nvkr-packer-toolchain:laptop-preflight-<id>`. A passing run tries to
+remove both. Removal is best effort: a failure is logged in the test output and
+the run still passes, so check that output for `remove preflight` lines. A failed
+run, or one with `NVKR_NIGHTLY_PREFLIGHT_KEEP=1`, keeps both for inspection.
+`NVKR_NIGHTLY_PREFLIGHT_KEEP` accepts only unset, empty, `0` or `1`. Unset,
+empty or `0` attempts to remove both after a passing run. Any other value, such as `false`,
+fails the test before configuration and Docker preparation.
+To remove them by hand, delete the directory and remove the image from the daemon
+the build used. That is always the default socket, so clear any Docker context:
+
+```sh
+env -u DOCKER_CONTEXT DOCKER_HOST=unix:///var/run/docker.sock docker image rm localhost/nvkr-packer-toolchain:laptop-preflight-<id>
+```
+
+`make clean` does not remove either.
+
+Scheduled and manually dispatched nightly runs check both architectures
+independently of each other and of `TestEndToEnd`. A failure in one job does
+not cancel the others. Neither Merge Gate nor `make ci-check` runs preflight.
+
+Preparation usually took about three minutes in the December 2–15 hosted AMD64
+nightlies, excluding compilation. If `native-build-utility-bootstrap` times out,
+check the Buildx log for apt retries against `snapshot.ubuntu.com`. When the
+mirror is slow, retry later. In [one Merge Gate run on December 16](https://github.com/dsx-ai-factory/nvkr/actions/runs/49750351470),
+before preflight left the gate, a slow mirror held the utility bootstrap for
+about 41 minutes on AMD64 and 46 on ARM64.
+The standalone test has 80 minutes, including a minute to stop
+active work before the test binary exits. Preflight compiles both plans within
+that shared budget, even with a warm Buildx cache. The full nightly still limits
+each plan compilation to two minutes.
+
+On failure, each nightly job summary shows the last 200 phase and `NVKR-E-`
+lines from the public test log. Look for the phase before the error. The times
+below are approximate intervals between markers in the
+[December 12 AMD64 nightly](https://github.com/dsx-ai-factory/nvkr/actions/runs/48925377459),
+not time limits. The functions are in [native build preparation](../demos/nvke/internal/nvkedemo/native_build_preparation.go).
+
+| Demo phase | Owner | KVM | Time |
+|---|---|---|---|
+| `native-build-buildx-prerequisite`, `native-build-daemon-prerequisite` | `admitBuildPrerequisites` | No | under 1 s |
+| `native-build-baseline` | `prepareDefaultNativeBuild` | No | 19 s |
+| `native-build-toolchain-admission` | `prepareDefaultNativeBuild` | No | 1 s |
+| `native-build-utility-bootstrap` | `prepareDefaultNativeBuild` → [Buildx script](../toolchains/nvkr-packer/build.sh) | No | 2 min 5 s; [26](https://github.com/dsx-ai-factory/nvkr/actions/runs/48706381059)–[66 min](https://github.com/dsx-ai-factory/nvkr/actions/runs/48465080217) with a slow mirror |
+| `native-build-toolchain-image`, `native-build-toolchain-substitutions` | `prepareDefaultNativeBuild` | No | 1 s |
+| `native-build-toolchain-overlay-*`, `native-build-toolchain-definition` | `prepareDefaultNativeBuild` | No | under 1 s |
+| `native-build-selected-plan` | `prepareDefaultNativeBuild` | No | 19 s |
+| `native-build-toolchain-coverage` | `prepareDefaultNativeBuild` → [`LocalToolchainPreparation.Verify`](../pkg/nvkr/factory/local_toolchain_preparation.go) | No | 1 s to failure |
+
+Preflight stops at coverage. Failures in `selected-build-admission`
+([`prepareSelectedBuild`](../demos/nvke/internal/nvkedemo/build_selection.go)) or
+`build-all` ([`buildLocalArtifacts`](../demos/nvke/internal/nvkedemo/build.go))
+require the full build. The nightly admits KVM before it starts that build.
 
 ## Run a workflow branch before merging
 
@@ -40,8 +138,8 @@ gh run watch RUN_ID --repo YOUR_GITHUB_USERNAME/nvkr --exit-status
 ```
 
 The Actions UI also supports **NVKR nightly NVKE end-to-end tests → Run workflow**
-with the PR branch selected. No workflow inputs are required. This nightly
-intentionally freezes NVKE main once per cycle; it accepts no NVKE-ref override.
+with the PR branch selected. No workflow inputs are required. The end-to-end
+job freezes NVKE main once per cycle; it accepts no NVKE-ref override.
 The versioned catalog selections do not promise support for arbitrary
 older source revisions. Contributors with
 upstream write access can use `dsx-ai-factory/nvkr` instead of a fork.
@@ -79,8 +177,7 @@ Reserved/SystemReserved/KubeReserved memory to 256Mi, appends the guest kubelet
 `--kube-reserved=cpu=1000m,memory=256Mi,ephemeral-storage=1Gi` override and restarts
 it, sets OVN control-plane/node-zone memory requests to 128Mi, and adds 64Mi
 memory requests to the seven site telemetry collector roles and three target
-allocators. Recorded small-profile guest-reservation evidence is scoped to the
-exact revisions in the [reconciliation record](adr/reconciliation/consumer-acceptance-scopes.md).
+allocators.
 
 The demo's default StorageClass has no dynamic provisioner. It supplies four
 1-GiB volumes and writable guest directories for NKTP's persistent queues, in
@@ -130,8 +227,6 @@ invalid JSON, changed ownership, cancellation and unjoined work remain failures.
 
 ## Evidence and privacy
 
-The [reconciliation record](adr/reconciliation/consumer-acceptance-scopes.md#consumer-acceptance-scopes)
-owns completed runtime evidence, its exact NVKR/NVKE revisions and its limits.
 A passing run covers only its recorded revision; it does not prove the causes of
 earlier failures, minimum hardware, conformance or qualification.
 
@@ -148,13 +243,23 @@ the legacy published-artifact consumer. The maintained signed candidate is the c
 ## Dispatch a complete floating GPU-site candidate
 
 The generated `nvkr-run-nvke-nightly.yml` producer uses the complete
-[release composite](../inputs/definitions/nvke/nvke-release.composite.yaml), including its derived inventory, with its own
+[release composite](../inputs/definitions/nvke/nvke-release.composite.yaml), including
+its package-derived inventories and the seed and site bundles, with its own
 [Environment](../inputs/environments/github-nvke-nightly.yaml). On first dispatch
-it freezes main once for `dsx-ai-factory/nvke`, `dsx-ai-factory/ovn-kubernetes`,
-`dsx-ai-factory/cluster-api-provider-nico` and `NVIDIA/aicr`. Toolchains, acquired
+it freezes main once for from-source producers in `dsx-ai-factory/nvke`, `dsx-ai-factory/ovn-kubernetes`,
+`dsx-ai-factory/cluster-api-provider-nico` and `NVIDIA/aicr`. Released executable pins, including AICR, and acquired
 dependencies and the Rancher source remain pinned. Production retains its separate workflow and pins;
 future production releases publish below `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke`. References to any
 releases already published remain unchanged.
+
+The retained [site Go overlay](../inputs/catalogs/nvke/variants/nightly-go.json)
+and [tools Go overlay](../inputs/catalogs/tools/variants/nightly-go.json) select
+the Go 1.27.5 multi-architecture index at
+`sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4`
+for their named components, matching the base catalogs (except
+`nvkr-site-identity`, which retains Go 1.27.4 until its source pin advances).
+The overlays remain in place to carry the source-version stamp templates used
+when the nightly freezes NVKE `main`.
 
 After maintainer configuration and merge to main, dispatch the generated producer:
 
@@ -185,3 +290,43 @@ Retain candidate manifests and exact source/material objects for at least the 14
 input/handoff artifact lifetime; authenticated source mirrors may supply retained commits.
 The input snapshot does not archive upstream Git objects. Missing exact inputs fail closed.
 Generation does not create credentials, registry permissions, retention policies or runners.
+
+### Management bundle integration
+
+The release composite selects `management-seed-provisioned` and `management-site-capnico`
+alongside `aicr-inventory`. Both architecture-neutral bundles are produced on AMD64
+and reference complete two-platform image indexes. Their
+internal AICR runtime is built within the Run; AICR remains a separately pinned
+executable. ARM64 execution must retain its own result and evidence outside Release
+membership; the AMD64 result does not cover it. The management NKTP chart and its
+eight image outputs are required siblings, not substitutes for the site's other charts.
+
+Production and nightly select the same outputs and dependency closure. Inventories
+bind each lane's publication namespace. Recipes and configs travel as captured
+bytes in the existing compile snapshot; dispatch compilation checks binding names
+and kinds before builds. The pinned AICR resolver checks the selected component
+coverage, and fixed verification checks the bundle before import. A missing
+package, failed resolver or verification step, or incomplete evidence prevents
+the complete Release.
+
+The seed uses the provisioned provider and NVKE PostgreSQL 0.1.2. Nightly builds
+both charts from its frozen NVKE commit. The seed PostgreSQL image remains pinned;
+the packaging recipe rejects a different default image digest. The site keeps
+CAPNICo and Bitnami PostgreSQL.
+
+Management bundles are reference-only. They carry chart coordinates and versions and
+image-index references, not chart archives or container images. The operator supplies
+install-time values and credentials separately: Helm needs chart-registry read access,
+and node runtimes need image read access. Captured values may name Secrets, but must
+not contain Secret values. Overrides supplied at installation are not covered by the
+signed bundle. NVKE bootstrap integration and verified chart delivery are separate
+downstream work; resolving and verifying a bundle does not test an installation or
+authenticate the chart bytes later fetched by Helm using a version tag.
+
+Acceptance needs a local-publication Run followed by a hosted Run, with immutable
+references and explicit scope recorded against [ADR-34](adr/0034-management-cluster-bundle-inputs.md).
+Both native tool platforms must be exercised, and the resulting bundle and inventory
+members must be verified and pulled. A local `static-unqualified` result cannot
+establish the hosted `pipeline-attested` claim. The qualification-named policy does
+not enable the retired `qualified` lane. No management-cluster execution or
+installation evidence is recorded here.

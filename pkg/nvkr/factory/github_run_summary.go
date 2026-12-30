@@ -88,7 +88,6 @@ const githubSummarySinkCheck = `[ -n "${GITHUB_STEP_SUMMARY:-}" ] || exit 0
 [ ! -e "$GITHUB_STEP_SUMMARY" ] || [ -f "$GITHUB_STEP_SUMMARY" ] || exit 0
 `
 
-//nolint:misspell // GitHub result enum spelling.
 const githubRunEndSummaryScript = `set -f
 IFS=' '
 success=0 failure=0 cancelled=0 skipped=0 unknown=0 total=0

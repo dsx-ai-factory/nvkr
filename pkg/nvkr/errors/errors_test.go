@@ -67,6 +67,8 @@ func TestExitCodeContract(t *testing.T) {
 			return "build/verify/trust/disk"
 		case status >= 30 && status <= 31:
 			return "retryable"
+		case status >= 57 && status <= 59:
+			return "observation"
 		case status >= 40 && status <= 56:
 			return "release/lifecycle"
 		default:
@@ -98,6 +100,7 @@ func TestExitCodeContract(t *testing.T) {
 		CodePipelineDrift:  "release/lifecycle",
 		CodePinSetMismatch: "release/lifecycle", CodeStatusCheckpoint: "release/lifecycle", CodeWriteConflict: "release/lifecycle",
 		CodeRegistryAuthFailed: "release/lifecycle", CodeRegistryRejected: "release/lifecycle",
+		CodeObservationDenied: "observation", CodeObservationNotFound: "observation", CodeObservationBudgetExceeded: "observation",
 	}
 	for c, status := range exitCodes {
 		got := band(status)
@@ -121,6 +124,9 @@ func TestExitCode(t *testing.T) {
 		{"wrapped-coded", fmt.Errorf("outer: %w", New(CodeVerifyFailed, "y")), 22},
 		{"registry-auth", New(CodeRegistryAuthFailed, "denied"), 55},
 		{"registry-rejected", New(CodeRegistryRejected, "manifest rejected"), 56},
+		{"observation-denied", New(CodeObservationDenied, "read denied"), 57},
+		{"observation-not-found", New(CodeObservationNotFound, "read missing"), 58},
+		{"observation-budget-exceeded", New(CodeObservationBudgetExceeded, "read budget exhausted"), 59},
 		{"plain", stderrors.New("boom"), 1},
 		{"unmapped-code", &Error{Code: "NVKR-E-NOPE", Msg: "z"}, 1},
 	}
@@ -144,6 +150,9 @@ func TestRetryable(t *testing.T) {
 		{"build-failed", New(CodeBuildFailed, "nonzero"), false},
 		{"registry-auth", New(CodeRegistryAuthFailed, "denied"), false},
 		{"registry-rejected", New(CodeRegistryRejected, "manifest rejected"), false},
+		{"observation-denied", New(CodeObservationDenied, "read denied"), false},
+		{"observation-not-found", New(CodeObservationNotFound, "read missing"), false},
+		{"observation-budget-exceeded", New(CodeObservationBudgetExceeded, "read budget exhausted"), false},
 		{"plain", stderrors.New("boom"), false},
 	}
 	for _, tc := range cases {

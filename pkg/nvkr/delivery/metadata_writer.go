@@ -8,6 +8,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"golang.org/x/sync/semaphore"
@@ -44,10 +45,10 @@ func (w *metadataBlobWriter) put(raw []byte, d Descriptor, max int64) error {
 // through the write. Readers waiting for put therefore still count against the
 // shared bound. The extra byte detects a body larger than its declared size.
 func (w *metadataBlobWriter) copyBlob(ctx context.Context, d Descriptor, max int64, open func() (io.ReadCloser, error)) error {
-	if d.Size < 0 || d.Size > max || d.Size >= maxMetadataReadBytes {
+	size, ok := prealloc.AddWithin(d.Size, 1, maxMetadataReadBytes)
+	if !ok || d.Size > max {
 		return e.New(e.CodeVerifyFailed, "oversized metadata blob")
 	}
-	size := d.Size + 1
 	if err := w.inflight.Acquire(ctx, size); err != nil {
 		return metadataFetchError(ctx, err, "reserve metadata buffer")
 	}

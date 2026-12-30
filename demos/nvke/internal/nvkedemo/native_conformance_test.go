@@ -4,6 +4,7 @@
 package nvkedemo
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -291,6 +292,32 @@ func TestConformanceDefinitionsPreserveOrdinaryDeploymentOutputs(t *testing.T) {
 				t.Fatalf("ordinary output lost: %s", output.Name)
 			}
 		}
+	}
+}
+
+func TestNativeConformanceChildReceivesTestArguments(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("native conformance requires a Unix host")
+	}
+	work := privateTestDir(t)
+	program := filepath.Join(work, "nvkr-fixture")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nprintf '%s\\n' \"$0\" \"$@\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	scratch := filepath.Join(work, "scratch")
+	if err := os.Mkdir(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	profile, reports := filepath.Join(work, "profile with spaces.json"), filepath.Join(work, "reports with spaces")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	raw, err := captureNativeConformance(ctx, Runner{Work: work}, nativeConformanceConfig{repository: work, nvkr: program}, scratch, profile, reports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{program, "test", "--validation-config", profile, "--workspace", reports, ""}, "\n")
+	if string(raw) != want {
+		t.Fatalf("conformance child arguments = %q, want %q", raw, want)
 	}
 }
 

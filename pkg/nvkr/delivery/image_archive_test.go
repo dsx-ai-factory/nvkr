@@ -67,11 +67,14 @@ func TestImportContainerImage(t *testing.T) {
 		name        string
 		extra       *tar.Header
 		wrongDigest bool
+		trailing    bool
 		existing    bool
 		code        e.Code
 	}{
 		{name: "valid"},
 		{name: "archive digest mismatch", wrongDigest: true, code: e.CodeVerifyFailed},
+		{name: "observed trailing bytes", trailing: true},
+		{name: "unobserved trailing bytes", trailing: true, wrongDigest: true, code: e.CodeVerifyFailed},
 		{name: "existing output", existing: true, code: e.CodeImmutableViolation},
 		{name: "traversal", extra: &tar.Header{Name: "../escape", Typeflag: tar.TypeReg}, code: e.CodeVerifyFailed},
 		{name: "symlink", extra: &tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "index.json"}, code: e.CodeVerifyFailed},
@@ -80,6 +83,13 @@ func TestImportContainerImage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, expected := imageArchiveFixture(t, tc.extra)
+			digest := digestBytes(raw)
+			if tc.trailing {
+				raw = append(raw, bytes.Repeat([]byte("trailing"), 32<<10)...)
+				if !tc.wrongDigest {
+					digest = digestBytes(raw)
+				}
+			}
 			root := t.TempDir()
 			archive := filepath.Join(root, "image.tar")
 			if err := os.WriteFile(archive, raw, 0o600); err != nil {
@@ -91,8 +101,7 @@ func TestImportContainerImage(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			digest := digestBytes(raw)
-			if tc.wrongDigest {
+			if tc.wrongDigest && !tc.trailing {
 				digest = "sha256:" + strings.Repeat("a", 64)
 			}
 			actual, err := ImportContainerImage(context.Background(), archive, digest, "linux/amd64", out)

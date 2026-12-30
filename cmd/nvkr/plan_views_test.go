@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/runpresenter"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -51,6 +52,7 @@ func TestRunPlanTUIProgressRoutes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			wantPlan := tc.plan
 			if wantPlan == nil {
+				t.Chdir(nvkefixture.Root(t))
 				var err error
 				wantPlan, err = lifecycle.CompileFiles(t.Context(), tc.flags[1], tc.flags[3], factoryGeneratorVersion())
 				if err != nil {
@@ -220,6 +222,23 @@ func TestRunPlanTUICompositeRefusesEnvironmentBeforeMissingMembers(t *testing.T)
 	}
 }
 
+func TestFactoryPlanDigestUsesRetainedIdentity(t *testing.T) {
+	lifecycleCommandRepo(t)
+	path := ".github/nvkr-run-nvke/plan.json"
+	plan, err := factory.LoadPlanContext(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := plan.IdentityDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := invokeLifecycleCLI(t, "factory", "plan-digest", "--plan", path)
+	if err != nil || strings.TrimSpace(output) != want {
+		t.Fatalf("typed Plan identity: %q, %v; want %s", output, err, want)
+	}
+}
+
 func TestRunPlanFileViewsRetainCanonicalBytes(t *testing.T) {
 	lifecycleCommandRepo(t)
 	path := ".github/nvkr-run-nvke/plan.json"
@@ -238,14 +257,14 @@ func TestRunPlanFileViewsRetainCanonicalBytes(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		flags []string
-	}{{"canonical", []string{"--json"}}, {"pretty", []string{"--pretty"}}, {"text", nil}} {
+	}{{"canonical", []string{"--format=json"}}, {"legacy canonical", []string{"--json"}}, {"pretty", []string{"--pretty"}}, {"text", nil}} {
 		t.Run(test.name, func(t *testing.T) {
 			args := append([]string{"run", "plan", "--plan", path}, test.flags...)
 			output, err := invokeLifecycleCLI(t, args...)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if test.name == "canonical" && !bytes.Equal([]byte(output), packed) {
+			if strings.Contains(test.name, "canonical") && !bytes.Equal([]byte(output), packed) {
 				t.Fatal("canonical CLI output is not exact reconstructed Plan bytes")
 			}
 			if test.name == "pretty" {

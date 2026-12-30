@@ -1,0 +1,59 @@
+{
+  "buildDigest": "sha256:19d47cf46936944f0c0de651b870bf28333f67075e5da4f7fc1290550f6174b9",
+  "components": [
+    "temporal-ui-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "temporalio/ui:2.48.1",
+        "component": "temporal-ui-image",
+        "digest": "sha256:0e7478fad0eebac6d135a9c1efcc21f50f5026e017064b32f034585b13674788",
+        "id": "pull-temporal-ui-image",
+        "imageParentDigest": "sha256:edb5dd1b3e0ddb35611939dde9b573533afd6fbafbbf077b73c7131a30ca91ff",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "0.25.0-rc.6"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-temporal-ui-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "temporal-ui-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "temporal-ui-image",
+      "commit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:6734b3988aa3615286ac8edc83f4d40f10fba587b7109570702efe09478807f9",
+          "arm64": "sha256:0e7478fad0eebac6d135a9c1efcc21f50f5026e017064b32f034585b13674788"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "temporalio/ui:2.48.1",
+        "imageParentDigest": "sha256:edb5dd1b3e0ddb35611939dde9b573533afd6fbafbbf077b73c7131a30ca91ff"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1797379604,
+      "tag": "v0.25.0-rc.6"
+    }
+  ]
+}

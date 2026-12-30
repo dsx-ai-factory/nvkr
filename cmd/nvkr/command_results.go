@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/planview"
@@ -15,7 +16,7 @@ import (
 )
 
 func commandFields(pairs ...string) []progress.Field {
-	fields := make([]progress.Field, 0, len(pairs)/2)
+	fields := make([]progress.Field, 0, prealloc.Hint(len(pairs)/2))
 	for index := 0; index+1 < len(pairs); index += 2 {
 		fields = append(fields, progress.Field{Label: pairs[index], Value: pairs[index+1]})
 	}

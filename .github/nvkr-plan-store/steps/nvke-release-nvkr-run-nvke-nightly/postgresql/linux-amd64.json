@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:52f24a801a287763679c9cec540af6751c4fea63781922b45409af5a98dee20d",
-  "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
   "components": [
     "postgresql-chart"
   ],
@@ -34,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "postgresql-chart",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -52,7 +51,7 @@
         "ociArchive": "registry-1.docker.io/bitnamicharts/postgresql@sha256:c350143d2e21c1e1a3670dd32ab64fd11d49198a66fae87c63a3112531c0cd17"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1797379604,
       "tag": "18.5.15"
     }
   ]

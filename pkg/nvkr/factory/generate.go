@@ -7,7 +7,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -50,6 +49,24 @@ func ValidateGenerationEngine(engine string) error {
 	}
 }
 
+// admitGenerationEnvironment checks provider-specific Environment selections
+// before generation. Local publication has no generated-engine projection.
+func admitGenerationEnvironment(plan *Plan, engine string) error {
+	if plan != nil {
+		if err := plan.Environment.ValidateGitHubCarrier(engine); err != nil {
+			return err
+		}
+	}
+	if plan != nil && plan.Environment.LocalPublication != nil {
+		return e.New(e.CodeEngineCapability, "%s generation cannot lower Environment.localPublication; use local execution", engine)
+	}
+	if plan != nil && plan.hasImagerReports() {
+		// Each generated step is its own process; none can hold the open Run owner.
+		return e.New(e.CodeEngineCapability, "%s generation cannot carry the imager package report between steps; use local execution", engine)
+	}
+	return nil
+}
+
 // Render selects a concrete topology/transport adapter at the engine seam. It
 // is the top-level generation seam: only `run generate` writes, its diagnostic
 // projection-pilot check, qualification generation and catalog maintenance
@@ -59,6 +76,12 @@ func ValidateGenerationEngine(engine string) error {
 // runs inside a generated stage.
 func Render(ctx context.Context, plan *Plan, engine string) (*GeneratedBundle, error) {
 	if err := ValidateGenerationEngine(engine); err != nil {
+		return nil, err
+	}
+	if err := admitReleaseExports(plan, strings.ToLower(strings.TrimSpace(engine))); err != nil {
+		return nil, err
+	}
+	if err := admitGenerationEnvironment(plan, engine); err != nil {
 		return nil, err
 	}
 	if plan != nil && plan.Environment.GitLab != nil &&
@@ -98,6 +121,12 @@ func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error 
 	if err := ValidateGenerationEngine(engine); err != nil {
 		return err
 	}
+	if err := admitReleaseExports(plan, engine); err != nil {
+		return err
+	}
+	if err := admitGenerationEnvironment(plan, engine); err != nil {
+		return err
+	}
 	if plan != nil && plan.Environment.GitLab != nil &&
 		!strings.EqualFold(strings.TrimSpace(engine), EngineGitLab) {
 		return e.New(e.CodeEngineCapability, "%s generation cannot ignore Environment.gitlab", engine)
@@ -125,6 +154,17 @@ func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error 
 // The one exception is a top-level diagnostic check that selected a projection
 // adapter through WithProjectionAdapter; no generated command can select one.
 func Generate(ctx context.Context, plan *Plan, engine, root string, check bool) (string, error) {
+	if strings.EqualFold(strings.TrimSpace(engine), EngineGitLab) {
+		if err := admitGenerationEnvironment(plan, engine); err != nil {
+			return "", err
+		}
+		if err := ValidateGitLabPlan(ctx, plan); err != nil {
+			return "", err
+		}
+		if err := AdmitGitLabRoot(ctx, plan, root); err != nil {
+			return "", err
+		}
+	}
 	if check && !ProjectionAdapterSelected(ctx) {
 		if err := CheckGenerated(ctx, plan, engine, root); err != nil {
 			return "", err
@@ -173,7 +213,7 @@ type generationLayout struct {
 }
 
 // The complete Plan owns every producer graph. GitHub stores its fields in a
-// tree; wire, GitLab and Tekton documents retain the same packed canonical bytes.
+// tree; GitLab and Tekton use a compact carrier of the same canonical Plan.
 func renderStaticInputs(ctx context.Context, plan *Plan, layout generationLayout) (map[string][]byte, string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", e.Wrap(e.CodeTimeout, err, "factory rendering canceled")
@@ -186,7 +226,7 @@ func renderStaticInputs(ctx context.Context, plan *Plan, layout generationLayout
 		files, err := renderPlanTree(ctx, plan, layout.planPath)
 		return files, planDigest, err
 	}
-	planBytes, err := canonical.Marshal(plan)
+	planBytes, err := marshalPlanCarrier(ctx, plan)
 	if err != nil {
 		return nil, "", err
 	}

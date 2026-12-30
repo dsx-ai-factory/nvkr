@@ -4,6 +4,7 @@
 package lifecycle
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -69,7 +70,11 @@ func (report NativeToolSmokeReport) Validate() error {
 		default:
 			return invalid()
 		}
-		if output.Derived != nil {
+		if output.ExecutableIndex != nil {
+			if err := output.ValidateExecutableIndex(); err != nil {
+				return err
+			}
+		} else if output.Derived != nil {
 			if output.ImageIndex != nil || len(output.BuildSubjects) != 0 || output.Platform != "" {
 				return invalid()
 			}
@@ -110,6 +115,27 @@ func (report NativeToolSmokeReport) Validate() error {
 	for _, member := range report.Members {
 		key := member.Output + "\x00" + member.Member
 		output, exists := outputs[member.Output]
+		if output.ExecutableIndex != nil {
+			bound := false
+			for _, child := range output.ExecutableIndex.Description.Children {
+				if child.Platform != report.Platform || !slices.Contains(child.Executables, member.Member) {
+					continue
+				}
+				for _, entry := range child.Record.Entries {
+					if entry.Name == member.Member && entry.SHA256 == member.PayloadDigest && entry.Size == member.Size {
+						bound = true
+					}
+				}
+			}
+			if !bound {
+				return invalid()
+			}
+			var err error
+			output, err = nativeExecutableCheck(output, report.Platform)
+			if err != nil {
+				return err
+			}
+		}
 		if !exists || key <= previous || !qualificationSmokeName.MatchString(member.Member) || output.Kind != OutputExecutable || output.Platform != report.Platform || member.Platform != report.Platform || member.Subject != output.Subject || member.BuildDigest != output.BuildDigest || !canonical.IsDigest(member.PayloadDigest) || member.Size <= 0 || member.Size > pipeline.MaxToolSmokeExecutableBytes || member.ExpectedVersion == "" || len(member.ExpectedVersion) > 256 || member.ExpectedVersion != member.ObservedVersion || member.ExpectedCommit != member.ObservedCommit {
 			return invalid()
 		}

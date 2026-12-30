@@ -89,7 +89,11 @@ func outputRequirements(output authored.DefinitionOutput, builds map[string]Buil
 	required := LifecycleOutputPlan{Name: output.Name, Kind: output.Format, Components: slices.Clone(output.Components)}
 	selections := nativeOutputSelections(output)
 	if len(output.Platforms) > 0 {
-		required.ImageIndex = &ImageIndexPlan{RequiredPlatforms: slices.Clone(output.Platforms)}
+		if output.Format == authored.OutputExecutable {
+			required.ExecutableIndex = &ExecutableIndexPlan{RequiredPlatforms: slices.Clone(output.Platforms)}
+		} else {
+			required.ImageIndex = &ImageIndexPlan{RequiredPlatforms: slices.Clone(output.Platforms)}
+		}
 	}
 	for _, selection := range selections {
 		build, ok := builds[selection.Name]
@@ -105,6 +109,12 @@ func outputRequirements(output authored.DefinitionOutput, builds map[string]Buil
 			return LifecycleOutputPlan{}, err
 		}
 		required.ArtifactID = artifactID
+		if required.ExecutableIndex != nil {
+			required.ExecutableIndex.Children = append(required.ExecutableIndex.Children, ExecutableIndexChildPlan{
+				Platform: selection.Platform, BuildTarget: selection.Name, BuildDigest: build.BuildDigest, Components: slices.Clone(selection.Components),
+			})
+			continue
+		}
 		if required.ImageIndex == nil {
 			required.BuildDigest = build.BuildDigest
 			continue
@@ -117,6 +127,13 @@ func outputRequirements(output authored.DefinitionOutput, builds map[string]Buil
 	}
 	if required.ImageIndex != nil {
 		digest, err := required.ImageIndex.buildDigest()
+		if err != nil {
+			return LifecycleOutputPlan{}, err
+		}
+		required.BuildDigest = digest
+	}
+	if required.ExecutableIndex != nil {
+		digest, err := required.ExecutableIndex.buildDigest()
 		if err != nil {
 			return LifecycleOutputPlan{}, err
 		}

@@ -25,17 +25,32 @@ func ResolveGitHubActions(pins map[string]catalog.ActionPin) (GitHubActionRefs, 
 		{"checkout", "7", &refs.Checkout}, {"download-artifact", "8", &refs.Download},
 		{"setup-go", "7", &refs.SetupGo}, {"upload-artifact", "7", &refs.Upload},
 	} {
-		pin, ok := pins[requirement.name]
-		if !ok {
-			return GitHubActionRefs{}, e.New(e.CodeUnpinnedSource, "catalog is missing GitHub action %q", requirement.name)
-		}
-		if err := pin.Validate(); err != nil {
+		ref, err := resolveGitHubAction(pins, requirement.name, "actions/"+requirement.name, requirement.major)
+		if err != nil {
 			return GitHubActionRefs{}, err
 		}
-		if pin.Repo != "actions/"+requirement.name || !strings.HasPrefix(pin.Version, "v"+requirement.major+".") {
-			return GitHubActionRefs{}, e.New(e.CodeEngineCapability, "GitHub adapter requires actions/%s major %s; got %s %s", requirement.name, requirement.major, pin.Repo, pin.Version)
-		}
-		*requirement.ref = pin.Uses()
+		*requirement.ref = ref
 	}
 	return refs, nil
+}
+
+// ResolveGitHubAuthAction admits the cloud authentication action that only the
+// generated qualification publish job uses (ADR-31 §7). Like the actions above,
+// only its repository and major version live in code.
+func ResolveGitHubAuthAction(pins map[string]catalog.ActionPin) (string, error) {
+	return resolveGitHubAction(pins, "google-auth", "google-github-actions/auth", "3")
+}
+
+func resolveGitHubAction(pins map[string]catalog.ActionPin, name, repository, major string) (string, error) {
+	pin, ok := pins[name]
+	if !ok {
+		return "", e.New(e.CodeUnpinnedSource, "catalog is missing GitHub action %q", name)
+	}
+	if err := pin.Validate(); err != nil {
+		return "", err
+	}
+	if pin.Repo != repository || !strings.HasPrefix(pin.Version, "v"+major+".") {
+		return "", e.New(e.CodeEngineCapability, "GitHub adapter requires %s major %s; got %s %s", repository, major, pin.Repo, pin.Version)
+	}
+	return pin.Uses(), nil
 }

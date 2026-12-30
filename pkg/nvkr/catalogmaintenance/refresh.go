@@ -151,7 +151,7 @@ func prepare(ctx context.Context, config Config, generatorVersion, sourceReposit
 	if err := admitSourceCheckoutCatalogs(ctx, config, sourceRepository, sources, catalogs); err != nil {
 		return nil, err
 	}
-	plan, err := lifecycle.CompileFiles(ctx, config.Definition, config.Environment, generatorVersion)
+	plan, err := lifecycle.CompileGenerationFiles(ctx, config.Definition, config.Environment, generatorVersion, factory.EngineGitHub, ".", true)
 	if err != nil {
 		return nil, err
 	}

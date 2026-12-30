@@ -102,7 +102,7 @@ before inspection. See [command result navigation](lifecycle.md#browse-public-co
 ## Focus on one output
 
 ```sh
-bin/nvkr release browse --reference "$RELEASE_REF" --output nvkectl-linux-arm64
+bin/nvkr release browse --reference "$RELEASE_REF" --output nvkectl
 ```
 
 Selection is an exact output name. Unknown names fail with a coded usage error. Selection changes the display
@@ -111,17 +111,19 @@ metadata or missing evidence. Payload integrity remains outside browsing's scope
 Shared evidence keeps its complete list of output memberships in text and JSON even when only one output is
 shown. Evidence references identify the exact manifest under the derived owning output repository.
 
-## Filter by kind and platform
+## Filter by output format and platform
 
 ```sh
-bin/nvkr release browse --reference "$RELEASE_REF" --kind oci --platform linux/arm64
+bin/nvkr release browse --reference "$RELEASE_REF" --output-format oci --platform linux/arm64
 ```
 
-`--kind` takes one exact output kind (`apt-repository`, `bundle-oci`, `debian-package`, `disk-image`,
+`--kind` remains a deprecated alias of `--output-format`.
+`--output-format` takes one exact output format (`apt-repository`, `bundle-oci`, `debian-package`, `disk-image`,
 `executable`, `helm-oci` or `oci`). `--platform` takes one exact supported `OS/ARCH`. Filters intersect with
 each other and with `--output`; an exact name that does not satisfy the filters fails instead of being dropped.
-A native output matches its recorded platform. An aggregate OCI image matches when it contains a child for the
-platform and is still shown whole, with every child. Outputs without platform metadata, such as most charts,
+A native output matches its recorded platform. An aggregate OCI image or executable index matches when it
+contains a child for the platform and is still shown whole, with every child. Pulling an executable index
+then writes every platform directory. Outputs without platform metadata, such as most charts,
 never match a platform filter. Like `--output`, filters apply only after the complete metadata closure has
 been checked, keep the original output total and the complete membership of shared evidence, and work with
 `--layout`. JSON records the filters in `selectedKind` and `selectedPlatform`. A filter that matches nothing
@@ -133,22 +135,25 @@ Choose an exact output name from `release browse` and an explicit new destinatio
 
 ```sh
 bin/nvkr release pull --reference "$RELEASE_REF" \
-  --output nvkectl-linux-arm64 --out ./nvkectl-linux-arm64
+  --output nvkectl --out ./nvkectl
 ```
 
 The selected output's format determines what appears directly beneath `--out`:
 
 | Output format | Destination contents |
 |---|---|
-| `executable` | The bundle's named files with recorded permission modes, such as `nvkectl` |
+| Native `executable` | The bundle's named files with recorded permission modes, such as `nvkectl` |
+| Indexed `executable` | Every native bundle under its platform directory, such as `linux-amd64/nvkectl-module-tags` and `linux-arm64/nvkectl-module-tags`, with recorded permission modes |
 | `disk-image` | `<output-name>.qcow2`, preserving the exact plain or declared LUKS2-encrypted disk payload bytes without decryption |
 | `helm-oci` | `<output-name>.tgz`, preserving the unchanged chart archive |
 | `bundle-oci` | `<output-name>.tar.gz`, preserving the validated generic bundle archive without extraction or execution |
 | `oci` | A standard OCI layout with `oci-layout`, `index.json`, and `blobs/`; native OCI and Docker schema-2 images retain their exact manifests, configs, and layers; aggregate OCI indexes include every declared platform |
 | `apt-repository` | The checked APT repository tree of regular files and directories, directly beneath the destination directory |
 
-For the example above, the executable is `./nvkectl-linux-arm64/nvkectl`. The destination's parent must exist;
-the destination itself must not already exist, and it is exposed only after successful integrity checks.
+For the indexed output above, the executables are `./nvkectl/linux-amd64/nvkectl-module-tags` and
+`./nvkectl/linux-arm64/nvkectl-module-tags`; the member name is the selected component, not the output name.
+The destination's parent must exist; the destination itself must not already exist, and it is exposed only
+after successful integrity checks.
 Bundle installation suggestions do not choose destination paths. Pulling neither installs nor executes a
 file and does not import images into a runtime. It does not infer a platform from the host or output name or
 reduce an aggregate image to the current host's platform. Inspect the declared platform before choosing an output.
@@ -158,8 +163,8 @@ the command reports failure even though the complete destination may already exi
 The operation validates the complete bounded release metadata and evidence closure before selecting the
 payload. It checks the selected output's exact payload closure and format-specific integrity, including
 descriptor digests and sizes, archive membership where applicable, and executable file digests and modes.
-An aggregate image's closure includes all its declared native children. Payloads belonging only to other
-outputs are not downloaded. An unknown output is a coded usage error. Malformed or unsupported format metadata
+An aggregate image or executable index's closure includes all its declared native children. Payloads belonging
+only to other outputs are not downloaded. An unknown output is a coded usage error. Malformed or unsupported format metadata
 fails with a coded error before payload or destination work. APT archives reject links and special files;
 directories must be readable and searchable by their owner. Every file, including repository indexes, is bound
 to the downloaded archive by its digest.
@@ -180,9 +185,13 @@ and is not written to disk. Its `schemaVersion` is `nvkr.dev/release-pull-result
 | `output.digest`, `output.buildDigest` | The same digests `release browse` reports for the output |
 | `output.os`, `output.arch` | Native platform, as in `release browse`; omitted when none is declared |
 | `output.imageIndex.requiredPlatforms` | Every platform an aggregate image declares, as in `release browse`; present only for such images |
+| `output.executableIndex.requiredPlatforms` | Every platform an executable index declares; all are returned in separate platform directories |
 | `payload` | `files` when `files` lists the returned files, or `directory` for an `oci` or `apt-repository` output |
 | `files[].path`, `files[].sha256`, `files[].size` | Each file actually returned, relative to `destination`, in the order the pull produced them; always a list, empty for a directory payload |
 | `inspectionDetails.checks` | The same six checks `release browse` reports: `metadataIntegrity` and `payloadIntegrity` are `checked`; `signatures`, `consumerPolicy`, `registryAvailability` and `installationCompatibility` are `not-checked` |
+
+The `output.executableIndex` pull-result field and `executableIndex` description field are additive;
+both schema versions remain v1. Readers that reject unknown JSON fields must accept them.
 
 Every `files[].sha256` is an OCI-style `sha256:<hex>` string, never bare hex; strip the prefix before comparing
 with `sha256sum` output. A directory output has an empty `files` list and no invented checksum. For a
@@ -205,6 +214,39 @@ does not repeat the download or undo the written files. Presentation admission p
 Successful pulling establishes byte integrity against the supplied release metadata. Its result grants no
 signature, consumer-policy, qualification, installation, or runtime acceptance. Apply `release verify` to the
 same exact root under an independently accepted policy before treating the downloaded output as trusted.
+
+## Verify a signed export file
+
+`release export verify` grants no Release authority. Local file and bundle inputs read no registry. First run
+`nvkr release verify` for the same reference under your own trust and policy options.
+Stock verification requires Linux and an exact cosign executable digest (`--cosign-digest`).
+For offline verification, add `--trusted-root trusted_root.json --trusted-root-digest "$TRUSTED_ROOT_DIGEST"`.
+Obtain the root and its exact SHA-256 pin independently of the export bundle. Both flags are required
+together; the root is snapshotted with an 8 MiB limit and a wrong pin fails before cosign runs.
+Without these flags, cosign may need network access to bootstrap public-good Sigstore trust roots.
+Then verify the local export file and its local Sigstore bundle:
+
+```sh
+bin/nvkr release export verify --reference "$RELEASE_REF" \
+  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --file export.yaml --bundle export.sigstore.json \
+  --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" --out verified-export.yaml
+```
+
+`--reference`, `--identity`, `--issuer` and `--file` are required
+after `verify`; flags set on the parent `export` command are rejected. `--timeout` defaults
+to one hour and must be positive. Output writes may block beyond that deadline. Output is plain:
+success writes the verified file bytes
+to stdout, or atomically to `--out` with no stdout, then prints `Run: <url>` and
+`Attempt: <n>` on stderr, plus `Bundle: <ref>` whenever the bundle came from OCI, whether explicit or
+discovered. Failed verification writes no file bytes and preserves an existing output file.
+
+`--file` and `--bundle` also accept digest-pinned `oci://repository@sha256:...` references.
+`--bundle` is required for a local file. With an OCI file, omit it to discover subject-linked
+Sigstore bundles within ADR-04's bounds.
+Registry inputs use the ambient keychain, or `--anonymous` to opt out; `--plain-http` selects
+an explicit development registry. These inputs and discovery read the registry even with offline
+Sigstore trust configured.
 
 ## Export a complete release description
 
@@ -253,9 +295,10 @@ These values report the work this operation performed; they do not downgrade or 
 declared qualification.
 
 Native artifact `os` and `arch` fields describe checked config metadata where available. An aggregate
-image's `imageIndex` retains its exact required platform set, child manifests and build subjects; the output
-digest remains the published index digest. Helm `chartVersion` comes from the exact chart config and is
-distinct from `appVersion`. A chart package's version or platform label does not establish the compatibility
+image's `imageIndex` retains its exact required platform set, child manifests and build subjects. An
+executable index's `executableIndex` also lists the selected executable members and native Build Digests.
+Both retain the published index digest as the output digest. Helm `chartVersion` comes from the exact chart
+config and is distinct from `appVersion`. A chart package's version or platform label does not establish the compatibility
 of its rendered workloads.
 
 Helm outputs also carry `helm.defaultDigest`, the SHA-256 of the final compressed `.tgz` archive,
@@ -283,11 +326,14 @@ that registry digest from the vendoring check. The field is a registry input, no
 override. Export still checks metadata only; it does not hash downloaded payloads or authenticate the
 publisher. Authenticate the accepted release under your policy separately.
 
-Source-built evidence may carry `source.repo` and `source.commit` alongside its exact `binding`. Source
-metadata is not collapsed into one release-wide repository or revision, and uses of one repository at
-different commits remain distinct records. Missing or redacted properties remain absent or partial; a
-normalized component version does not reconstruct an original Git tag. Consumers join sources to outputs
-through evidence bindings and decide which revisions are compatible with their own use.
+Source-built evidence may carry `source.repo`, `source.tag`, `source.commit` and `source.treeHash` alongside its
+exact `binding`. The fields are additive, so `schemaVersion` stays v1. Readers that reject unknown JSON fields must
+accept `source.tag` and `source.treeHash` before reading descriptions from this version of NVKR. The tag is the exact Git tag the pin resolved, module prefix included. Source metadata is not
+collapsed into one release-wide repository or revision, and uses of one repository at different commits remain
+distinct records. Missing or redacted properties remain absent or partial, and evidence from a release built
+before the tag was recorded has no `source.tag`. A normalized component version does not reconstruct an original
+Git tag. Consumers join sources to outputs through evidence bindings and decide which revisions are compatible
+with their own use.
 
 NVKR does not rename components into installer roles or create consumer-specific installation formats.
 Consumers own role mapping, target selection, deployment topology, compatibility and complete offline
@@ -409,8 +455,7 @@ arrays, filtered shared membership, Unicode-safe JSON round trips and CLI option
 establish contracts, not GHCR, signing-service or production acceptance. Pulling contracts cover exact output
 selection, supported formats, complete aggregate-platform membership, exclusion of unrelated payloads,
 integrity failures, existing-destination refusal, and cleanup. They do not establish registry-service,
-installation, image-runtime, or production acceptance. Current support and external evidence remain recorded in
-[reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md).
+installation, image-runtime, or production acceptance.
 
 The [recorded loopback replay](https://github.com/dsx-ai-factory/nvkr/blob/e8bc47af0bc4c4017cf3dad1f13b03b1468f3643/docs/evidence/2026-10-03-release-navigation.md) exercised the earlier full-closure CLI
 against a Docker registry carrying actual AMD64/ARM64 NVKE CLI bundles and their dependency SBOMs. It is

@@ -128,7 +128,7 @@ func TestRawDebianDirectNodeGatePreservesOrdinarySibling(t *testing.T) {
 		if node.BuildTarget != "agent" && node.BuildTarget != "sibling" {
 			continue
 		}
-		admitted, err := admitExecutionNode(t.Context(), plan, node.ID)
+		admitted, err := admitExecutionNode(t.Context(), plan, node.ID, false)
 		if node.BuildTarget == "agent" {
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 		} else if err != nil || admitted.ID != node.ID {

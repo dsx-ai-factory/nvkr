@@ -224,8 +224,27 @@ func (s Source) QualifiedTag(tag string) string {
 // its optional module-scoped tag prefix: only tags carrying the prefix are candidates
 // (a monorepo's other modules bump independently and must never be selected here), the
 // prefix is stripped before semver parsing, and the FULL upstream tag is returned so the
-// lock records what git can resolve. Pre-release tags are ignored.
+// lock records what git can resolve. Pre-release tags are ignored, with one exception: a
+// constraint that names exactly one pre-release version (v0.25.0-rc.4) selects that tag
+// and no other, so a family reviewed onto a release candidate keeps resolving to it.
+// A range or a stable constraint never reaches a pre-release.
 func SelectTagForSource(tags []string, src Source) (string, error) {
+	if want, ok := exactPreRelease(src.Constraint); ok {
+		for _, t := range tags {
+			rest := t
+			if src.TagPrefix != "" {
+				stripped, found := strings.CutPrefix(t, src.TagPrefix)
+				if !found {
+					continue
+				}
+				rest = stripped
+			}
+			if strings.TrimPrefix(rest, "v") == want {
+				return t, nil
+			}
+		}
+		return "", e.New(e.CodeNoMatch, "no tag names the exact pre-release constraint %q", src.Constraint)
+	}
 	var best string
 	var bestV [3]int
 	for _, t := range tags {
@@ -245,6 +264,32 @@ func SelectTagForSource(tags []string, src Source) (string, error) {
 		return "", e.New(e.CodeNoMatch, "no stable tag matches constraint %q", src.Constraint)
 	}
 	return best, nil
+}
+
+// exactPreRelease returns the version an exact pre-release constraint names, without a
+// leading v (v0.25.0-rc.4 gives 0.25.0-rc.4). Only a full MAJOR.MINOR.PATCH-PRERELEASE
+// spelling counts: a wildcard, a partial version, a stable version and a build suffix do not.
+func exactPreRelease(constraint string) (string, bool) {
+	v := NormalizeVersion(constraint)
+	core, pre, found := strings.Cut(v, "-")
+	if !found || pre == "" || strings.Contains(v, "+") {
+		return "", false
+	}
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return "", false
+	}
+	for _, p := range parts {
+		if _, err := strconv.Atoi(p); err != nil {
+			return "", false
+		}
+	}
+	for _, id := range strings.Split(pre, ".") {
+		if id == "" || strings.Trim(id, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") != "" {
+			return "", false
+		}
+	}
+	return v, true
 }
 
 // parseSourceSemver parses an upstream tag as this source's version: a module-scoped

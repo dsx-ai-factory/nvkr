@@ -54,31 +54,12 @@ func ValidateInventoryArchive(ctx context.Context, raw, inventory []byte) error 
 	if err != nil {
 		return err
 	}
-	uncompressed := func(raw []byte) ([]byte, error) {
-		if len(raw) > 9<<20 {
-			return nil, e.New(e.CodeVerifyFailed, "inventory archive exceeds its transport bound")
-		}
-		input := bytes.NewReader(raw)
-		reader, err := gzip.NewReader(input)
-		if err != nil {
-			return nil, e.Wrap(e.CodeVerifyFailed, err, "opening inventory gzip")
-		}
-		reader.Multistream(false)
-		defer func() { _ = reader.Close() }()
-		payload, err := io.ReadAll(io.LimitReader(reader, (8<<20)+4097))
-		if err != nil {
-			return nil, e.Wrap(e.CodeVerifyFailed, err, "reading complete inventory gzip")
-		}
-		if len(payload) > (8<<20)+4096 || input.Len() != 0 {
-			return nil, e.New(e.CodeVerifyFailed, "inventory archive has oversized or trailing content")
-		}
-		return payload, nil
-	}
-	expected, err := uncompressed(canonical)
+
+	expected, err := inventoryTar(canonical)
 	if err != nil {
 		return err
 	}
-	actual, err := uncompressed(raw)
+	actual, err := inventoryTar(raw)
 	if err != nil {
 		return err
 	}
@@ -89,4 +70,57 @@ func ValidateInventoryArchive(ctx context.Context, raw, inventory []byte) error 
 		return e.Wrap(e.CodeTimeout, err, "inventory verification canceled")
 	}
 	return nil
+}
+
+func inventoryTar(raw []byte) ([]byte, error) {
+	if len(raw) > 9<<20 {
+		return nil, e.New(e.CodeVerifyFailed, "inventory archive exceeds its transport bound")
+	}
+	input := bytes.NewReader(raw)
+	reader, err := gzip.NewReader(input)
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "opening inventory gzip")
+	}
+	reader.Multistream(false)
+	defer func() { _ = reader.Close() }()
+	payload, err := io.ReadAll(io.LimitReader(reader, (8<<20)+4097))
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "reading complete inventory gzip")
+	}
+	if len(payload) > (8<<20)+4096 || input.Len() != 0 {
+		return nil, e.New(e.CodeVerifyFailed, "inventory archive has oversized or trailing content")
+	}
+	return payload, nil
+}
+
+// ReadInventoryArchive reads only the bounded regular inventory document, then
+// authenticates the complete canonical tar envelope. Callers authenticate the
+// enclosing archive subject separately; this parser grants no publication trust.
+func ReadInventoryArchive(ctx context.Context, raw []byte) ([]byte, error) {
+	if ctx == nil {
+		return nil, e.New(e.CodeUsage, "inventory archive requires context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "inventory read canceled")
+	}
+	payload, err := inventoryTar(raw)
+	if err != nil {
+		return nil, err
+	}
+	reader := tar.NewReader(bytes.NewReader(payload))
+	header, err := reader.Next()
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "reading inventory member")
+	}
+	if header.Name != "artifacts/inventory.yaml" || header.Typeflag != tar.TypeReg || header.Size <= 0 || header.Size > 8<<20 {
+		return nil, e.New(e.CodeVerifyFailed, "inventory archive requires its exact bounded regular member")
+	}
+	document, err := io.ReadAll(io.LimitReader(reader, (8<<20)+1))
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "reading inventory document")
+	}
+	if err := ValidateInventoryArchive(ctx, raw, document); err != nil {
+		return nil, err
+	}
+	return document, nil
 }

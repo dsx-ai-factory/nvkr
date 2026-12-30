@@ -23,11 +23,14 @@ import (
 
 const (
 	metadataSchema = "nvkr.dev/ci-metadata/v1"
-	// MaxMetadataRecordBytes bounds a public record including JSON escaping.
-	MaxMetadataRecordBytes = 32 << 20
-	MaxMetadataTextBytes   = 16 << 20
+	// MaxMetadataRecordBytes allows twice the text budget for JSON escaping and framing.
+	MaxMetadataRecordBytes = 2 * MaxMetadataTextBytes
+	MaxMetadataTextBytes   = 64 << 20
+	MaxMetadataFileBytes   = 8 << 20
 	MaxMetadataEntries     = 4096
-	maxGitHubIndexBytes    = 128 << 20
+	// MaxGitHubIndexBytes bounds extracted records, including unselected retries.
+	// Development recovery applies the same budget separately to ZIP sizes.
+	MaxGitHubIndexBytes = 256 << 20
 )
 
 // MetadataEntry describes exact text bytes, never an executable or opaque blob.
@@ -87,7 +90,7 @@ func PublishGitHubMetadata(ctx context.Context, request Request, member, directo
 	return path.Join(directory, request.Name+locatorSuffix), nil
 }
 
-func (l Locator) validateMetadata(request Request) error {
+func (l Locator) validateMetadata(request Request, maxRecordBytes int) error {
 	if l.SchemaVersion != metadataSchema || l.Request != request || l.Metadata == nil || l.Reference != "" || l.ArchiveDigest != "" || l.ArchiveSize != 0 || len(l.Paths) != 1 || !safePath(l.Paths[0]) {
 		return e.New(e.CodeVerifyFailed, "public metadata record has an invalid transport shape")
 	}
@@ -123,7 +126,7 @@ func (l Locator) validateMetadata(request Request) error {
 			return e.New(e.CodeVerifyFailed, "public metadata contains an executable or unsupported file mode")
 		}
 		total += len(entry.Text)
-		if len(entry.Text) == 0 || len(entry.Text) > 8<<20 || total > MaxMetadataTextBytes || !utf8.ValidString(entry.Text) {
+		if len(entry.Text) == 0 || len(entry.Text) > MaxMetadataFileBytes || total > MaxMetadataTextBytes || !utf8.ValidString(entry.Text) {
 			return e.New(e.CodeVerifyFailed, "public metadata exceeds its text bound")
 		}
 		if canonical.ValidateJSONDocument([]byte(entry.Text)) != nil {
@@ -138,7 +141,7 @@ func (l Locator) validateMetadata(request Request) error {
 		return e.New(e.CodeVerifyFailed, "public metadata omits its root")
 	}
 	raw, err := canonical.Marshal(l)
-	if err != nil || len(raw) > MaxMetadataRecordBytes {
+	if err != nil || len(raw) > maxRecordBytes {
 		return e.New(e.CodeVerifyFailed, "public metadata exceeds its record bound")
 	}
 	return nil

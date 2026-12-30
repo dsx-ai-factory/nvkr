@@ -19,6 +19,7 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 	"github.com/gdamore/tcell/v2"
 	"golang.org/x/sys/unix"
@@ -740,7 +741,7 @@ func TestMonitorFloodDoesNotWaitForRendering(t *testing.T) {
 }
 
 func TestOutputProducerSummaryDoesNotMintObservations(t *testing.T) {
-	for _, opState := range []string{"queued", "running", "completed", "failed"} {
+	for _, opState := range []string{"queued", "running", "completed", "skipped", "failed"} {
 		t.Run(opState, func(t *testing.T) {
 			state := fixture()
 			state.Operations[0].State = opState
@@ -749,7 +750,7 @@ func TestOutputProducerSummaryDoesNotMintObservations(t *testing.T) {
 			screen := sim(t, 80, 24)
 			v.Draw(screen, state, time.Now(), false)
 			screen.Show()
-			wanted := map[string]string{"queued": "Waiting", "running": "Building", "completed": "Check pending", "failed": "Producer failed"}[opState]
+			wanted := map[string]string{"queued": "Waiting", "running": "Building", "completed": "Check pending", "skipped": "Skipped", "failed": "Producer failed"}[opState]
 			if !strings.Contains(text(screen), wanted) || !strings.Contains(text(screen), "Outputs observed 1/2") {
 				t.Fatal("producer description hid work or minted observed membership")
 			}
@@ -801,6 +802,80 @@ func TestFailedRunDoesNotInventSiblingOutputFailure(t *testing.T) {
 	label, stage, failed := v.outputSummary(state.Outputs[1])
 	if label != "Producer canceled" || stage != "cli/build" || failed {
 		t.Fatal("exact canceled sibling was conflated with causal failure or unobserved membership")
+	}
+}
+
+func TestOutputSummaryIgnoresSkippedPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, status, output, build, packaging, want string
+	}{
+		{"native queued", "local", "pending", "required", "queued", "queued", "Waiting"},
+		{"native between steps", "local", "pending", "required", "completed", "queued", "Waiting"},
+		{"native finished", "local", "pending", "required", "completed", "completed", "Check pending"},
+		{"native packaging skipped", "local", "pending", "required", "completed", "skipped", "Skipped"},
+		{"ordinary non-publish running", "local", "pending", "required", "running", "queued", "Building"},
+		{"ordinary non-publish finished", "local", "pending", "required", "completed", "completed", "Check pending"},
+		{"ordinary dry-run", "dry-run", "pending", "required", "queued", "queued", "Waiting"},
+		{"partial observed", "local", "partial", "observed", "completed", "completed", "Observed"},
+		{"partial missing observation", "local", "partial", "required", "completed", "completed", "Skipped"},
+		{"partial foreign producer", "local", "partial", "required", "skipped", "skipped", "Skipped"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := progress.Snapshot{Mode: tc.mode, Status: tc.status,
+				Outputs: []progress.Output{{Name: "cli", State: tc.output, Operations: []string{"cli/build", "package/cli"}}},
+				Operations: []progress.Operation{
+					{ID: "cli/build", Kind: "build", State: tc.build},
+					{ID: "package/cli", Kind: "package", State: tc.packaging},
+				}}
+			for _, kind := range []string{factory.NodePublish, factory.NodeSign, factory.NodeVerifyPublication, factory.NodeAttestEvidence, factory.NodePackage, factory.NodeAssembleRelease} {
+				id := kind + "/release"
+				state.Operations = append(state.Operations, progress.Operation{ID: id, Kind: kind, State: "skipped"})
+				state.Outputs[0].Operations = append(state.Outputs[0].Operations, id)
+			}
+			view := NewView(true, true)
+			view.update(state)
+			label, stage, failed := view.outputSummary(state.Outputs[0])
+			if label != tc.want || failed {
+				t.Fatalf("output summary = %q / %q / failed=%v; want %q", label, stage, failed, tc.want)
+			}
+			if tc.status == "partial" && tc.output == "required" && stage != "No observation in final Run record" {
+				t.Fatal("partial result lost its final observation state")
+			}
+		})
+	}
+}
+
+func TestOutputSummaryReportsPublicationWork(t *testing.T) {
+	for _, kind := range []string{factory.NodePublish, factory.NodeSign, factory.NodeVerifyPublication, factory.NodeAttestEvidence, factory.NodePackage, factory.NodeAssembleRelease} {
+		for _, tc := range []struct {
+			state, want string
+			failed      bool
+		}{
+			{"queued", "Waiting", false},
+			{"running", "Building", false},
+			{"failed", "Producer failed", true},
+			{"completed", "Check pending", false},
+		} {
+			t.Run(kind+"/"+tc.state, func(t *testing.T) {
+				id := kind + "/release"
+				state := progress.Snapshot{Mode: "local", Status: "pending",
+					Outputs: []progress.Output{{Name: "cli", State: "required", Operations: []string{"cli/build", "package/cli", id}}},
+					Operations: []progress.Operation{
+						{ID: "cli/build", Kind: "build", State: "completed"},
+						{ID: "package/cli", Kind: "package", State: "completed"},
+						{ID: id, Kind: kind, State: tc.state},
+					}}
+				view := NewView(true, true)
+				view.update(state)
+				label, stage, failed := view.outputSummary(state.Outputs[0])
+				if label != tc.want || failed != tc.failed {
+					t.Fatalf("summary=%q / %q / failed=%v; want %q / failed=%v", label, stage, failed, tc.want, tc.failed)
+				}
+				if (tc.state == "running" || tc.state == "failed") && stage != kind+" "+id {
+					t.Fatalf("publication stage=%q; want %q", stage, kind+" "+id)
+				}
+			})
+		}
 	}
 }
 

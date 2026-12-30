@@ -21,6 +21,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/tekton"
 )
@@ -51,7 +52,7 @@ type tektonRuntime struct {
 // scope or change the task's independently rendered operation or credentials.
 // validatePlan applies that owner's static smoke scope before any producer work.
 func ExecuteTektonTaskWithEvidence(ctx context.Context, options TektonTaskOptions, validatePlan func(*Plan) error, evidence func(context.Context, *TektonEvidenceTask) error) error {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return err
 	}
 	if runtime.GOOS != "linux" {
@@ -187,13 +188,11 @@ func openTektonRuntime(ctx context.Context, options TektonTaskOptions) (*tektonR
 			break
 		}
 	}
-	var plan Plan
-	if err := canonical.UnmarshalExact(raw, &plan); err != nil {
-		return nil, e.Wrap(e.CodePipelineDrift, err, "decoding Tekton Plan")
-	}
-	if err := plan.Validate(); err != nil {
+	decoded, _, err := decodePackedPlan(ctx, raw)
+	if err != nil {
 		return nil, err
 	}
+	plan := *decoded
 	if plan.Environment.Tekton == nil || plan.Environment.Tekton.Platform != runtime.GOOS+"/"+runtime.GOARCH {
 		return nil, e.New(e.CodeEngineCapability, "Tekton task differs from its selected native platform")
 	}
@@ -270,7 +269,7 @@ func openTektonRuntime(ctx context.Context, options TektonTaskOptions) (*tektonR
 // Projected ConfigMap and Secret mounts use Kubernetes-managed symlinks. Read
 // bounded snapshots; complete Plan/spec authentication follows before work.
 func readTektonControl(ctx context.Context, path string, limit int) ([]byte, error) {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	file, err := os.Open(path)
@@ -292,7 +291,7 @@ func readTektonControl(ctx context.Context, path string, limit int) ([]byte, err
 	if len(raw) > limit {
 		return nil, e.New(e.CodeVerifyFailed, "Tekton control exceeds its byte bound")
 	}
-	return raw, executionContext(ctx)
+	return raw, runir.CheckContext(ctx)
 }
 
 func tektonTaskOperation(raw json.RawMessage) (string, error) {
@@ -326,7 +325,7 @@ func (runner *tektonRuntime) execute(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if receipt.State() != "success" && selected.executionCondition() == executionAfterSuccess {
+		if receipt.State() != "success" && selected.executionCondition() == runir.AfterSuccess {
 			return e.New(e.CodeReleaseIncomplete, "Tekton prerequisite %q did not succeed", id)
 		}
 	}
@@ -414,9 +413,16 @@ func (runner *tektonRuntime) complete(ctx context.Context, outputs map[string]st
 		return err
 	}
 	manifest := tekton.CarrierManifest{SchemaVersion: tekton.CarrierSchema, PlanDigest: digest, Carriers: []tekton.Carrier{}}
+	_, artifacts := planIndex(runner.plan)
 	for index, id := range sortedKeys(outputs) {
 		archive := filepath.Join("/work", ".nvkr-transfer", tekton.CarrierFile(index))
-		if err := transportarchive.Pack(ctx, archive, "/work", []string{outputs[id]}); err != nil {
+		var packErr error
+		if artifacts[id].Kind == "source-closure" {
+			packErr = packSourceOutput(ctx, runner.plan, artifacts[id], archive, "/work")
+		} else {
+			packErr = transportarchive.Pack(ctx, archive, "/work", []string{outputs[id]})
+		}
+		if err := packErr; err != nil {
 			return err
 		}
 		file, info, err := securepath.OpenRegular(archive)

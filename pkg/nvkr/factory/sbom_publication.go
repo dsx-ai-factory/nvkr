@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -42,6 +43,9 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 	}
 	results := map[string]pipeline.ArtifactResult{}
 	for _, inputID := range node.Inputs {
+		if containsString(node.InventoryInputs, inputID) {
+			continue
+		}
 		input := artifacts[inputID]
 		if input.Kind != "producer-result" || plan.internalToolInput(node, input) {
 			continue
@@ -59,12 +63,13 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 		}
 		results[result.Component] = result
 	}
-	buildDigest := ""
+	var selected BuildPlan
 	for _, build := range plan.Builds {
 		if build.Name == artifact.BuildTarget {
-			buildDigest = build.BuildDigest
+			selected = build
 		}
 	}
+	buildDigest := selected.BuildDigest
 	if index.BuildDigest != buildDigest || buildDigest == "" {
 		return nil, e.New(e.CodeVerifyFailed, "SBOM index has the wrong build")
 	}
@@ -103,28 +108,23 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 		}
 		objects = append(objects, delivery.ObjectInput{Name: "sbom-" + strings.TrimPrefix(digest, "sha256:"), Kind: "sbom", ArtifactType: "application/vnd.cyclonedx+json", LayerMediaType: "application/vnd.cyclonedx+json", SemanticDigest: digest, Bytes: bomRaw})
 		if plan.hasCompiledDiskTarget(artifact.BuildTarget, artifacts) {
-			if err := validateReconciledDiskDocument(plan, artifact.BuildTarget, entry.Artifact, entry.ArtifactSHA, &bom); err != nil {
+			if err := validateReconciledDiskDocument(plan, artifact.BuildTarget, entry.Artifact, entry.ArtifactSHA, &bom, result); err != nil {
 				return nil, err
 			}
 			continue
 		}
 		if selectedScanner := sbomToolName(plan, node); selectedScanner != "" || plan.hasBundleTarget(artifact.BuildTarget) {
-			material := false
+			kind, producer := "", ""
 			for _, inputID := range node.Inputs {
 				input := artifacts[inputID]
 				if input.Component == entry.Artifact && input.BuildTarget == node.BuildTarget && input.Kind != "producer-result" {
-					kind, err := plan.sbomPayloadKind(input)
+					var err error
+					kind, err = plan.sbomPayloadKind(input)
 					if err != nil {
 						return nil, err
 					}
-					material = kind == "bundle-material"
+					producer = input.Producer
 				}
-			}
-			if material {
-				continue
-			}
-			if len(bom.Components) == 0 {
-				return nil, e.New(e.CodeProvenanceMissing, "hosted SBOM omits required dependency inventory")
 			}
 			method, scanner := "", ""
 			for _, property := range bom.Metadata.Props {
@@ -135,19 +135,41 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 					scanner = property.Value
 				}
 			}
-			kind := ""
-			for _, inputID := range node.Inputs {
-				input := artifacts[inputID]
-				if input.Component == entry.Artifact && input.BuildTarget == node.BuildTarget && input.Kind != "producer-result" {
-					var err error
-					kind, err = plan.sbomPayloadKind(input)
-					if err != nil {
-						return nil, err
-					}
+			if (kind == "file" || kind == "bundle-material") && selectedScanner == "" {
+				if method != "" || scanner != "" || len(bom.Dependencies) != 0 {
+					return nil, e.New(e.CodeVerifyFailed, "composition-only SBOM claims dependency inspection")
 				}
+				continue
+			}
+			if len(bom.Components) == 0 && kind != "file" {
+				return nil, e.New(e.CodeProvenanceMissing, "hosted SBOM omits required dependency inventory")
 			}
 			matches := false
 			switch kind {
+			case "imager":
+				// A self-consistent replacement document and index are not
+				// enough. Reproduce the projection from the report the open Run
+				// holds for the named producer; no file can supply that report.
+				report, err := plan.runOwner.imagerReport(ctx, plan, producer, result.SHA256)
+				if err != nil {
+					return nil, err
+				}
+				resolved := &buildgraph.Resolved{Platform: selected.Platform, Components: selected.ResolvedComponents}
+				sources, _, err := sbom.PerArtifact(resolved, buildDigest, map[string]string{entry.Artifact: result.SHA256})
+				if err != nil {
+					return nil, err
+				}
+				expected, err := sbom.WithImagerInventory(sources[entry.Artifact], selected.Platform, report)
+				if err != nil {
+					return nil, err
+				}
+				want, err := expected.Digest()
+				if err != nil || want != digest {
+					return nil, e.New(e.CodeVerifyFailed, "imager SBOM differs from its in-build package manifest")
+				}
+				matches = true
+			case "file":
+				matches = method == sbom.FilePayloadMethod && scanner == toolExecutableDigest(plan, selectedScanner)
 			case "tarball":
 				matches = method == "helm-manifests/v1" && scanner == ""
 			case "bundle-archive", "bundle-layout":

@@ -25,23 +25,21 @@ func execCmd(opts RunOptions, name string, args ...string) *exec.Cmd {
 func runOwnedCommand(ctx context.Context, cmd *exec.Cmd) error {
 	err := cmd.Run()
 	cleanupErr := killCommandGroup(cmd)
-	if err != nil {
-		return err
-	}
-	if cleanupErr != nil && !errors.Is(cleanupErr, os.ErrProcessDone) {
-		return cleanupErr
-	}
-	return nil
+	return ownedCommandResult(err, cleanupErr)
 }
 
 func outputOwnedCommand(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
 	out, err := cmd.Output()
 	cleanupErr := killCommandGroup(cmd)
-	if err != nil {
-		return out, err
-	}
+	return out, ownedCommandResult(err, cleanupErr)
+}
+
+func ownedCommandResult(err, cleanupErr error) error {
 	if cleanupErr != nil && !errors.Is(cleanupErr, os.ErrProcessDone) {
-		return out, cleanupErr
+		if err != nil {
+			return errors.Join(err, cleanupErr)
+		}
+		return cleanupErr
 	}
-	return out, nil
+	return err
 }

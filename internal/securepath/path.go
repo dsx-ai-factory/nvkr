@@ -14,7 +14,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"golang.org/x/sys/unix"
 )
 
@@ -196,9 +198,10 @@ type Entry struct {
 	Info   os.FileInfo
 }
 
-// InspectChild opens a regular file/directory or reads a relative symlink without
-// following it. Relative names the child's position in the containing tree and
-// prevents symlinks from escaping that tree.
+// InspectChild opens a regular file/directory or reads a symlink without following
+// it. Symlink targets are inert UTF-8 text, including absolute and dangling targets.
+// Relative names the child's position for diagnostics; directory traversal always
+// uses OpenChild, which refuses symlinks.
 func InspectChild(parent *os.File, name, relative string) (Entry, error) {
 	if parent == nil || name == "" || name == "." || name == ".." || filepath.Base(name) != name {
 		return Entry{}, fmt.Errorf("unsafe child path %q", name)
@@ -225,8 +228,8 @@ func InspectChild(parent *os.File, name, relative string) (Entry, error) {
 		if err != nil {
 			return Entry{}, fmt.Errorf("reading source symlink %s: %w", relative, err)
 		}
-		if !sourceSymlinkSafe(filepath.ToSlash(relative), target) {
-			return Entry{}, fmt.Errorf("source symlink %s escapes the authenticated closure", relative)
+		if !ValidSourceSymlinkText(target) {
+			return Entry{}, fmt.Errorf("source symlink %s has invalid link text", relative)
 		}
 		return Entry{Kind: "symlink", Mode: fs.FileMode(stat.Mode & 0o777), Target: target}, nil
 	default:
@@ -235,8 +238,8 @@ func InspectChild(parent *os.File, name, relative string) (Entry, error) {
 }
 
 func readSourceSymlink(parent *os.File, name string, before unix.Stat_t) (string, error) {
-	buffer := make([]byte, 256)
-	for len(buffer) <= 1<<20 {
+	for size, ok := int64(256), true; ok; size, ok = prealloc.AddWithin(size, size, 1<<20) {
+		buffer := make([]byte, size)
 		n, err := unix.Readlinkat(int(parent.Fd()), name, buffer)
 		if err != nil {
 			return "", err
@@ -251,17 +254,14 @@ func readSourceSymlink(parent *os.File, name string, before unix.Stat_t) (string
 			}
 			return string(buffer[:n]), nil
 		}
-		buffer = make([]byte, len(buffer)*2)
 	}
 	return "", fmt.Errorf("source symlink target is too long")
 }
 
-func sourceSymlinkSafe(relative, target string) bool {
-	if target == "" || filepath.IsAbs(target) || strings.ContainsRune(target, '\x00') {
-		return false
-	}
-	resolved := filepath.Clean(filepath.Join(filepath.Dir(filepath.FromSlash(relative)), target))
-	return resolved != ".." && !strings.HasPrefix(resolved, ".."+string(filepath.Separator)) && !filepath.IsAbs(resolved)
+// ValidSourceSymlinkText admits inert UTF-8 link text. It grants no authority to
+// follow the target; traversal and chart confinement are separate checks.
+func ValidSourceSymlinkText(target string) bool {
+	return target != "" && utf8.ValidString(target) && !strings.ContainsRune(target, '\x00')
 }
 
 // SameMetadata joins device/inode identity, mode, size and modification time.

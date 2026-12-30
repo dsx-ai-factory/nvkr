@@ -149,6 +149,7 @@ func PrepareExactInputs(definition Definition, environment Environment, plan *fa
 		frozenOutputs[index].Derived = output.Derived.Clone()
 		frozenOutputs[index].Components = append([]string(nil), output.Components...)
 		frozenOutputs[index].ImageIndex = output.ImageIndex.Clone()
+		frozenOutputs[index].ExecutableIndex = output.ExecutableIndex.Clone()
 	}
 	return &ExactInputExpectation{issued: true, prepared: prepared, outputs: frozenOutputs}, nil
 }
@@ -294,6 +295,9 @@ func (consumer *Consumer) Verify(ctx context.Context, reference string, policy V
 	if err != nil {
 		return nil, err
 	}
+	if err := consumer.verifyExecutablePublication(ctx, reference, policy, publication); err != nil {
+		return nil, err
+	}
 	failed = false
 	return &VerifiedRelease{valid: true, release: description, publication: publication}, nil
 }
@@ -405,10 +409,9 @@ func requireDiskEvidence(policy VerificationPolicy, artifacts []delivery.Output)
 			return e.New(e.CodeVerifyFailed, "disk artifact %q has no evidence binding", artifact.Name)
 		}
 		switch artifact.Disk.EvidenceMode {
-		case "": // Strict inspected evidence is stronger than either policy floor.
-		case sbom.DiskInstalledPackages:
-			if minimum == DiskEvidenceStrict {
-				return e.New(e.CodeGateUnmet, "disk artifact %q has package-only evidence, below consumer minimum %q", artifact.Name, minimum)
+		case sbom.DiskGuestInventory:
+			if minimum != DiskEvidenceBuildProvenance && minimum != DiskEvidenceGuestInventory {
+				return e.New(e.CodeGateUnmet, "disk artifact %q has guest-reported evidence, below consumer minimum %q", artifact.Name, minimum)
 			}
 		case string(DiskEvidenceBuildProvenance):
 			if minimum != DiskEvidenceBuildProvenance {
@@ -438,7 +441,7 @@ func InspectReleaseLayout(ctx context.Context, reference, layoutPath string) ([]
 }
 
 func (release Release) validate() error {
-	if release.SchemaVersion != ReleaseSchemaVersion || release.Lane != LanePipeline || release.Scope != ScopeArtifactPublication ||
+	if release.SchemaVersion != ReleaseSchemaVersion || (release.Lane != LanePipeline && release.Lane != LaneLocalExecution) || release.Scope != ScopeArtifactPublication ||
 		!canonical.IsDigest(release.PolicyDigest) || !canonical.IsDigest(release.ContentSubject) || len(release.Artifacts) == 0 {
 		return e.New(e.CodeGateUnmet, "Release does not contain a supported policy-bound verified closure")
 	}

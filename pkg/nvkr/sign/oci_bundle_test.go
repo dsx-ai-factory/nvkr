@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
@@ -66,7 +67,7 @@ func TestOCIBundleAdmissionBeforeIO(t *testing.T) {
 func TestCosignOutputCaptureIsBounded(t *testing.T) {
 	for _, method := range []string{"write", "copy", "string"} {
 		t.Run(method, func(t *testing.T) {
-			var output cosignOutputBuffer
+			var output cosignrun.OutputBuffer
 			raw := strings.Repeat("x", int(maxCosignOutputBytes)+1)
 			var err error
 			switch method {
@@ -77,7 +78,7 @@ func TestCosignOutputCaptureIsBounded(t *testing.T) {
 			case "string":
 				_, err = io.WriteString(&output, raw)
 			}
-			if err == nil || !output.exceeded || int64(len(output.Bytes())) != maxCosignOutputBytes {
+			if err == nil || !output.Exceeded() || int64(len(output.Bytes())) != maxCosignOutputBytes {
 				t.Fatal("output limit was bypassed")
 			}
 		})

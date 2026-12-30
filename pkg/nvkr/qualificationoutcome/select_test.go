@@ -153,7 +153,7 @@ func TestQualificationOutcomePlan(t *testing.T) {
 	now := time.Date(2026, 11, 2, 11, 0, 0, 0, time.UTC)
 	success := fixtureEvent(t, func(_, run map[string]any) { run["conclusion"] = "success" })
 	failure := fixtureEvent(t, nil)
-	canceled := fixtureEvent(t, func(_, run map[string]any) { run["conclusion"] = "cancelled" }) //nolint:misspell // GitHub conclusion spelling.
+	canceled := fixtureEvent(t, func(_, run map[string]any) { run["conclusion"] = "cancelled" })
 	attempt := func(n string) Run {
 		run := qualifierFixture()
 		run.Attempt = n
@@ -207,9 +207,9 @@ func TestQualificationOutcomePlan(t *testing.T) {
 		{name: "a failed qualify job with no attempt", event: success, current: attempt("1"), report: failed("", false), code: e.CodeVerifyFailed},
 		{name: "a qualify job that did not run", event: success, current: attempt("1"), report: skipped},
 		{name: "a canceled qualify job", event: success, outcomes: []Outcome{attemptOutcome("1")}, current: attempt("2"),
-			report: QualifyReport{Result: "cancelled", Attempt: "2"}, publish: []string{"1"}}, //nolint:misspell // GitHub's job result spelling.
+			report: QualifyReport{Result: "cancelled", Attempt: "2"}, publish: []string{"1"}},
 		{name: "a canceled qualify job whose written outcome is missing", event: success, outcomes: []Outcome{attemptOutcome("1")}, current: attempt("2"),
-			report: QualifyReport{Result: "cancelled", Attempt: "2", Written: true}, code: e.CodeVerifyFailed}, //nolint:misspell // GitHub's job result spelling.
+			report: QualifyReport{Result: "cancelled", Attempt: "2", Written: true}, code: e.CodeVerifyFailed},
 		{name: "a producer that failed", event: failure, current: attempt("1"), report: skipped, now: now, publish: []string{"1"},
 			built: &Outcome{Stage: StageProducer, StartedAt: "2026-11-02T09:00:00Z", FinishedAt: "2026-11-02T09:40:00Z", Qualifier: Run{Attempt: "1"}}},
 		{name: "a failed producer's record from an earlier attempt", event: failure, outcomes: []Outcome{producerRecord}, current: attempt("2"),
@@ -294,7 +294,7 @@ func TestQualificationOutcomeAdmitEvent(t *testing.T) {
 		{name: "a pull request", expect: expect, code: e.CodeTrustPolicyMissing,
 			change: func(_, run map[string]any) { run["event"] = "pull_request" }},
 		{name: "a canceled producer", expect: expect, code: e.CodeTrustPolicyMissing,
-			change: func(_, run map[string]any) { run["conclusion"] = "cancelled" }}, //nolint:misspell // GitHub conclusion spelling.
+			change: func(_, run map[string]any) { run["conclusion"] = "cancelled" }},
 		{name: "a fork's head", expect: expect, code: e.CodeTrustPolicyMissing,
 			change: func(_, run map[string]any) {
 				run["head_repository"] = map[string]any{"full_name": "fork/nvkr", "id": json.Number("8")}

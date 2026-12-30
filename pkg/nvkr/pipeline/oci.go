@@ -16,6 +16,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -198,7 +199,7 @@ func classifyOCIReadError(ctx context.Context, err error, format string, args ..
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return e.Wrap(e.CodeTimeout, ctxErr, format, args...)
 	}
-	return e.Wrap(e.CodeUnavailable, err, format, args...)
+	return e.Wrap(registryread.FailureCode(err), err, format, args...)
 }
 
 type ociDescriptor struct {

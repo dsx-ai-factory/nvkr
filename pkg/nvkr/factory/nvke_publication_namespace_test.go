@@ -52,16 +52,8 @@ func TestMaintainedCandidatePublicationNamespace(t *testing.T) {
 			t.Fatalf("signing ref %s: allowed=%v", test.ref, got)
 		}
 	}
-	if candidate.GitHubARC != "native-kvm-v1" || len(candidate.ExecutionClasses) != 2 || len(candidate.DiskInspectionProfiles) != 2 {
-		t.Fatal("candidate must retain both native ARC routes and inspection profiles")
+	if candidate.GitHubARC != "native-kvm-v1" || len(candidate.ExecutionClasses) != 2 || candidate.DiskEvidence != "guest-inventory-v1" {
+		t.Fatal("candidate must retain both native ARC routes and guest inventory")
 	}
-	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
-		profile, ok := candidate.DiskInspectionProfiles[platform]
-		if !ok {
-			t.Fatalf("missing native inspection profile %s", platform)
-		}
-		if err := profile.Validate(platform); err != nil {
-			t.Fatal(err)
-		}
-	}
+
 }

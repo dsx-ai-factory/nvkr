@@ -1,6 +1,5 @@
 {
   "buildDigest": "sha256:fd6fb5db96727b10307394ff1d158dfcf60fdfa0f7ea32d9a7a5bb9bf5b4dc12",
-  "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
   "components": [
     "spire-chart"
   ],
@@ -34,7 +33,7 @@
   "resolvedComponents": [
     {
       "Name": "spire-chart",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "dadd39df3fee99ce9ddd20a119b1a4e040c0968c",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -52,7 +51,7 @@
         "url": "https://github.com/spiffe/helm-charts-hardened/releases/download/spire-0.30.1/spire-0.30.1.tgz"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1797379604,
       "tag": "0.30.1"
     }
   ]

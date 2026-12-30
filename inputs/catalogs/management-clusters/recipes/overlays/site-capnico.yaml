@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: aicr.run/v1beta1
+kind: RecipeMetadata
+metadata:
+  name: site-capnico
+spec:
+  base: nvke-site
+  mixins:
+  - provider-capnico
+  criteria:
+    service: nvke-site
+    platform: capnico
+  componentRefs: []

@@ -64,7 +64,7 @@ func TestMaintainedGeneration(t *testing.T) {
 		{"generate", "", nil, 0, "run\ngenerate-set\n--inventory\ninputs/policies/maintained-generation.json\n--root\n.\n"},
 		{"write runtime flag", "runtime write", nil, 0, "generate-set\n"},
 		{"stdin-reading generator", "stdin", []string{"--check"}, 0, "--check\n"},
-		{"check runtime", "runtime", []string{"--check", "--projection-pilot", "in-process"}, 0, "--check\n--runtime\n"},
+		{"check runtime", "runtime", []string{"--check", "--projection-pilot", "in-process"}, 0, "--check\n--runtime-plan\n"},
 		{"pilot", "", []string{"--check", "--projection-pilot", "in-process"}, 0, "--check\n--projection-pilot\nin-process\n"},
 		{"policy", "policy", []string{"--check"}, 0, "--qualification-policy\npolicy.yaml\n"},
 		{"filter", "", []string{"--group", "nightly"}, 0, ""},

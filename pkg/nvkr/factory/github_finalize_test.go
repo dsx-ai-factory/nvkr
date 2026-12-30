@@ -104,7 +104,7 @@ func TestGitHubDiskBuildFinalizerUsesSelectedNativePool(t *testing.T) {
 				if job.RunsOn != wantRunner || job.TimeoutMinutes != wantTimeout || job.Environment != wantEnvironment || job.If != "${{ always() && "+githubDispatchCondition(plan)+" }}" {
 					t.Fatalf("finalizer placement differs: runner=%s timeout=%d environment=%s if=%s", job.RunsOn, job.TimeoutMinutes, job.Environment, job.If)
 				}
-				if !stepDownloadsArtifact(plan, job.Steps, "nvkr-exec-"+shortStableName(githubARCRunner(platform))) {
+				if !stepDownloadsArtifact(plan, job.Steps, "nvkr-exec-"+shortStableName(githubBootstrapRunner(githubARCRunner(platform)))) {
 					t.Fatal("missing native helper")
 				}
 			})

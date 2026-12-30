@@ -472,7 +472,7 @@ func carrierTestResults(t *testing.T, plan *Plan) map[string]any {
 		if err != nil {
 			t.Fatal(err)
 		}
-		results["build-runner-"+shortStableName(node.RunsOn)] = map[string]any{"result": "success"}
+		results[githubBootstrapID(node.RunsOn)] = map[string]any{"result": "success"}
 	}
 	preflight, err := githubImagePreflightJobs(plan)
 	if err != nil {

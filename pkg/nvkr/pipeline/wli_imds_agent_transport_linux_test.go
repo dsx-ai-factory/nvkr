@@ -93,8 +93,7 @@ func wliSourceFixture(t *testing.T, dest string) ir.Node {
 	git("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("4", 40)+",third-party/ovn-kubernetes")
 	git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "pinned gitlinks")
 	// Resolve the fixture identity with direct Git execution: the pipeline's
-	// ordinary gitOut diagnostic refuses .gitmodules sources, and this fixture
-	// must not bypass that refusal.
+	// ordinary diagnostic is covered independently by the shared admission tests.
 	resolve := func(revision string) string {
 		t.Helper()
 		command := exec.CommandContext(t.Context(), "git", "-C", repository, "rev-parse", revision)
@@ -120,8 +119,8 @@ func wliSourceFixture(t *testing.T, dest string) ir.Node {
 
 // wliVendorCarrier renders the bounded return carrier a source-vendor container
 // would produce for this selection: the vendored module manifest beside the
-// retained root module files, .gitmodules, and both uninitialized gitlink
-// directories. It is synthetic fixture output, not upstream dependency content.
+// retained root module files and .gitmodules, omitting both gitlink paths.
+// It is synthetic fixture output, not upstream dependency content.
 func wliVendorCarrier(t *testing.T) []byte {
 	t.Helper()
 	type carrierEntry struct {
@@ -136,9 +135,6 @@ func wliVendorCarrier(t *testing.T) []byte {
 		{name: "source/cmd/dsx-imds-node-attestor-agent/main.go", body: []byte("package main\n")},
 		{name: "source/internal/dsximds/agent.go", body: []byte("package dsximds\n")},
 		{name: "source/vendor/modules.txt", body: []byte("# dsx-identity v1.15.0 fixture vendor manifest\n")},
-	}
-	for _, directory := range wliFixtureGitlinkDirectories {
-		entries = append(entries, carrierEntry{name: "source/" + directory, isDir: true})
 	}
 	var raw bytes.Buffer
 	writer := tar.NewWriter(&raw)
@@ -193,11 +189,12 @@ func wliAgentBuildNode(t *testing.T, fetch ir.Node, command []string) ir.Node {
 
 // The hosted source transport preserves the complete upstream root closure:
 // held-workspace Git acquisition of a tree with a retained .gitmodules and two
-// uninitialized gitlink directories, an owner-issued receipt, the vendor
+// uninitialized gitlinks omitted from private snapshots, an owner-issued receipt,
+// the vendor
 // archive handoff with copy-back, and authenticated source materialization for
 // the agent build. The modeled vendor daemon supplies synthetic closure bytes;
 // this is contract evidence for the transport owners, not a public WLI network
-// build, and no Local diagnostic refusal is bypassed.
+// build.
 func TestWLIIMDSAgentHeldSourceTransportMaterialization(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("actual held source transport requires Linux")
@@ -319,9 +316,8 @@ func TestWLIIMDSAgentHeldSourceTransportMaterialization(t *testing.T) {
 		t.Fatalf("vendor input carrier lost .gitmodules: %q, %v", handed, err)
 	}
 	for _, directory := range wliFixtureGitlinkDirectories {
-		entries, err := os.ReadDir(filepath.Join(staged, "source", filepath.FromSlash(directory)))
-		if err != nil || len(entries) != 0 {
-			t.Fatalf("vendor input carrier lost uninitialized gitlink directory %s: %v / %v", directory, entries, err)
+		if _, err := os.Lstat(filepath.Join(staged, "source", filepath.FromSlash(directory))); !os.IsNotExist(err) {
+			t.Fatalf("vendor input carrier retained gitlink directory %s: %v", directory, err)
 		}
 	}
 	vendoredCheckout := filepath.Join("two/src", fetch.Dest)
@@ -332,9 +328,8 @@ func TestWLIIMDSAgentHeldSourceTransportMaterialization(t *testing.T) {
 		t.Fatalf("vendored closure lost .gitmodules: %q, %v", preserved, err)
 	}
 	for _, directory := range wliFixtureGitlinkDirectories {
-		entries, err := os.ReadDir(filepath.Join(vendoredCheckout, filepath.FromSlash(directory)))
-		if err != nil || len(entries) != 0 {
-			t.Fatalf("vendored closure initialized gitlink %s: %v / %v", directory, entries, err)
+		if _, err := os.Lstat(filepath.Join(vendoredCheckout, filepath.FromSlash(directory))); !os.IsNotExist(err) {
+			t.Fatalf("vendored closure retained gitlink %s: %v", directory, err)
 		}
 	}
 	receiptPath, err = sourceReceiptPath(opts.SourceRoot, fetch.Dest)
@@ -375,9 +370,8 @@ func TestWLIIMDSAgentHeldSourceTransportMaterialization(t *testing.T) {
 		}
 	}
 	for _, directory := range wliFixtureGitlinkDirectories {
-		entries, err := os.ReadDir(filepath.Join(materialized, filepath.FromSlash(directory)))
-		if err != nil || len(entries) != 0 {
-			t.Fatalf("materialized snapshot initialized gitlink %s: %v / %v", directory, entries, err)
+		if _, err := os.Lstat(filepath.Join(materialized, filepath.FromSlash(directory))); !os.IsNotExist(err) {
+			t.Fatalf("materialized snapshot retained gitlink %s: %v", directory, err)
 		}
 	}
 	if info, err := os.Stat(filepath.Join(materialized, "nvkr-output")); err != nil || !info.IsDir() {
@@ -397,13 +391,15 @@ func TestWLIIMDSAgentHeldSourceTransportRejectsTampering(t *testing.T) {
 		name    string
 		vendor  bool
 		message string
+		want    e.Code
 		tamper  func(t *testing.T, checkout, receiptPath string)
 	}{
 		{name: "untampered plain"},
 		{name: "untampered vendored", vendor: true},
 		{
 			name:    "initialized gitlink member",
-			message: "source changed after fetch",
+			message: "source submodule third-party/doca-platform-foundation is populated",
+			want:    e.CodeEngineCapability,
 			tamper: func(t *testing.T, checkout, _ string) {
 				if err := os.WriteFile(filepath.Join(checkout, "third-party", "doca-platform-foundation", "intruder"),
 					[]byte("uninitialized no longer"), 0o644); err != nil {
@@ -501,7 +497,11 @@ func TestWLIIMDSAgentHeldSourceTransportRejectsTampering(t *testing.T) {
 				}
 				return
 			}
-			if code(err) != e.CodeBuildFailed || !strings.Contains(err.Error(), tc.message) || snapshot != nil {
+			want := tc.want
+			if want == "" {
+				want = e.CodeBuildFailed
+			}
+			if code(err) != want || !strings.Contains(err.Error(), tc.message) || snapshot != nil {
 				t.Fatalf("tampered %s refused at wrong boundary: %v", tc.name, err)
 			}
 			if _, err := os.Stat("snapshots"); !os.IsNotExist(err) {

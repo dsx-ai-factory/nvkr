@@ -1,9 +1,9 @@
 # ADR-16 — Release gates & digest-first selection
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-16 in the consolidated NVKR ADR set.
@@ -77,8 +77,8 @@ artifact, evidence document, or policy is rejected.
 - For qualification and promotion, NVKR **emits the reproduction verdict** (ADR-04) and **consumes a
   handed-off independently signed external conformance result**. It never runs that suite to create its
   own conformance evidence. Explicit local diagnostics in §6 have no qualification or promotion authority.
-- `ConformanceReceipt { releaseSetDigest, inventoryDigest, vectorDigests[], suite, suitePolicyDigest, verdict,
-  resultsDigest, effectiveEpoch, expiresEpoch }` is **independently signed** by a **conformance-signer identity
+- `ConformanceReceipt { releaseSetDigest, inventoryDigest, vectorDigests[], suite, suitePolicyDigest, verdict, resultsDigest, effectiveEpoch, expiresEpoch }`
+  is **independently signed** by a **conformance-signer identity
   distinct from the build/publish identity**. `vectorDigests` is sorted and exhaustive for the promoted set.
 - A set is promotable **only if** every reproduction receipt says `reproduced`, every required evidence and
   compatibility receipt is accepted, **AND** the matching conformance receipt says `passed`.
@@ -200,8 +200,8 @@ Embedded-component declarations are currently optional. Omission is
 must agree with its referenced upstream manifest at the pinned commit, and missing or invalid referenced data
 fails. This raw-source metadata check establishes neither effective customized composition nor installed contents.
 Source, patch, configuration and material identity/provenance checks remain mandatory. Qualification requires
-no new upstream component manifest. The initial scope decision
-establishes producer-only disk evidence and defers disk inspection and material reconciliation.
+no new upstream component manifest. Disk evidence preserves ADR-13's selected guest-inventory or
+build-provenance scope; independent final-disk inspection and material reconciliation remain deferred.
 
 The manual artifact-check entrypoint takes an exact GitHub Run attempt URL and independently authored
 qualification policy. The policy approves the producer repository, workflow and default branch and pins the
@@ -256,7 +256,7 @@ The native MVP uses one fixed same-repository reusable GitHub Actions smoke work
 qualifier's exact commit. The existing `run generate --qualification-policy` operation emits this worker
 and the qualifier alongside the producer workflow; the worker is generated infrastructure, not a separately
 authored operator workflow. The independent policy selects native Linux AMD64/ARM64 image pins and fixed
-nvkectl, Helm, kubectl, Kind, clusterctl or ORAS version profiles by exact component name. Every delivered executable member must be exercised;
+nvkectl, Helm, kubectl, Kind, clusterctl or ORAS version profiles by exact component name. Every selected tool must be exercised;
 expected versions and source stamps come from A's frozen Plan. Kind uses its quiet version response;
 clusterctl and ORAS additionally require the exact source commit, clean tree and native platform in
 their responses. A profile cannot substitute usage text or unsuccessful execution for a version check.
@@ -276,6 +276,15 @@ A pure lifecycle admission operation joins the frozen Plan and smoke policy befo
 reads. It rejects missing or extra tool profiles, non-tool membership and native execution images, and
 validates expected versions/source stamps. Generated workers cover exactly the selected executable
 platforms; the final AMD64 signer additionally requires its independently pinned cosign executable.
+
+For ADR-28 executable indexes, artifact checks authenticate the index and every child manifest against the
+original output predicate, including each child's SBOMs and acquired payload pins. The receipt retains all
+native payloads. A smoke worker names its platform explicitly and reads that child's selected tools through
+the retained receipt. Its report binds the child manifest, native Build Digest and exact member bytes.
+Aggregation requires every selected tool on every required platform; companions remain authenticated payload
+members and cannot satisfy tool coverage. Qualification evidence preserves the complete index binding.
+This path is contract-tested; hosted acceptance is unexercised. Local rehearsal and Tekton index execution
+remain capability-gated.
 
 The hosted worker and final qualifier each own a fifty-nine-minute operation deadline inside their
 sixty-minute Actions step and ninety-minute job. The complete-operation budget covers source admission,
@@ -440,8 +449,7 @@ neither runtime conformance, deployment qualification nor exact-byte reproductio
 Merge of the reviewed bump/regeneration change to the default branch is the v1 release decision; it is not
 gated on reproduction. Unattended merge requires separate security authorization. ADR-06 owns immutable tags,
 rerun behavior and revocation; ADR-04 owns explicit consumer scopes. An artifact-publication verification result
-does not establish full-release acceptance. Reconciliation owns implementation and external-acceptance status;
-the approved scope and these contracts do not establish milestone completion or organizational ratification.
+does not establish full-release acceptance. The approved scope and these contracts do not establish milestone completion or organizational ratification.
 
 ### Development qualification
 
@@ -615,7 +623,11 @@ must verify exact complete-set membership and all required signatures, provenanc
 evidence against the selected keys; signatures alone do not authenticate the inputs or payloads.
 Negative demonstrations use separate attempt-owned scratch publications, preserve the successful
 candidate, assert specific coded refusals and prove no qualification evidence was issued after a
-failed check. Disk evidence remains producer-only, and external runtime suites remain outside M3 MVP.
+failed check. Local disk evidence binds the canonical `nvkr.dev/local-run-materials/v1` envelope in
+`disk-materials.json`; its `disks` array contains `nvkr.dev/local-disk-materials/v1` producer/material records.
+It does not independently inspect the final filesystem or supply the hosted publication modes
+`guest-inventory-v1` and `build-provenance-v1` defined in [ADR-13](0013-supply-chain-evidence.md).
+External runtime suites remain outside M3 MVP.
 
 `run qualify-local` delegates to `lifecycle.QualifyLocalRun` for a completed captured attempt. The owning
 operation admits the policy, native platform and distinct private keys, signs checked build evidence,
@@ -660,8 +672,7 @@ bytes. An interruption may leave an empty diagnostic file, which does not establ
 prevents reuse of the attempt's transcript. This workflow gate grants no durable receipt
 or deployment qualification; the downstream deployment consumer still checks its inputs independently.
 Interrupted runs, reused evidence destinations,
-cancellation and cleanup failures must fail closed. Reconciliation owns the implementation and live
-verification status; command availability does not establish a successful full NVKE rehearsal.
+cancellation and cleanup failures must fail closed. Command availability does not establish a successful full NVKE rehearsal.
 
 ### 6. Passive external qualification handoff — deferred producer protocol
 
@@ -679,12 +690,13 @@ outside the NVKR product lifecycle and v1 qualification acceptance. ADR-18 §3 r
 runner and trust constraints. It uses artifact-consumer APIs and issues no conformance receipt;
 it does not change this passive product boundary or establish organizational ratification.
 
-The separate user-invoked `validate` command runs explicit named diagnostic checks in lane **none
+The separate user-invoked `test` command runs explicit named diagnostic checks in lane **none
 (descriptive)**. `validation` owns profile admission and dispatch; `conformance` implements the
 `kube-conformance` / `hydrophone` adapter. `testresults` owns descriptions and serialization, not
 execution or interpretation. The [operator reference](../external-test-output-contract.md) owns
 configuration, prerequisites and field limits. This is an implemented diagnostic path under this
-contract, not organizational ratification or production cluster qualification.
+contract, not organizational ratification or production cluster qualification. The deprecated `validate`
+alias retains the same execution, output and exit behavior for ADR-17's two-minor-release window.
 
 The profile independently selects product and tools publication roots and qualification-policy documents.
 Lifecycle authenticates each root and its exact producing Run, retains live receipts, and exports selected
@@ -764,7 +776,7 @@ delivered-tool smoke workers. Passive external conformance admission remains def
 ## Acceptance evidence
 
 The retired ReleaseSet, promotion-policy and status tests are available in Git history.
-[Reconciliation](reconciliation/adr-16.md) records the current boundary. Future acceptance would require a full fixture that starts with exact artifact bytes and canonical evidence,
+Future acceptance would require a full fixture that starts with exact artifact bytes and canonical evidence,
 authenticates all typed receipts under distinct trust roles, promotes one complete compatible set, and verifies
 the resulting clearance. Negative variants must cover a caller-forged boolean, missing `evidence:none` waiver,
 receipt replay to a different artifact/vector/policy, unauthorized signer, expired conformance receipt,

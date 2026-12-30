@@ -5,6 +5,7 @@ package lifecycle
 
 import (
 	"context"
+	"path/filepath"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -29,7 +30,11 @@ type PreparedRun struct {
 // paths beneath root. Local execution saves this snapshot before producer work;
 // qualification must still authenticate the Run and every output independently.
 func PrepareCapturedFiles(ctx context.Context, root, definitionPath, environmentPath, generatorVersion, attempt string) (*PreparedRun, error) {
-	plan, inputs, err := factory.CaptureCompileFiles(ctx, root, definitionPath, environmentPath, generatorVersion)
+	options, err := generationExportOptions(ctx, filepath.Join(root, definitionPath), filepath.Join(root, environmentPath), "", root, true)
+	if err != nil {
+		return nil, err
+	}
+	plan, inputs, err := factory.CaptureCompileFiles(ctx, root, definitionPath, environmentPath, generatorVersion, options)
 	if err != nil {
 		return nil, err
 	}
@@ -98,15 +103,6 @@ func PrepareFiles(ctx context.Context, definitionPath, environmentPath, generato
 	return &PreparedRun{plan: plan, run: run, progress: source}, nil
 }
 
-// CLIArtifactTestInputs derives one explicitly named CLI output's test inputs
-// from the compiled Plan before any build. The Plan itself stays owned here.
-func (prepared *PreparedRun) CLIArtifactTestInputs(output, component string) (*factory.CLIArtifactTestInputs, error) {
-	if prepared == nil || prepared.plan == nil {
-		return nil, e.New(e.CodeUsage, "CLI test inputs require a prepared Run")
-	}
-	return factory.SelectCLIArtifactTestInputs(prepared.plan, output, component)
-}
-
 // AdmitLocalDiagnosticCapture refuses, before any build, a Plan whose completed
 // Run CaptureLocalDiagnosticArtifacts would refuse.
 func (prepared *PreparedRun) AdmitLocalDiagnosticCapture() error {
@@ -124,6 +120,7 @@ func (prepared *PreparedRun) Description() Run {
 	copyRun.Expected = cloneRequired(prepared.run.Expected)
 	copyRun.Composition = prepared.run.Composition.Clone()
 	copyRun.Observed = cloneArtifacts(prepared.run.Observed)
+	copyRun.NativeSelection = prepared.run.NativeSelection.Clone()
 	if prepared.run.Failure != nil {
 		failure := *prepared.run.Failure
 		copyRun.Failure = &failure
@@ -143,6 +140,7 @@ func cloneArtifact(artifact Artifact) Artifact {
 	clone := artifact
 	clone.Derived = artifact.Derived.Clone()
 	clone.ImageIndex = artifact.ImageIndex.Clone()
+	clone.ExecutableIndex = artifact.ExecutableIndex.Clone()
 	clone.Components = append([]string(nil), artifact.Components...)
 	if artifact.Disk != nil {
 		disk := *artifact.Disk

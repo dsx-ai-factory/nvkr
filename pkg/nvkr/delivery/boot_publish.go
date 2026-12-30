@@ -212,7 +212,7 @@ func publishBootProofs(ctx context.Context, store ObjectStore, request BootPubli
 		if err != nil {
 			return err
 		}
-		if err := validateBootPin(observation); err != nil {
+		if err := ValidateBootPin(observation); err != nil {
 			return err
 		}
 		stored[digest] = observation

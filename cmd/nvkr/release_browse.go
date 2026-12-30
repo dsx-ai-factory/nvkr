@@ -18,14 +18,14 @@ import (
 )
 
 func releaseBrowseCmd() *cli.Command {
-	return &cli.Command{
+	return deprecatedNames(&cli.Command{
 		Name: "browse", Usage: "inspect exact OCI release metadata and evidence (payloads and signatures not verified)",
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "reference", Required: true, Usage: "publication root repository@sha256:digest"},
 			&cli.StringFlag{Name: "layout", Usage: "inspect a local OCI layout instead of pulling the registry"},
 			&cli.StringFlag{Name: "format", Value: "text", Usage: "text, json or mermaid"},
 			&cli.StringFlag{Name: "output", Usage: "focus on one exact named output and its evidence"},
-			&cli.StringFlag{Name: "kind", Usage: "show only outputs of this exact kind: " + strings.Join(releaseview.Kinds(), ", ")},
+			&cli.StringFlag{Name: "output-format", Aliases: []string{"kind"}, Usage: "show only outputs of this exact output format: " + strings.Join(releaseview.Kinds(), ", ")},
 			&cli.StringFlag{Name: "platform", Usage: "show only outputs that support this exact OS/ARCH; outputs without platform metadata never match"},
 			&cli.StringFlag{Name: "workspace", Usage: "temporary registry inspection workspace"},
 			&cli.DurationFlag{Name: "timeout", Value: time.Hour, Usage: "bound the complete inspection"},
@@ -41,7 +41,7 @@ func releaseBrowseCmd() *cli.Command {
 			if c.NArg() != 0 || c.Duration("timeout") <= 0 {
 				return e.New(e.CodeUsage, "release browse takes flags only and requires a positive timeout")
 			}
-			presentation := releaseview.Options{Format: c.String("format"), Output: c.String("output"), Kind: c.String("kind"), Platform: c.String("platform")}
+			presentation := releaseview.Options{Format: c.String("format"), Output: c.String("output"), Kind: c.String("output-format"), Platform: c.String("platform")}
 			if err := presentation.Validate(); err != nil {
 				return err
 			}
@@ -87,7 +87,7 @@ func releaseBrowseCmd() *cli.Command {
 			}
 			return nil
 		},
-	}
+	}, map[string]string{"--kind": "--output-format"})
 }
 
 func releaseFailureDisplay(title string) commandDisplay {
@@ -108,17 +108,21 @@ func releaseArtifactsDisplay(title, note string, artifacts []lifecycle.Artifact)
 				item.Fields = append(item.Fields, progress.Field{Label: "Required platform", Value: platform})
 			}
 		}
+		if artifact.ExecutableIndex != nil {
+			for _, platform := range artifact.ExecutableIndex.Description.RequiredPlatforms {
+				item.Fields = append(item.Fields, progress.Field{Label: "Required platform", Value: platform})
+			}
+		}
 		display.Items = append(display.Items, item)
 	}
 	return display
 }
 
-// Delivery defines an omitted disk evidence mode as the inspected contract.
-// This label describes that declaration; it neither changes signed metadata nor
-// establishes that this presentation performed inspection or verification.
+// An omitted declaration grants no evidence claim. This presentation neither
+// changes signed metadata nor performs inspection or verification.
 func declaredDiskEvidenceMode(mode string) string {
 	if mode == "" {
-		return "inspected"
+		return "unspecified"
 	}
 	return mode
 }
@@ -260,6 +264,22 @@ func releaseDescriptionDisplay(description releaseview.Description) commandDispl
 					progress.Field{Label: child.Platform + " manifest digest", Value: child.ManifestDigest},
 					progress.Field{Label: child.Platform + " build identity", Value: child.BuildDigest},
 					progress.Field{Label: child.Platform + " build subject", Value: child.BuildSubject})
+			}
+		}
+		if output.ExecutableIndex != nil {
+			item.Summary += " · " + strings.Join(output.ExecutableIndex.RequiredPlatforms, ", ")
+			for _, platform := range output.ExecutableIndex.RequiredPlatforms {
+				item.Fields = append(item.Fields, progress.Field{Label: "Required platform", Value: platform})
+			}
+			for _, child := range output.ExecutableIndex.Children {
+				item.Fields = append(item.Fields, commandFields("Child platform", child.Platform,
+					child.Platform+" manifest digest", child.ManifestDigest, child.Platform+" build identity", child.BuildDigest)...)
+				for _, member := range child.Executables {
+					item.Fields = append(item.Fields, progress.Field{Label: child.Platform + " executable", Value: member})
+				}
+				for _, subject := range child.BuildSubjects {
+					item.Fields = append(item.Fields, progress.Field{Label: child.Platform + " " + subject.Component + " build subject", Value: subject.Digest})
+				}
 			}
 		}
 		display.Items = append(display.Items, item)

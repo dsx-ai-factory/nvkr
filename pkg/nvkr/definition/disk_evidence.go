@@ -11,22 +11,51 @@ import (
 )
 
 // DiskEvidenceFor is the sole resolution of an output's authored evidence mode.
-// Empty retains strict inspection. This description grants no inspection authority.
+// Empty selects producer provenance. This description grants no evidence authority.
 func (environment Environment) DiskEvidenceFor(output string) string {
 	if mode, ok := environment.DiskEvidenceOverrides[output]; ok {
+		if mode == "" {
+			return "build-provenance-v1"
+		}
 		return mode
+	}
+	if environment.DiskEvidence == "" {
+		return "build-provenance-v1"
 	}
 	return environment.DiskEvidence
 }
 
 func (environment Environment) validateDiskEvidence() error {
+	if environment.GitLab != nil {
+		if environment.DiskEvidence != "" || len(environment.DiskEvidenceOverrides) != 0 {
+			return e.New(e.CodeEngineCapability, "GitLab does not support disk evidence modes or overrides")
+		}
+		return nil
+	}
 	valid := func(mode string) bool {
-		return mode == "" || mode == "build-provenance-v1" || mode == "installed-packages-v1"
+		return mode == "" || mode == "build-provenance-v1" || mode == "guest-inventory-v1"
+	}
+	// Local publication's test-only mock producer completes build provenance
+	// alone. It has no installed-package inspector.
+	arc := environment.GitHubARC == "native-kvm-v1"
+	route := arc || localBootMockBuild && environment.LocalPublication != nil
+	if !arc && route {
+		const mockOnly = "is unsupported under the local publication profile's test-only mock disk producer, which completes build-provenance-v1 only"
+		valid = func(mode string) bool { return mode == "" || mode == "build-provenance-v1" }
+		if !valid(environment.DiskEvidence) {
+			return e.New(e.CodeEngineCapability, "disk evidence mode %q "+mockOnly, environment.DiskEvidence)
+		}
+		// Sorted, so the refusal names the same output and mode on every run.
+		for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {
+			if mode := environment.DiskEvidenceOverrides[name]; !valid(mode) {
+				return e.New(e.CodeEngineCapability, "disk evidence override %q mode %q "+mockOnly, name, mode)
+			}
+		}
 	}
 	if !valid(environment.DiskEvidence) ||
 		((environment.DiskEvidence != "" || len(environment.DiskEvidenceOverrides) != 0) &&
-			(environment.GitHubARC != "native-kvm-v1" || environment.Publication == nil)) {
-		return e.New(e.CodeEngineCapability, "disk evidence mode requires the explicit native ARC publication route")
+			(!route || environment.Publication == nil)) {
+		return e.New(e.CodeEngineCapability, "disk evidence mode requires a supported native disk evidence route")
 	}
 	for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {
 		if name == "" || !valid(environment.DiskEvidenceOverrides[name]) {

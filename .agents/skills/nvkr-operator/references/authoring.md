@@ -2,11 +2,10 @@
 
 Translate the requested outcome into named outputs and supported capabilities before choosing files. Read the
 selected revision's [catalog guide](../../../../docs/catalogs-and-components.md), [concept
-reference](../../../../docs/user-concepts.md), [input index](../../../../inputs/README.md), and the nearest maintained example. Consult
-[reconciliation](../../../../docs/adr/reconciliation/README.md) for execution/evidence limits. Customer requests for
+reference](../../../../docs/user-concepts.md), [input index](../../../../inputs/README.md), and the nearest maintained example. Customer requests for
 "recipes" usually mean catalog producers; do not introduce a retired authored Recipe schema.
 
-For AICR, read the [maintained bundle inputs](../../../../inputs/definitions/aicr/README.md). Select exact upstream
+For AICR, read the [maintained bundle inputs](../../../../inputs/definitions/accelerated-clusters/README.md). Select exact upstream
 recipe coordinates and renderer producers through `bundle-oci`; upstream AICR recipes remain producer
 inputs. Preserve preview and hardware support limits. Generic Helm deployment bundles are distinct from
 native `helm-oci` chart artifacts, and file inventories do not establish deployment or air-gap readiness.
@@ -36,10 +35,10 @@ ambiguous names, and inspect the selected catalog through `run plan`. The singul
 shared utility and action pins. Do not silently refresh a stale overlay or independently bump a derived
 pin-set member.
 
-For GitHub generation or standalone CLI diagnostics, follow [consumer toolchain access](../../../../docs/toolchain-maintenance.md#declare-consumer-access)
-to classify every selected image in the Environment before work. Follow its migration guidance for
-ordinary hosted access and explicit source/location bindings; private startup and ordinary hosted routes
-remain unsupported.
+For GitHub generation or standalone CLI diagnostics, follow [pipeline input admission](../../../../docs/generate-pipeline.md#generate-and-check-the-bundle)
+to classify selected external images in the Environment before work. Maintained disk
+jobs build and admit their own Packer runtime. Private startup and ordinary hosted
+image routes remain unsupported.
 
 Publication format selection belongs to the Environment. Read the [OCI representation
 contract](../../../../docs/publication-architecture.md#oci-representation) before selecting
@@ -50,6 +49,14 @@ require their own evidence. `helm-standard-v1` selects the narrower standard Hel
 and non-Helm outputs still require registry support for their own media types.
 Use the same guide's registry diagnostics to inspect API observations and structured failure guidance;
 do not infer an OCI feature version from the V2 base endpoint or request a hidden write probe.
+
+## Run diagnostic suites
+
+Use `nvkr test --validation-config <validation-profile> [check-name]` only for an explicitly requested suite run
+against built artifacts. Read the [diagnostic checks guide](../../../../docs/external-test-output-contract.md#run-configured-diagnostic-checks)
+for supported sources, prerequisites and capture limits. These outputs grant no qualification authority.
+`definition validate` and `catalog validate` remain offline input checks; the old top-level `validate`
+spelling is a deprecated alias for `test`.
 
 ## Review changes with the CLI
 
@@ -63,23 +70,49 @@ The normal validation sequence uses:
 
 ```sh
 bin/nvkr definition validate --definition <definition-file>
-bin/nvkr run plan --definition <definition-file> --environment <environment-file> --json
+bin/nvkr run plan --definition <definition-file> --environment <environment-file> --format json
 bin/nvkr run diff --before <baseline-plan> --after <changed-plan> --format json
 ```
 
-Angle-bracket values are placeholders, not runnable examples. Save `run plan --json` stdout unchanged as the
+Angle-bracket values are placeholders, not runnable examples. Save `run plan --format json` stdout unchanged as the
 canonical Plan; pretty JSON is display-only. For newly created inputs without a valid baseline, explain their
 new required outputs instead of fabricating a comparison.
+
+Use `catalog inspect --catalog <catalog-dir> <component>` to read a component and its material closure.
+Use `catalog inspect --catalog <catalog-dir> --source <source>` for the validated source pin as JSON.
 
 For source changes, inspect `catalog pin --help` and `catalog bump --help`; use their documented `--check`
 preview where supported, then apply the explicitly requested update. Source pin flags precede the positional
 source key. Use `catalog pin-artifacts` for its supported acquired-artifact path, reading its distinct options
-rather than assuming every pin command has check mode. Derived members update through their owning source. The
+rather than assuming every pin command has check mode. Derived members update through their owning source. Release
+export files are declared in `exportFiles` in `registry.yaml` and pinned by `catalog pin`/`bump` together with their
+source; do not hand-edit the lock. The
 [pin-set guide](../../../../docs/generic-pin-set-example.md) and [catalog maintenance
 guide](../../../../docs/catalog-maintenance.md) cover coordinated updates and matching generator identity.
 `catalog bump --all FAMILY` without a catalog path selects only the reviewed maintenance family's explicit roots
 and consumer closure; `--all --catalog PATH` retains single-catalog behavior. Preview the declared scope before
 applying. Keep independent cohorts and the separately authored commit-only packaging stream explicit.
+
+Export specs and templates are written in YAML. The spec selects `output: {format: yaml}` or
+`output: {format: json}`. JSON preserves template key order and schema-validated scalar types, uses
+two-space indentation and one trailing newline without HTML escaping, and drops YAML comments.
+JSON normalizes number spellings (`1.10` becomes `1.1`, `0755` becomes `493`); quote a value whose spelling
+matters, for example `version: "1.10"`.
+Signed files use `<name>.yaml` or `<name>.json`; the bundle appends `.sigstore.json`.
+
+Export `push` defaults on only for GitHub production publication with cosign keyless signing to
+`ghcr.io` or `registry.gitlab.com`, without a local publication profile. Set `push: false` to opt out.
+Other execution or registry routes default off and refuse an explicit `push: true` with
+`NVKR-E-ENGINE-CAPABILITY` before fetching export files. Anonymous loopback HTTP is available for diagnostics.
+The platform-token profile applies
+[destination package admission](../../../../docs/generate-pipeline.md#platform-token-destination-setup) to
+`<repositoryPrefix>/exports/<name>`, including metadata-only initialization for private/internal
+publishing repositories and job-token private/internal admission (with exact repository linkage verified for public-visibility destinations and public publishing repositories). A publishing Definition cannot
+name an output `exports` (also reserved: `release` and `releases`). When push is enabled, the full repository
+path, including `exports/<name>`, must fit the OCI client's 255-character limit; a long prefix or export name
+can exceed it. The Plan captures these settings. Supported production generation emits export jobs after
+Release publication and verification; development and build-only GitHub Plans retain the captures without
+export jobs. These paths are contract-tested, with no recorded hosted export acceptance Run.
 
 When a pin feeds configured producer copies, follow the maintenance guide's
 [producer-copy sequence](../../../../docs/catalog-maintenance.md#maintain-producer-copies): check the old
@@ -92,11 +125,14 @@ retain a complete producer contract and bind one named producer's source identit
 Build Digests when migrating bindings.
 
 Never hand-edit `pins.lock.yaml`, generated `.github/workflows/nvkr-run-nvke.yml`, managed `.github/nvkr-run-nvke/`
-members or generated `.gitlab/nvkr-run/` members. GitLab's root `.gitlab-ci.yml` stays operator-owned but must
-contain only its exact generated local include; follow the [native GitLab guide](../../../../docs/generate-pipeline.md#native-gitlab-execution).
+members or generated `.gitlab/nvkr-run/` members. GitLab's root stays operator-owned, selected by
+`gitlab.ciConfigPath` (default `.gitlab-ci.yml`), and must exist before generation. `gitlab.rootLayout` defaults
+to `single-include`, containing only its exact generated local include; `bridge` allows repository jobs plus
+exactly one constrained child-pipeline bridge. Follow the [native GitLab guide](../../../../docs/generate-pipeline.md#native-gitlab-execution).
 Use the selected inputs and same CLI identity for generation and `--check`. Root generation is
 appropriate only when explicitly updating that root's owned bundle; alternate examples belong in a scratch
-root. Follow the maintained Definition's own instructions when its committed bundle uses a different generator
+root. For a GitLab bundle, copy or create a conforming root at `<scratch-root>/<ciConfigPath>` (default
+`.gitlab-ci.yml`) before generating there, because generation reads the root under `--root`. Follow the maintained Definition's own instructions when its committed bundle uses a different generator
 stamp.
 
 Review the authored diff, complete generated workflow diff where applicable, and before/after Plan. Explain

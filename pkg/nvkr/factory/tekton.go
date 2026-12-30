@@ -11,6 +11,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/tekton"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -33,11 +34,14 @@ type tektonObject map[string]any
 // renderTekton projects the admitted Plan to a finite Kubernetes resource list.
 // Build and evidence operations remain owned by the shared NVKR runner.
 func renderTekton(ctx context.Context, plan *Plan) (*GeneratedBundle, error) {
-	if err := executionContext(ctx); err != nil {
+	if err := runir.CheckContext(ctx); err != nil {
 		return nil, err
 	}
 	if plan == nil || plan.Environment.Tekton == nil {
 		return nil, e.New(e.CodeEngineCapability, "Tekton generation requires explicit cluster execution and trust configuration")
+	}
+	if err := admitGenerationEnvironment(plan, EngineTekton); err != nil {
+		return nil, err
 	}
 	settings := plan.Environment.Tekton
 	projection, err := projectTektonExecution(ctx, plan, settings.Platform)
@@ -49,7 +53,9 @@ func renderTekton(ctx context.Context, plan *Plan) (*GeneratedBundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	prefix := "nvkr-" + strings.TrimPrefix(digest, "sha256:")[:20]
+	// Plan identity is unchanged by compaction. Use a separate resource namespace
+	// so the new bytes cannot collide with legacy immutable ConfigMaps.
+	prefix := "nvkr-" + strings.TrimPrefix(digest, "sha256:")[:20] + "-packed-v1"
 	metadata := func(name string) tektonObject {
 		return tektonObject{"name": name, "namespace": settings.Namespace,
 			"annotations": tektonObject{tekton.PlanAnnotation: digest}}
@@ -88,7 +94,7 @@ func renderTekton(ctx context.Context, plan *Plan) (*GeneratedBundle, error) {
 	_, artifacts := planIndex(plan)
 	var allStages []string
 	for _, stage := range projection.stages {
-		if err := executionContext(ctx); err != nil {
+		if err := runir.CheckContext(ctx); err != nil {
 			return nil, err
 		}
 		role, daemon := "builder", false

@@ -16,7 +16,7 @@ import (
 )
 
 func cmdRunList() *cli.Command {
-	return &cli.Command{Name: "list", Usage: "list recorded local Runs in one attempts root without execution or payload verification", Flags: []cli.Flag{
+	return deprecatedNames(jsonOutputFormat(&cli.Command{Name: "list", Usage: "list recorded local Runs in one attempts root without execution or payload verification", Flags: []cli.Flag{
 		&cli.StringFlag{Name: "attempts-root", Value: ".nvkr/runs", Usage: "directory whose attempt directories are listed, one level deep"},
 		&cli.StringFlag{Name: "ui", Value: "plain", Usage: "plain, auto, or tui result presentation"},
 		&cli.BoolFlag{Name: "json", Usage: "emit safe descriptive recorded Run listing"},
@@ -56,7 +56,7 @@ func cmdRunList() *cli.Command {
 			return err
 		}
 		return ownerErr
-	}}
+	}}), map[string]string{"--json": "--format json"})
 }
 
 // runListText is the plain listing. Attempt and entry names come from the

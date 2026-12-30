@@ -72,4 +72,6 @@ broader platform surface, but their outputs cannot authorize attestation, releas
 
 ## Supported versions
 
-nvkr is pre-1.0 (POC); security fixes target `main`. Pin by commit and rebuild from source to verify.
+nvkr is pre-1.0 (POC); security fixes target `main`. The latest final release can also receive a
+maintainer-approved hotfix; see the [backport policy](RELEASE.md#backport-policy). Pin by commit and
+rebuild from source to verify.

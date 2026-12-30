@@ -37,6 +37,11 @@ func TestInventoryMaintainedCatalogsOffline(t *testing.T) {
 			if err != nil {
 				return err
 			}
+			// This registry belongs to the embedded AICR recipe tree, not
+			// an NVKR producer catalog. Inventory must exclude it.
+			if filepath.ToSlash(relative) == "management-clusters/recipes" {
+				return nil
+			}
 			expected = append(expected, filepath.ToSlash(relative))
 		}
 		return nil

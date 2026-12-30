@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	maxGitHubLocatorZIPBytes = MaxMetadataRecordBytes + (1 << 20)
+	// MaxGitHubLocatorZIPBytes includes framing for one serialized locator.
+	MaxGitHubLocatorZIPBytes = MaxMetadataRecordBytes + (1 << 20)
 	maxGitHubLocatorAPIBytes = 1 << 20
 	githubLocatorAPIAttempts = 4
 	githubLocatorAPISpacing  = 100 * time.Millisecond

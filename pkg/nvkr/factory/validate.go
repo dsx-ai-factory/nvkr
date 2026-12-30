@@ -55,6 +55,9 @@ func (plan Plan) Validate() error {
 // Admit derivation inputs before the compiler sees an untrusted graph-free tree.
 // This is also the first phase of full Plan validation; it never reads Graph.
 func (plan Plan) validateGraphInputs() ([]packageSpec, error) {
+	if err := plan.validateExports(); err != nil {
+		return nil, err
+	}
 	if err := plan.validateFrozenSources(); err != nil {
 		return nil, err
 	}
@@ -138,7 +141,7 @@ func (plan Plan) validatePlanInputs() ([]packageSpec, error) {
 	if environmentDigest != plan.EnvironmentDigest {
 		return nil, e.New(e.CodeUnverifiedRef, "run plan environment does not match environmentDigest")
 	}
-	if err := plan.Qualification.ValidatePlanTier(plan.Environment.Signing); err != nil {
+	if err := plan.Qualification.ValidatePlanTier(plan.Environment); err != nil {
 		return nil, err
 	}
 	packages, targets, routes, err := derivePublication(plan.Definition, plan.Environment, plan.Builds)

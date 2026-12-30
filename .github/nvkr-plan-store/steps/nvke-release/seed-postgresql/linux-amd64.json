@@ -1,0 +1,139 @@
+{
+  "buildDigest": "sha256:cfeab4e6d266c67db058b5182db77659cc1b6d65d78b5405c237b9903444504f",
+  "components": [
+    "seed-postgresql-chart"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "charts/postgresql-0.1.2.tgz",
+        "builderType": "oci-hermetic",
+        "command": [
+          "bash",
+          "-euc",
+          {
+            "file": ".github/nvkr-plan-store/scripts/seed-postgresql-chart/build@fa2d9ddfd6d0.sh"
+          }
+        ],
+        "component": "seed-postgresql-chart",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1796853640"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-seed-postgresql-chart",
+        "kind": "build",
+        "needs": [
+          "fetch-source-5a72d3b8a4a5c0a25ba7dc27e32c49503499aec03807664d2619a56e37ad521e"
+        ],
+        "network": "none",
+        "outputType": "tarball",
+        "platform": "linux/amd64",
+        "sourceCommit": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+        "sourceDest": "source-5a72d3b8a4a5c0a25ba7dc27e32c49503499aec03807664d2619a56e37ad521e",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "56b5afce6b05805053aba6b553fccbdc54c37c28",
+        "toolchainProducer": {
+          "buildDigest": "sha256:fc2d7488bd5e34bda55ff9efcab214946f690a01235bc2280842e08df6fd4240",
+          "component": "provisioned-provider-chart-runtime",
+          "name": "provisioned-provider-chart-runtime",
+          "platform": "linux/amd64"
+        },
+        "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec",
+        "version": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+        "workdir": "/src",
+        "writeDir": "charts"
+      },
+      {
+        "commit": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+        "dest": "source-5a72d3b8a4a5c0a25ba7dc27e32c49503499aec03807664d2619a56e37ad521e",
+        "id": "fetch-source-5a72d3b8a4a5c0a25ba7dc27e32c49503499aec03807664d2619a56e37ad521e",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvke",
+        "treeHash": "56b5afce6b05805053aba6b553fccbdc54c37c28",
+        "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-seed-postgresql-chart"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "seed-postgresql",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "seed-postgresql-chart",
+      "artifactPath": "charts/postgresql-0.1.2.tgz",
+      "buildCommand": [
+        "bash",
+        "-euc",
+        {
+          "file": ".github/nvkr-plan-store/scripts/seed-postgresql-chart/build@fa2d9ddfd6d0.sh"
+        }
+      ],
+      "builderType": "oci-hermetic",
+      "commit": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+      "fromSource": true,
+      "outputType": "tarball",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796853640,
+      "sourceRecipe": {
+        "artifactPath": "charts/postgresql-{{.ReleaseVersion}}.tgz",
+        "buildCommand": [
+          "bash",
+          "-euc",
+          "chart=controller/deploy/charts/postgresql\nmetadata=$(helm show chart \"$chart\")\nif ! awk -v version='{{.ReleaseVersion}}' '\n  /^name:/ { name = $2 }\n  /^version:/ { actual = $2 }\n  /^dependencies:/ { deps = 1 }\n  END { exit !(name == \"postgresql\" && actual == version && !deps) }\n' <<< \"$metadata\" || [[ -e $chart/Chart.lock || -e $chart/charts ]]; then\n  echo \"expected dependency-free postgresql {{.ReleaseVersion}} in $chart/Chart.yaml\" >&2\n  exit 1\nfi\n# A floating NVKE source must not silently change the image behind a seed binding.\ndigest=$(helm show values \"$chart\" --jsonpath '{.image.digest}')\nif [[ $digest != sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941 ]]; then\n  echo \"seed PostgreSQL image differs from seed-postgresql-image\" >&2\n  exit 1\nfi\nhelm package \"$chart\" --destination charts\n"
+        ],
+        "commitVersion": "0.1.2"
+      },
+      "tag": "b3a5d1721227e55843417fd172f32b8da1b1dfb5",
+      "toolchainTool": "provisioned-provider-chart-runtime",
+      "treeHash": "56b5afce6b05805053aba6b553fccbdc54c37c28",
+      "writeDir": "charts"
+    }
+  ]
+}

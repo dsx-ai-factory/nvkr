@@ -6,26 +6,26 @@ apiVersion: nvkr.dev/composite-definition/v1
 kind: CompositeDefinition
 metadata:
   name: nvke-release
-  description: Publish NVKE and its package-derived inventory as one Release.
+  description: Publish NVKE, its inventories and the seed and site management bundles as one Release.
 members:
   - name: aicr-nvke-gb200
-    definition: ../aicr/nvke-gb200.yaml
-    digest: sha256:06013783f5647a30e988f297adfd3c83941b0d5d4e9973b72372810b0d90eae2
+    definition: ../accelerated-clusters/nvke-gb200.yaml
+    digest: sha256:5c8dacf836dff0d66f448e41c6397245a5ce276d44c0b9ff556bc65d6e3650e6
   - name: nvke-core
     definition: core.yaml
-    digest: sha256:2e5fe8538411eb9504238011100499d8dfd0ed889616d687641b6f5c5184f7fe
+    digest: sha256:1f281678152400c97c26a3daad051c2d56d6a741868b10eb24297cc781c17677
   - name: nvke-disks
     definition: disks.yaml
-    digest: sha256:6d0770da5060e5a17620ee6678f16218172234b76f65a95fa37dd1c53fdec7b5
+    digest: sha256:8a6ebb02faf248d1eebcfdb8c77ee4ba8d3fc5acc213e45d62137d3673310259
   - name: nvke-disks-ubuntu24
     definition: disks-ubuntu24.yaml
-    digest: sha256:4590053e9d1e607e9b37faf697a72d93237cebe3ba7139527b106da6715c61cf
+    digest: sha256:3a27bbba8245e5b899b22ca522c4d08574b1317ec0d0024c70dca87e75900767
+  - name: nvke-management
+    definition: management.yaml
+    digest: sha256:ed0a546592f06daf4551ef3ce38341489990dd45e5cbe71cafd576a427af7c51
   - name: nvke-services
     definition: services.yaml
-    digest: sha256:3a3f5c2ac3ef6edaf6fdf2edf577e65dbcabccac3370e9647996202e57aaf8a0
-  - name: nvke-telemetry
-    definition: telemetry.yaml
-    digest: sha256:70fd73fd73541e434538163de5a4518fcf7082702f48e52e0abbef24a6a0cace
+    digest: sha256:215adb26347a2a1dd1146e78ff714c681eb6a8b128e2c2387c33f78de8d766b4
 # The Ubuntu 24.04 overlay replaces these components, so the two disk families resolve different producers for them.
 variants:
   - component: nvke-agent
@@ -45,10 +45,23 @@ variants:
   - component: ubuntu-installer-iso-amd64
     members: [nvke-disks, nvke-disks-ubuntu24]
 
-# Derived only after the named member packages complete in this publication namespace.
-derivedOutputs:
+# The inventory producer runs after its named member packages complete.
+outputs:
   - name: aicr-inventory
     platform: linux/amd64
-    derived:
-      encoding: aicr-inventory-v1
-      outputs: [controller-chart, nktp, nvke-controller, postgresql, spire, spire-crds, temporal]
+    format: bundle-oci
+    catalog:
+      base: ../../catalogs/nvke
+    components: [aicr-inventory]
+  - name: management-seed-provisioned
+    platform: linux/amd64
+    format: bundle-oci
+    catalog:
+      base: ../../catalogs/management-clusters
+    components: [management-inventory, seed-provisioned, seed-provisioned-recipe]
+  - name: management-site-capnico
+    platform: linux/amd64
+    format: bundle-oci
+    catalog:
+      base: ../../catalogs/management-clusters
+    components: [management-inventory, site-capnico, site-capnico-recipe]

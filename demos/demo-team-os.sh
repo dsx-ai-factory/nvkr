@@ -88,8 +88,8 @@ printf 'Read the selection: %s\n' "$DEFINITION"
 pause
 
 heading '2 / 3  Match materials to the builder'
-show_command run plan --definition "$DEFINITION" --environment "$ENVIRONMENT" --json
-export_command "$OUT/os-plan-$ARCH.json" "$NVKR" run plan --definition "$DEFINITION" --environment "$ENVIRONMENT" --json
+show_command run plan --definition "$DEFINITION" --environment "$ENVIRONMENT" --format json
+export_command "$OUT/os-plan-$ARCH.json" "$NVKR" run plan --definition "$DEFINITION" --environment "$ENVIRONMENT" --format json
 export_command "$OUT/os-plan-$ARCH.txt" "$NVKR" run plan --plan "$OUT/os-plan-$ARCH.json"
 export_command "$OUT/os-producers-$ARCH.mermaid" "$NVKR" run graph --plan "$OUT/os-plan-$ARCH.json" --view producers --format mermaid
 export_command "$OUT/os-graph-$ARCH.json" "$NVKR" run graph --plan "$OUT/os-plan-$ARCH.json" --view complete --format json

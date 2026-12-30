@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
 func TestOrdinaryFetchFailureExplainsCredentialPolicy(t *testing.T) {
@@ -239,6 +241,64 @@ func TestSourceFetchHeldGitDoesNotInheritAmbientCredentials(t *testing.T) {
 		if !slices.Contains(fields, "HOME=/proc/self/fd/4/.") || !slices.Contains(fields, "XDG_CONFIG_HOME=/proc/self/fd/4/.") {
 			t.Fatal("Git child did not receive its owned empty home descriptor")
 		}
+	}
+}
+
+func TestSourceFetchHeldCheckoutScopesMask(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("held checkout requires Linux")
+	}
+	if os.Getenv("NVKR_TEST_HELD_MASK") == "" {
+		binary, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, mask := range []string{"002", "077"} {
+			t.Run(mask, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `umask "$1"; exec "$2" -test.run '^TestSourceFetchHeldCheckoutScopesMask$' -test.timeout=45s`, "held-mask", mask, binary)
+				cmd.Env = append(os.Environ(), "NVKR_TEST_HELD_MASK="+mask)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("held checkout mask %s: %v\n%s", mask, err, out)
+				}
+			})
+		}
+		return
+	}
+	mask, err := strconv.ParseUint(os.Getenv("NVKR_TEST_HELD_MASK"), 8, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []string{"ordinary", "prepared parent", "prepared child"} {
+		t.Run(scenario, func(t *testing.T) {
+			node, dir, opts := pristineClosureFixture(t)
+			wantMode := os.FileMode(0o666) &^ os.FileMode(mask)
+			switch scenario {
+			case "prepared parent":
+				node.SourcePreparation = &sourceinput.Preparation{}
+				opts.fetchInstruction = &node
+				wantMode = 0o644
+			case "prepared child":
+				opts.preparedSourceChild = true
+				wantMode = 0o644
+			}
+			if err := os.Rename(filepath.Join(dir, "input"), filepath.Join(t.TempDir(), "original")); err != nil {
+				t.Fatal(err)
+			}
+			checkout, err := holdSourceFetchDirectory(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer checkout.Close()
+			opts.fetchDirectory = checkout
+			if _, err := sourceFetchGitOut(opts, dir, "checkout", "-q", "HEAD", "--", "input"); err != nil {
+				t.Fatal(err)
+			}
+			if info, err := os.Stat(filepath.Join(dir, "input")); err != nil || info.Mode().Perm() != wantMode {
+				t.Fatalf("held checkout did not create mode %04o: %v %v", wantMode, info, err)
+			}
+		})
 	}
 }
 

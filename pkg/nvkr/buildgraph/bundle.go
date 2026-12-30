@@ -16,6 +16,9 @@ func BundleRootName(components []catalog.NamedComponent) (string, error) {
 	}
 	if len(components) == 1 {
 		c := components[0]
+		if c.BuilderType == catalog.BuilderReleaseInventory {
+			return c.Name, nil
+		}
 		if c.FromSource && c.Prebuilt == nil && c.OutputType == "tarball" {
 			return c.Name, nil
 		}
@@ -55,6 +58,9 @@ func BundleRootName(components []catalog.NamedComponent) (string, error) {
 			}
 		}
 		reached[name] = true
+		if c.BuilderType == catalog.BuilderReleaseInventory {
+			return nil
+		}
 		for _, dependency := range c.Materials {
 			if err := visit(dependency); err != nil {
 				return err

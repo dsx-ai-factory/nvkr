@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/environment/v1
+kind: Environment
+metadata:
+  name: qcow-imager-local-linux-amd64-docker
+  description: Docker on a local Linux AMD64 host, granting the nested rootless BuildKit profile to the qcow-imager experiment; not a production runner profile.
+utilityContainer: docker.io/library/golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+utilityPlatform: linux/amd64
+runtime:
+  runtime: docker
+  buildNetworkPolicy: producer-declared
+  buildKitProfiles:
+  - rootless-nested-build-v1
+toolchainAccess:
+  publicRoots:
+  - docker.io/library/golang
+  - docker.io/moby/buildkit

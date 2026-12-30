@@ -10,7 +10,7 @@ runs:
     - name: Prepare NVKR runner
       uses: ./.github/nvkr-run-nvke-nightly/actions/prepare-runner
       with:
-        runner-artifact: 'nvkr-exec-arc-arm64-kvm'
+        runner-artifact: 'nvkr-exec-ubuntu-24-04-arm'
         nvkr-ci-storage-read-token: ${{ inputs.nvkr-ci-storage-read-token }}
 inputs:
   nvkr-ci-storage-read-token:

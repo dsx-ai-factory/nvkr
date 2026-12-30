@@ -17,6 +17,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/helmarchive"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"sigs.k8s.io/yaml"
 )
 
@@ -125,7 +126,7 @@ func inspectHelmArchive(ctx context.Context, source io.Reader) ([]Component, err
 }
 
 func helmComponent(name, version, repository, scope string) (Component, error) {
-	if !canonicalText(name) || !canonicalText(version) {
+	if !cyclonedx.CanonicalText(name) || !cyclonedx.CanonicalText(version) {
 		return Component{}, e.New(e.CodeProvenanceMissing, "chart dependency requires an explicit name and version")
 	}
 	purl := "pkg:helm/" + url.PathEscape(name) + "@" + url.PathEscape(version)

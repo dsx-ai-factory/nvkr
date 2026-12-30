@@ -80,6 +80,8 @@ const (
 	KindToolSmokeWorker         = "nvkr.tool-smoke-worker"        // authenticated native worker observations
 	KindQualificationEvidence   = "nvkr.qualification-evidence"   // independent pipeline artifact checks (ADR-16)
 	KindReleaseManifest         = "nvkr.release-manifest"         // qualification-backed release membership (ADR-16 §5)
+	KindReleaseExport           = "nvkr.release-export"           // exact release export statement (ADR-33 §4)
+	KindPlannerPlan             = "nvkr.planner-plan/v1"          // a planner's own plan written beside a validation plan, lane none
 	// Internal capability bindings are registered too. They are not wire schemas,
 	// but their domain tags are just as security-sensitive as object identities:
 	// a typo must fail instead of silently minting a different receipt family.
@@ -100,20 +102,30 @@ const (
 // inputs. It is separate from the retired final-artifact staging manifest family.
 const KindBuildMaterialManifest = "nvkr.build-material-manifest/v1"
 
-// registeredKinds lists the active digest families. Unknown and retired kinds
-// cannot mint identities.
+// registeredKinds retains both active and reserved digest families. Reserved
+// allocations have no current production caller, but remain registered for
+// compatibility. Unknown and retired (unregistered) kinds cannot mint identities.
 var registeredKinds = [...]string{
-	KindBuild, KindBuilderProfile, KindValidationVector, KindEvidence, KindPublisherEvidence, KindReproductionObservation, KindPromotionPolicy,
-	KindProvenance, KindProvenanceStatement,
-	KindSBOM, KindSBOMIndex, KindInventory,
-	KindReleaseSet, KindStatus, KindStatusCheckpoint, KindPublicationRoot, KindBinaryBundle, KindAPTRepository,
-	KindDiskManifest, KindBuildMaterialManifest,
-	KindSourceClosure, KindVendorSpec, KindSourceInput, KindResolvedInput,
-	KindCatalogSnapshot, KindCatalogOverlay, KindArtifactGraph, KindRunPlan, KindFactoryObservation,
-	KindDefinition, KindCompositeDefinition, KindEnvironment, KindVerificationPolicy, KindReleaseContent, KindQualificationEvidence, KindReleaseManifest, KindQualificationPolicy, KindToolSmokeWorker,
-	KindQualifiedReport, KindTerminalVerification, KindTerminalTree, KindNativeGoToolchain,
-	KindStatusCheckpointPolicy, KindQualifiedObservation, KindQualifiedPublication,
-	KindHostObservation, KindExecutionSelection, KindExecutionObservation, KindRuntimeIdentity,
+	// Active families, including internal capability bindings.
+	KindBuild, KindProvenance, KindSBOM,
+	KindSBOMIndex, KindPublicationRoot, KindBinaryBundle,
+	KindAPTRepository, KindDiskManifest, KindBuildMaterialManifest,
+	KindSourceClosure, KindVendorSpec, KindSourceInput,
+	KindResolvedInput, KindCatalogSnapshot, KindCatalogOverlay,
+	KindArtifactGraph, KindRunPlan, KindFactoryObservation,
+	KindDefinition, KindCompositeDefinition, KindEnvironment,
+	KindVerificationPolicy, KindReleaseContent, KindQualificationEvidence,
+	KindReleaseManifest, KindPlannerPlan, KindQualificationPolicy, KindToolSmokeWorker,
+	KindTerminalVerification, KindTerminalTree, KindNativeGoToolchain,
+	KindRuntimeIdentity, KindReleaseExport,
+
+	// Reserved allocations; these names and tags must not be reused.
+	KindBuilderProfile, KindValidationVector, KindEvidence,
+	KindPublisherEvidence, KindReproductionObservation, KindPromotionPolicy,
+	KindProvenanceStatement, KindInventory, KindReleaseSet,
+	KindStatus, KindStatusCheckpoint, KindQualifiedObservation,
+	KindQualifiedPublication, KindQualifiedReport, KindStatusCheckpointPolicy,
+	KindHostObservation, KindExecutionSelection, KindExecutionObservation,
 }
 
 // Marshal renders v as NVKR's JCS-derived integer-only canonical JSON. It first marshals through
@@ -293,7 +305,7 @@ func rejectDuplicateNames(raw []byte) error {
 func walkDocument(raw []byte, key func(string) string) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := walkJSON(dec, key); err != nil {
+	if err := walkJSON(dec, key, 0); err != nil {
 		return e.Wrap(e.CodeVerifyFailed, err, "validating canonical JSON member names")
 	}
 	return requireEOF(dec)
@@ -301,7 +313,8 @@ func walkDocument(raw []byte, key func(string) string) error {
 
 // RejectFieldAliases rejects a JSON member that encoding/json would bind to a
 // field of out's struct type only through its case-insensitive match, whether or
-// not the exact name is also present. Members bound to maps, interfaces or
+// not the exact name is also present. The keys of a map keep their names, and the
+// values of a map are checked as their type says. Members bound to interfaces or
 // json.RawMessage stay opaque, so free-form upstream parameters keep their names.
 // It supports plain structs only: an embedded struct field, whose members
 // encoding/json would promote, is refused rather than checked partially, unless
@@ -327,6 +340,21 @@ func rejectFieldAliases(value any, t reflect.Type) error {
 		return nil
 	}
 	switch t.Kind() {
+	case reflect.Map:
+		// The keys of a map are data and keep their names. The values are checked
+		// as their type says, so a struct held in a map has its fields held to the
+		// exact names.
+		members, _ := value.(map[string]any)
+		names := make([]string, 0, len(members))
+		for name := range members {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if err := rejectFieldAliases(members[name], t.Elem()); err != nil {
+				return err
+			}
+		}
 	case reflect.Slice, reflect.Array:
 		items, _ := value.([]any)
 		for _, item := range items {
@@ -392,7 +420,11 @@ func foldJSONName(name string) string {
 	}, name)
 }
 
-func walkJSON(dec *json.Decoder, key func(string) string) error {
+// Match encoding/json's maximum nesting depth independently of the decoder.
+// The v1 token API does not enforce the whole-value scanner's depth limit.
+const maxJSONDepth = 10000
+
+func walkJSON(dec *json.Decoder, key func(string) string, depth int) error {
 	token, err := dec.Token()
 	if err != nil {
 		return err
@@ -400,6 +432,9 @@ func walkJSON(dec *json.Decoder, key func(string) string) error {
 	delim, ok := token.(json.Delim)
 	if !ok {
 		return nil
+	}
+	if depth >= maxJSONDepth {
+		return e.New(e.CodeVerifyFailed, "JSON nesting depth exceeds limit")
 	}
 	switch delim {
 	case '{':
@@ -417,7 +452,7 @@ func walkJSON(dec *json.Decoder, key func(string) string) error {
 				return e.New(e.CodeVerifyFailed, "duplicate JSON object member %q", name)
 			}
 			seen[key(name)] = true
-			if err := walkJSON(dec, key); err != nil {
+			if err := walkJSON(dec, key, depth+1); err != nil {
 				return err
 			}
 		}
@@ -427,7 +462,7 @@ func walkJSON(dec *json.Decoder, key func(string) string) error {
 		}
 	case '[':
 		for dec.More() {
-			if err := walkJSON(dec, key); err != nil {
+			if err := walkJSON(dec, key, depth+1); err != nil {
 				return err
 			}
 		}

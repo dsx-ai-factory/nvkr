@@ -21,7 +21,7 @@ func writeProducedExecutable(ctx context.Context, tool *ProducedExecutable, bind
 		return e.New(e.CodeVerifyFailed, "inspection helper changed before streaming")
 	}
 	state := tool.state
-	if err := lockDiskInspection(ctx, &state.mu); err != nil {
+	if err := lockProducerOwner(ctx, &state.mu); err != nil {
 		return err
 	}
 	defer state.mu.Unlock()

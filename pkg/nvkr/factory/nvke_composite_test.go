@@ -23,7 +23,7 @@ const nvkeCompositePath = "inputs/definitions/nvke/composite.yaml"
 // family shares component names with the Ubuntu 26.04 one at different pins, so
 // ADR-26 refuses it as a separate member unless the composite declares those
 // components as variants of the two disk families.
-var nvkeCompositeFamilies = []string{"core", "disks", "services", "telemetry"}
+var nvkeCompositeFamilies = []string{"core", "disks", "services"}
 
 const nvkeCompositeExcludedFamily = "disks-ubuntu24"
 
@@ -81,7 +81,9 @@ func TestNVKECompositeAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	effective, want := composition.Effective(), len(combined.Outputs)-len(nvkeCombinedOnlyOutputs)+len(nvkeFamilyOnlyOutputs)-len(nvkeCompositeExcludedOutputs(t))
+	effective := composition.Effective()
+	want, _ := nvkeSplitExpectedTotals(combined)
+	want -= len(nvkeCompositeExcludedOutputs(t))
 	if len(composition.Members()) != len(nvkeCompositeFamilies) || len(effective.Outputs) != want || len(composition.Attribution()) != want {
 		t.Fatalf("composite admits %d members and %d outputs, want %d and %d", len(composition.Members()), len(effective.Outputs), len(nvkeCompositeFamilies), want)
 	}
@@ -97,7 +99,7 @@ func TestNVKECompositeAdmission(t *testing.T) {
 		{name: "combined Definition as extra member", code: e.CodeInvalidCatalog, message: "catalog list differs",
 			extra: authored.CompositeMember{Name: combined.Metadata.Name, Definition: "definition.yaml", Digest: combinedDigest}},
 		{name: "stale family pin", code: e.CodeUnverifiedRef, message: "run definition pin", mutate: func(composite *authored.CompositeDefinition) {
-			composite.Members[3].Digest = combinedDigest
+			composite.Members[len(composite.Members)-1].Digest = combinedDigest
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -161,7 +163,9 @@ func TestNVKECompositeIdentityInvariance(t *testing.T) {
 		t.Fatalf("both Ubuntu series with declared variants: %v", err)
 	}
 	excluded := nvkeCompositeExcludedOutputs(t)
-	if want := len(combined.Definition.Outputs) - len(nvkeCombinedOnlyOutputs) + len(nvkeFamilyOnlyOutputs) - len(excluded); len(plan.LifecycleOutputs) != want || len(plan.Composition.Members) != len(nvkeCompositeFamilies) {
+	want, _ := nvkeSplitExpectedTotals(combined.Definition)
+	want -= len(excluded)
+	if len(plan.LifecycleOutputs) != want || len(plan.Composition.Members) != len(nvkeCompositeFamilies) {
 		t.Fatalf("composite Plan has %d outputs, want %d", len(plan.LifecycleOutputs), want)
 	}
 	// The combined Definition lacks family-only outputs, so the plain baseline is the effective Definition.
@@ -208,11 +212,24 @@ func TestNVKECompositeIdentityInvariance(t *testing.T) {
 			}
 			// Locator descriptions do not change producer or Build identity.
 			build.SelectedCatalog = nil
+			if baseline == combined {
+				switch build.Name {
+				case "nvkectl", "nvkectl-linux-arm64":
+					build.Name = "nvkectl/" + build.Platform
+				case "operator-tools":
+					build.Name = "operator-tools/" + build.Platform
+				}
+			}
 			if !bytes.Equal(mustCanonical(t, build), builds[build.Name]) {
 				t.Fatalf("composition changed native build %q relative to %s", build.Name, baseline.Name)
 			}
 		}
 		for _, output := range baseline.LifecycleOutputs {
+			// The old native outputs now contribute children of an index. The
+			// native builds above and the complete family indexes are compared.
+			if baseline == combined && (nvkeExecutableAggregates[output.Name] || output.Name == "nvkectl-linux-arm64") {
+				continue
+			}
 			if _, combinedOnly := nvkeCombinedOnlyOutputs[output.Name]; excluded[output.Name] || combinedOnly {
 				continue
 			}

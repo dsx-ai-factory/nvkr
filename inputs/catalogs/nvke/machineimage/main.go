@@ -35,7 +35,7 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-const crdPath = "management-engine/config/crd/bases/internal.nvke.nvidia.com_machineimages.yaml"
+const crdPath = "controller/deploy/charts/controller/files/crds/internal.nvke.nvidia.com_machineimages.yaml"
 const limit = 4 * 1024 * 1024
 
 var namePattern = regexp.MustCompile(`^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$`)

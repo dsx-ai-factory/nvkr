@@ -233,7 +233,7 @@ func TestGitHubCarriersAcceptExactProviderResults(t *testing.T) {
 		jobs = append(jobs, job)
 	}
 	sort.Strings(jobs)
-	statuses := []string{"success", "failure", "cancelled", "skipped"} //nolint:misspell // GitHub result enum spelling.
+	statuses := []string{"success", "failure", "cancelled", "skipped"}
 	for i, job := range jobs {
 		results[job] = map[string]any{"result": statuses[i%len(statuses)], "outputs": map[string]string{"ignored": "::warning:: do not log ${{secrets.A}}"}}
 	}

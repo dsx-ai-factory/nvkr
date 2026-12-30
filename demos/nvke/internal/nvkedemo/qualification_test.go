@@ -62,7 +62,7 @@ func TestDemoQualificationGate(t *testing.T) {
 			}
 			// A process fixture exercises child exit handling and transcript checks;
 			// it makes no claim that smoke/signing or registry I/O ran.
-			body := "#!/bin/sh\nset -eu\n[ -z \"${GH_TOKEN:-}\" ]\n[ \"$1\" = run ]\n[ \"$2\" = qualify-local ]\n[ \"$3\" = --workspace ]\n[ \"$4\" = .nvkr/runs/fresh ]\n[ -d .nvkr/laptop-bootstrap/fresh ]\ncat \"$(dirname \"$0\")/response.json\"\nexit " + tc.exit + "\n"
+			body := "#!/bin/sh\nset -eu\n[ -z \"${GH_TOKEN:-}\" ]\n[ \"$1\" = run ]\n[ \"$2\" = qualify-local ]\n[ \"$3\" = --run ]\n[ \"$4\" = .nvkr/runs/fresh ]\n[ \"$5\" = --qualification-policy ]\n[ \"$6\" = /trust/policy.json ]\n[ -d .nvkr/laptop-bootstrap/fresh ]\ncat \"$(dirname \"$0\")/response.json\"\nexit " + tc.exit + "\n"
 			body = strings.Replace(body, "set -eu\n", "set -eu\n: > \"$(dirname \"$0\")/child-started\"\n", 1)
 			body = strings.Replace(body, "set -eu\n", "set -eu\n[ \"$HOME\" = \"$(dirname \"$0\")\" ]\nprintf 'private qualification diagnostic\\n' >&2\n", 1)
 			body = strings.Replace(body, "set -eu\n", "set -eu\nprintf '%s\\n' '{\"kind\":\"stage\",\"stage\":\"readback\",\"state\":\"completed\"}' >&3\n", 1)

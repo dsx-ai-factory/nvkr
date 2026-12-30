@@ -1,0 +1,12 @@
+apiVersion: nvke.nvidia.com/v1alpha1
+kind: NVKEInstallManifest
+metadata:
+  name: nvke
+siteNodeProvider: provisioned
+seed:
+  deploymentTool: helmfile
+  location: oci://registry.example.com:5000/nvke/seed-bundle
+  digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  installTimeSettings:
+    - from: sitespec.clusterName
+      to: {component: nvke-controller, path: cluster.name}

@@ -8,8 +8,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -21,6 +23,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/google/go-containerregistry/pkg/name"
 	"golang.org/x/sys/unix"
@@ -86,7 +89,10 @@ func (l Local) pullImage(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	var got string
 	var size int64
 	if parent != "" {
-		got, size, err = native.acquireNative(opts.ctx(), parsed.Context().Digest(parent).Name(), ref, n.Platform, layoutPath)
+		parentRef := parsed.Context().Digest(parent).Name()
+		got, size, err = acquireNativeWithRetry(opts.ctx(), func(ctx context.Context) (string, int64, error) {
+			return native.acquireNative(ctx, parentRef, ref, n.Platform, layoutPath)
+		}, waitDownloadRetry)
 	} else {
 		got, size, err = opts.OCI.Acquire(opts.ctx(), ref, layoutPath)
 	}
@@ -243,30 +249,119 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 // path is held descriptor-relative with O_NOFOLLOW; renameat replaces a pre-existing
 // destination symlink itself instead of following it to a host target. Every error
 // unlinks only the private temporary file and leaves any prior destination untouched.
+// HTTP 429 and 500–699 responses get up to four attempts with cancellable 5/20/60-second waits.
 func downloadVerify(ctx context.Context, url, root, relative, want string) (string, int64, error) {
+	return downloadVerifyWithRetry(ctx, url, root, relative, want, &http.Client{}, waitDownloadRetry)
+}
+
+// acquireNativeWithRetry repeats a native image acquisition that failed on the
+// network. All attempts and waits share ADR-22's five-minute budget; the
+// owner's expiry is final. Each attempt authenticates the
+// parent again over new connections and stages a fresh layout; nothing is
+// committed until an attempt verifies the complete closure.
+func acquireNativeWithRetry(ctx context.Context, acquire func(context.Context) (string, int64, error), wait func(context.Context, time.Duration) error) (string, int64, error) {
+	if ctx == nil {
+		return "", 0, e.New(e.CodeUsage, "native image acquisition requires a context")
+	}
+	ctx, cancel := context.WithTimeout(ctx, registryread.NativeAcquisitionTimeout)
+	defer cancel()
+	delays := [...]time.Duration{5 * time.Second, 20 * time.Second}
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return "", 0, e.Wrap(e.CodeTimeout, err, "native image acquisition canceled")
+		}
+		got, size, err := acquire(ctx)
+		_, transient := registryread.Transient(err)
+		if err == nil || ctx.Err() != nil || attempt == len(delays) || !e.Retryable(err) || !transient {
+			return got, size, err
+		}
+		if waitErr := wait(ctx, delays[attempt]); waitErr != nil {
+			return "", 0, e.Wrap(e.CodeTimeout, waitErr, "native image acquisition retry canceled")
+		}
+	}
+}
+
+// downloadVerifyWithRetry keeps the bounded retry policy with injectable HTTP and waits for tests.
+func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want string, client *http.Client, wait func(context.Context, time.Duration) error) (string, int64, error) {
 	if ctx == nil {
 		return "", 0, e.New(e.CodeUsage, "downloading a pinned artifact requires a non-nil context")
 	}
 	if err := ctx.Err(); err != nil {
 		return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", url)
 	}
-	client := &http.Client{Timeout: 10 * time.Minute}
-	if _, bounded := ctx.Deadline(); bounded {
-		client.Timeout = 0
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", 0, e.Wrap(e.CodeFetchFailed, err, "constructing GET %s", url)
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "GET %s", url), "downloading "+url)
+	delays := [...]time.Duration{5 * time.Second, 20 * time.Second, 60 * time.Second}
+	for attempt := 0; ; attempt++ {
+		resp, err := client.Do(req)
+		if err != nil {
+			code := e.CodeFetchFailed
+			var network *net.OpError
+			// A proxyconnect operation can wrap the underlying dial failure.
+			for cause := err; errors.As(cause, &network); cause = network.Err {
+				if network.Op == "dial" {
+					break
+				}
+			}
+			switch {
+			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+				code = e.CodeTimeout
+			case network != nil && network.Op == "dial":
+				code = e.CodeUnavailable
+				if network.Timeout() {
+					code = e.CodeTimeout
+				}
+			case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+				code = e.CodeUnavailable
+			}
+			return "", 0, mapCancellation(ctx, e.Wrap(code, err, "GET %s", url), "downloading "+url)
+		}
+		if resp.StatusCode == http.StatusOK {
+			sum, size, err := writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
+			// Observe cancellation during Close before classifying a failed download.
+			_ = resp.Body.Close()
+			var downloadErr *e.Error
+			if errors.As(err, &downloadErr) && downloadErr.Code == e.CodeFetchFailed &&
+				(errors.Is(downloadErr.Err, io.EOF) || errors.Is(downloadErr.Err, io.ErrUnexpectedEOF)) {
+				err = e.Wrap(e.CodeUnavailable, downloadErr.Err, "%s", downloadErr.Msg)
+			}
+			return sum, size, mapCancellation(ctx, err, "downloading "+url)
+		}
+		// Retry only transient HTTP responses, closing each body before waiting.
+		_ = resp.Body.Close()
+		if err := ctx.Err(); err != nil {
+			return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", url)
+		}
+		retryable := resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
+		if !retryable {
+			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)
+		}
+		if attempt == len(delays) {
+			return "", 0, e.New(e.CodeUnavailable, "GET %s: HTTP %s after %d attempts", url, resp.Status, attempt+1)
+		}
+		if err := wait(ctx, delays[attempt]); err != nil {
+			return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", url)
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)
+}
+
+// waitDownloadRetry bounds each backoff by the download's context.
+func waitDownloadRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
-	return writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
 }
 
 // writeVerifiedDownload is shared by HTTPS files and OCI archive blobs. It never

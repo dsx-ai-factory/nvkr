@@ -16,12 +16,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
 
-// Compile the real maintained native selection without cluster or registry I/O.
+// Compile the two selected native core outputs without cluster or registry I/O.
 // This is generation coverage only; TestKindCore owns external acceptance.
 func TestTektonCoreProjection(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
@@ -44,8 +45,13 @@ func TestTektonCoreProjection(t *testing.T) {
 	root := t.TempDir()
 	must(t, factory.WriteGeneratedBundle(t.Context(), root, bundle))
 	must(t, factory.CheckGenerated(t.Context(), plan, factory.EngineTekton, root))
-	if len(plan.LifecycleOutputs) < 10 {
-		t.Fatal("core selection was reduced to a trivial fixture")
+	var got []string
+	for _, output := range plan.LifecycleOutputs {
+		got = append(got, output.Name)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, coreAcceptanceOutputs) || len(plan.InternalTools) != 0 {
+		t.Fatalf("Tekton-admitted core membership changed: %v", got)
 	}
 	if destination := os.Getenv("NVKR_TEKTON_PROJECTION"); destination != "" {
 		must(t, os.WriteFile(destination, bundle.Files[bundle.WorkflowPath], 0600))

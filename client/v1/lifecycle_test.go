@@ -13,15 +13,12 @@ import (
 	"testing"
 
 	client "github.com/dsx-ai-factory/nvkr/client/v1"
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func TestSDKLifecyclePreparationIsOpaqueAndDryRunHasNoOutput(t *testing.T) {
-	repo, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	sdk := client.New()
 	ctx := context.Background()
 	prepared, err := sdk.PrepareLifecycleRun(ctx, "docs/examples/nvke-module-tags/definition.yaml", "docs/examples/nvke-module-tags/environment-local.yaml", "test", "sdk-attempt")
@@ -90,14 +87,14 @@ func TestSDKRejectsUnsupportedGenerationBeforeInputsAndUnconfiguredConsumer(t *t
 }
 
 func TestSDKExposesTypedDiskEvidencePolicy(t *testing.T) {
-	runtimeValue := string(client.DiskEvidencePackages)
+	runtimeValue := string(client.DiskEvidenceGuestInventory)
 	policy := client.VerificationPolicy{Lane: "pipeline-attested", Scope: "artifact-publication",
 		IdentityRegexp: "^builder$", Issuer: "issuer", MinimumDiskEvidence: client.DiskEvidenceRequirement(runtimeValue)}
 	if err := policy.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if client.DiskEvidenceStrict != "strict" || client.DiskEvidencePackages != "packages" || client.DiskEvidenceBuildProvenance != "build-provenance-v1" {
-		t.Fatalf("disk evidence policy constants = %q, %q, %q", client.DiskEvidenceStrict, client.DiskEvidencePackages, client.DiskEvidenceBuildProvenance)
+	if client.DiskEvidenceGuestInventory != "guest-inventory-v1" || client.DiskEvidenceBuildProvenance != "build-provenance-v1" {
+		t.Fatalf("disk evidence policy constants = %q, %q", client.DiskEvidenceGuestInventory, client.DiskEvidenceBuildProvenance)
 	}
 }
 
@@ -110,22 +107,11 @@ func requireLifecycleCode(t *testing.T, err error, expected nvkrerr.Code) {
 }
 
 func TestSDKLocalRuntimeInheritsEnvironmentAndRejectsConflicts(t *testing.T) {
-	repo, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
+	t.Chdir(nvkefixture.Root(t))
 	raw, err := os.ReadFile("docs/examples/nvke-module-tags/environment-local.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
-	for _, path := range []string{"docs/examples/nvke-module-tags", "inputs/catalogs/nvke", "inputs/catalogs/shared"} {
-		if err := os.CopyFS(filepath.Join(root, path), os.DirFS(filepath.Join(repo, path))); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Chdir(root)
 	environment := "environment.yaml"
 	if !strings.Contains(string(raw), "runtime: docker") {
 		t.Fatal("fixture must explicitly select Docker")

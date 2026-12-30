@@ -338,7 +338,9 @@ func TestRegistryCompatibilityHelmConsumption(t *testing.T) {
 	}
 	t.Logf("Helm client: %s", strings.TrimSpace(string(run("version", "--short"))))
 	shown := run("show", "chart", "oci://"+repository+"/chart", "--version", "1.2.3", "--plain-http")
-	if !bytes.Contains(shown, []byte("version: 1.2.3")) {
+	// The publication output names the OCI repository; Chart.yaml retains the
+	// upstream chart name even when it differs from that repository.
+	if !bytes.Contains(shown, []byte("name: demo\n")) || !bytes.Contains(shown, []byte("version: 1.2.3")) {
 		t.Fatalf("unexpected chart metadata: %s", shown)
 	}
 	run("pull", "oci://"+repository+"/chart", "--version", "1.2.3", "--plain-http", "--destination", scratch)

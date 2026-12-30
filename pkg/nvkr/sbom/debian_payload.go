@@ -5,12 +5,13 @@ package sbom
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/diskinspect"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/packageinspect"
 )
 
 // DebianPayloadMethod observes authoritative package identity and the complete
@@ -18,7 +19,7 @@ import (
 // claim a host installation, runtime compatibility or package origin.
 const DebianPayloadMethod = "syft-debian-payload/v1"
 
-// InspectHeldDebianDependencies reuses the disk material owner's bounded Debian
+// InspectHeldDebianDependencies consumes the package owner's bounded Debian
 // export, safe filesystem inventory, offline payload scan and nested-content
 // budgets. The original DEB remains held and is never rebuilt or installed.
 func InspectHeldDebianDependencies(ctx context.Context, subject *heldfile.File, platform string, scanner Scanner, packageReaderDigest string, maxBytes int64) (*DependencyScanReceipt, error) {
@@ -42,20 +43,22 @@ func InspectHeldDebianDependencies(ctx context.Context, subject *heldfile.File, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	inspection, err := diskinspect.InspectDebianMaterial(ctx, subject, platform, scanner, packageReaderDigest, maxBytes)
+	inspection, err := packageinspect.InspectDebianMaterial(ctx, subject, platform, scanner, packageReaderDigest, maxBytes)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "Debian payload inspection canceled")
 		}
 		return nil, err
 	}
-	observedSubject, observedSize, _, observedScanner, _ := inspection.Binding()
+	observedSubject, observedSize, observedScanner, _ := inspection.Binding()
 	if observedSubject != subject.Digest() || observedSize != subject.Size() || observedScanner != scanner.Digest {
 		return nil, e.New(e.CodeVerifyFailed, "Debian payload inspection differs from exact held package")
 	}
 	components := inspection.Components()
 	for index := range components {
-		components[index] = diskDocumentComponent(components[index])
+		components[index].Properties = slices.DeleteFunc(components[index].Properties, func(property Property) bool {
+			return property.Name == packageinspect.ContentClassProperty
+		})
 	}
 	if err := subject.AssertUnchangedContext(ctx); err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "rechecking held Debian package")

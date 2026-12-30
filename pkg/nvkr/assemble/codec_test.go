@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
@@ -146,7 +147,7 @@ func TestQualifiedCodecRejectsEncryptedBackingAndFormatConfusion(t *testing.T) {
 }
 
 func TestCodecFailClosedBoundaries(t *testing.T) {
-	if _, err := OpenQemuImgCodec(nil, "qemu-img", ""); code(err) != nvkrerr.CodeUsage { //nolint:staticcheck // verifies the nil-context fail-closed contract
+	if _, err := OpenQemuImgCodec(testutil.NilContext(), "qemu-img", ""); code(err) != nvkrerr.CodeUsage {
 		t.Fatalf("nil context code = %q (%v)", code(err), err)
 	}
 	var codec QemuImgCodec
@@ -204,7 +205,7 @@ func TestValidateHeldEnvelope(t *testing.T) {
 	if err := codec.ValidateHeldEnvelope(ctx, "qcow2", input); code(err) != nvkrerr.CodeTimeout {
 		t.Fatalf("canceled validation = %v", err)
 	}
-	if err := codec.ValidateHeldEnvelope(nil, "qcow2", input); code(err) != nvkrerr.CodeUsage { //nolint:staticcheck // verifies nil context admission
+	if err := codec.ValidateHeldEnvelope(testutil.NilContext(), "qcow2", input); code(err) != nvkrerr.CodeUsage {
 		t.Fatalf("nil-context validation=%v", err)
 	}
 	encrypted, err := heldfile.FromBytesContext(t.Context(), luksMagic, heldfile.Options{Label: "LUKS negative", MaxBytes: 1024})

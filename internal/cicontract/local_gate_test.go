@@ -37,7 +37,9 @@ var (
 	}
 	// Run steps that prepare sources, install a tool or report results, keyed by job and step name.
 	supportSteps = [][2]string{
+		{"upstream-pins", "Fetch pinned NVKE and Packer sources"},
 		{"workflows-regen", "Fetch public NVKE validation inputs"},
+		{"workflows-regen", "Compare maintained Plan identities"},
 		{"docs", "Install Fern CLI"},
 		{"lint", "Install checksum-pinned golangci-lint"},
 		{"demo", "Install checksum-pinned golangci-lint"},
@@ -76,7 +78,7 @@ func TestDependencyReportsRemainNonblocking(t *testing.T) {
 		job, name, run, uses, condition string
 		soft                            bool
 	}{
-		{"check-paths", "Dependency changes (report-only)", "", "actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294", "github.event_name == 'pull_request'", true},
+		{"check-paths", "Dependency changes (report-only)", "", "actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec", "github.event_name == 'pull_request'", true},
 		{"vulnerabilities", "Nested Go tool vulnerabilities (report-only)", "make vulncheck-tools", "", "always()", true},
 		{"vulnerabilities", "Go vulnerability check", "make vulncheck", "", "", false},
 	} {
@@ -143,6 +145,14 @@ func TestLocalGateRejectsInventoryDrift(t *testing.T) {
 		{"conditional step", `check step "vet" must run unconditionally`,
 			func(t *testing.T, jobs map[string]mergeGateJob) {
 				step(t, jobs, "check", "vet").If = "github.event_name == 'push'"
+			}},
+		{"index skips failed drift", `must run unconditionally`,
+			func(t *testing.T, jobs map[string]mergeGateJob) {
+				step(t, jobs, "workflows-regen", "Reconstruct Plan-store navigation").If = "steps.drift.outcome == 'success'"
+			}},
+		{"index soft failure", `must run unconditionally`,
+			func(t *testing.T, jobs map[string]mergeGateJob) {
+				step(t, jobs, "workflows-regen", "Reconstruct Plan-store navigation").ContinueOnError = true
 			}},
 		{"soft failure", `check step "vet" must run unconditionally`,
 			func(t *testing.T, jobs map[string]mergeGateJob) { step(t, jobs, "check", "vet").ContinueOnError = true }},
@@ -318,6 +328,15 @@ func hostedMakeTargets(jobs map[string]mergeGateJob) ([]string, error) {
 				continue
 			}
 			for _, step := range job.Steps {
+				if moduleProxyCache("merge-gate.yaml", step.storageWorkflowStep) {
+					continue
+				}
+				if step.Run == "bash scripts/ci-download-modules.sh" {
+					if err := requireUnconditional(name, step); err != nil {
+						return nil, err
+					}
+					continue
+				}
 				if step.Uses != "" {
 					if slices.ContainsFunc(provisioningActions, func(prefix string) bool { return strings.HasPrefix(step.Uses, prefix) }) {
 						continue
@@ -395,7 +414,14 @@ func appendUnused(stale []string, used map[string]bool, key string) []string {
 // requireUnconditional rejects a counted step that may not run or whose
 // failure would not fail its job.
 func requireUnconditional(job string, step mergeGateStep) error {
-	if step.If != "" || step.ContinueOnError != nil && step.ContinueOnError != false {
+	condition := step.If
+	// This check remains required after either drift verdict. Its condition
+	// broadens execution beyond GitHub's implicit success-only default.
+	const afterDrift = "${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}"
+	if job == "workflows-regen" && step.ID == "plan-index" && step.Run == "make plan-index-check" && condition == afterDrift {
+		condition = ""
+	}
+	if condition != "" || step.ContinueOnError != nil && step.ContinueOnError != false {
 		return fmt.Errorf("%s step %q must run unconditionally and propagate failures", job, step.Name)
 	}
 	return nil

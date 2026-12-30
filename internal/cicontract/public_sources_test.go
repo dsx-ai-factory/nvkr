@@ -12,7 +12,6 @@ func TestAuthoredNVKEFetchesAreAnonymous(t *testing.T) {
 	for _, test := range []struct{ workflow, step string }{
 		{"merge-gate.yaml", "Fetch public NVKE validation inputs"},
 		{"nvke-os-validation.yaml", "Check out exact pinned NVKE source"},
-		{"nvkr-native-toolchains.yml", "Fetch public source for catalog and generation checks"},
 	} {
 		t.Run(test.workflow, func(t *testing.T) {
 			found := 0

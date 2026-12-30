@@ -1,11 +1,14 @@
 # ADR-20 — Artifact publication & target-registry configuration
 
-- **Decision status:** Accepted (2026-11-14); selective boot-asset extension below proposed for review in issue #514; GitLab extension below proposed for maintainer review.
+- **Decision status:** Accepted (2026-11-14). njhensley accepted the selective boot-asset extension on
+  2026-12-15. The GitLab extension and the Release provenance member in §6 remain proposed.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Revision proposed (2026-12-10):** Private/internal platform-token package seeding and acceptance of
+  workflow-created package administration under §6.
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-20 in the consolidated NVKR ADR set (added to close the publish-targets gap).
@@ -15,10 +18,10 @@
   SEC-13 (registry-by-digest).
 
 - **Scope:** Sections 3–4 specify deferred qualified publication. Diagnostic transport construction is
-  implemented as stated in §4. Section 2's selective boot-asset extension has core lifecycle APIs;
-  generated execution, producer integration and rendering remain deferred.
-  Section 6 defines v1 publication, including the accepted stage/release split;
-  [reconciliation](reconciliation/adr-20.md) tracks its implementation boundary. Section 7 is deferred registration.
+  implemented as stated in §4. Section 2's selective boot-asset extension has core lifecycle APIs and
+  generated GitHub phase orchestration; producer integration and rendering remain deferred.
+  Section 6 defines v1 publication, including the accepted stage/release split.
+  Section 7 is deferred registration.
 
 ## Context
 
@@ -37,19 +40,50 @@ and repositories are **environment configuration**, declared **outside producer 
 because they are transport rather than a build input. This preserves define-once / publish-many and
 cross-environment byte-identity for ordinary payload outputs.
 
-The bounded exception is an explicitly declared release-derived inventory (`aicr-inventory-v1`), delivered as
-`bundle-oci`. Its `nvkr.build` identity hashes a tagged canonical derivation binding: encoding, exact
-publication repository prefix and sorted sibling names, formats and logical Build Digests. Observed package
+The bounded exception is a catalog `release-inventory` producer with schema `aicr-inventory-v1`. Its
+`nvkr.build` identity includes the producer graph, schema, exact publication repository prefix and sorted
+material names, output names, formats and logical Build Digests. Observed package
 digests are runtime dataflow, not retroactive logical identity. Derivation authenticates every named sibling
-package and uses the same inventory projection as release export, then emits a deterministic archive with
-one regular `artifacts/inventory.yaml` file. It reads neither the registry nor the Release.
+package and uses the same inventory projection as release export to emit one regular file. Standalone
+`bundle-oci` packaging emits a deterministic gzip archive with one regular `artifacts/inventory.yaml` file.
+It reads neither the registry nor the Release.
+
+Standalone inventory packaging derives `dev.nvkr.inventory.file.digest` from the held archive and records
+that exact file digest in the OCI manifest's JSON annotations. Metadata-only inspection requires this
+manifest-bound digest to match the producer's file subject without transporting the archive. Packaging,
+full layout inspection and checked payload acquisition also recompute it from the preserved archive;
+a self-consistent manifest cannot authorize a false file claim. Any metadata inspection, including
+description of a complete local layout, rejects standalone inventories packaged before this change
+without the binding; repackage those inventories to migrate. Full payload inspection still accepts
+these older inventories. Public CI metadata carriers remain JSON-only with their existing size limits.
 
 A publication block is mandatory; missing publication and development attempt relocation fail capability
 admission before work. The destination must be fixed at Plan compilation. A different prefix requires a new
 derivation, Build Digest, evidence and publication; copying or rewriting an old inventory does not authorize
 new locations. Other Environment changes remain bound by Environment and Plan identity. This exception
 does not change source producer identities, signing policy, credentials or the downstream deployment boundary.
-Catalog and installer derivations are deferred. This member is artifact bytes, not an ADR-31 description.
+This member is artifact bytes, not an ADR-31 description. Other inventory schemas, fully rendered catalog
+and installer derivations remain unadmitted and fail closed.
+
+The management-bundle contract in [ADR-34](0034-management-cluster-bundle-inputs.md) binds both the
+inventory key and selected output name in that projection. Rebinding a key to another output changes identity even when their formats
+and Build Digests match; equal Build Digests do not authorize sibling package or reference substitution.
+Standalone delivery retains the archive above. Recipe and bundle builds consume the authenticated file
+after sibling packaging, so publication binding propagates through their material edges. The compiler
+computes publication requirements from the complete closure and refuses build-only or attempt-relocated
+execution before work. A prefix change requires a new inventory and consuming bundle; ordinary sibling
+Build identities remain unchanged. Inventory production reads neither the Release nor the registry.
+The post-sign publication qualifier authenticates the producing Plan's inventory-key to named-output
+mapping against its exact signed Run evidence and Release binding, validates the Plan and recomputes the
+inventory Build projection (ADR-34 §4). It re-projects authenticated signed membership and compares both the
+retained inventory archive and the authenticated consumer inventory with that projection, including the
+archive's canonical envelope (ADR-34 §4). This verification does not enable qualified execution.
+
+Management rendering remains designed. Bundles carry references to charts and image indexes in the
+same Release, not their bytes. Offline AICR execution receives no credentials; the Run's input reader and
+publication writer remain separate scoped principals. Bundle read access, chart pulls and node image pulls
+are downstream credential uses. A signature on a reference bundle does not verify a chart archive fetched
+by version at install time, validate install-time values or establish deployment acceptance.
 
 A proposed catalog-owned downstream renderer consumes serving configuration as content. Its Build includes that configuration,
 render profile and selected producer Build dependencies. Mapping changes alter its Build, artifact and enclosing identities;
@@ -116,7 +150,6 @@ user-selected image aliases and object-store destinations. Existing chart-scoped
 ordinary non-authoritative semantics. Format compatibility remains an explicit packaging choice, never a
 response-driven rewrite. Publication and its Run remain unsigned and `static-unqualified`; byte integrity
 does not establish signer authenticity, qualification or production acceptance.
-The [publication ledger](reconciliation/adr-20.md#gitlab-ordinary-unsigned-publication) owns validation and provider acceptance.
 
 #### Shared destination and output rules
 
@@ -185,14 +218,14 @@ serialized plan or transported source tree. Local and GitLab execution reject th
 adapters support equivalent credential isolation.
 
 OCI is the current v1 publication transport. Executable, APT-repository and Helm outputs can share a recursive
-OCI closure; an APT tree inside it is not an enabled direct APT-server publisher. Direct package repository publishers remain deferred and fail capability admission. Object-store copying retains the complete signed-publication contract below; the separate selective boot-asset extension has core lifecycle APIs with generated execution, producer integration and rendering deferred. Credential values never enter serialized inputs.
+OCI closure; an APT tree inside it is not an enabled direct APT-server publisher. Direct package repository publishers remain deferred and fail capability admission. Object-store copying retains the complete signed-publication contract below; the separate selective boot-asset extension has core lifecycle APIs and generated GitHub phase orchestration. Authenticated catalog-renderer producer integration and production rendering remain deferred. Credential values never enter serialized inputs.
 Transport settings stay replaceable by environment owners.
 
 The pipeline-attested disk transport uses a distinct OCI manifest over the unchanged QCOW2 payload. Its one
 `application/vnd.qemu.qcow2` layer binds the exact payload digest and size. The checked config declares the
 guest platform; the layer media type and manifest annotations declare the QCOW2 format and encryption.
 Production consumption requires the explicit encryption declaration to match the release binding: `none`, or
-`luks2` only with signed `build-provenance-v1` evidence. Unknown, missing or substituted declarations fail closed;
+`luks2` only with signed `guest-inventory-v1` or `build-provenance-v1` evidence. Unknown, missing or substituted declarations fail closed;
 the diagnostic reader keeps a missing encryption declaration unknown. Manifest identity and payload identity are separate.
 An importing descriptor walk retains its verified disk owner through the same phase's payload copy instead
 of reopening and hashing that inode again for selection. A standalone producer wrapper is selected and
@@ -214,27 +247,23 @@ when none exists), with one- and two-second cancellable waits. Each failed priva
 before another attempt starts, and the same immutable root and complete closure are reauthenticated.
 Close, filesystem, integrity and other protocol errors do not authorize recovery. Destination commit and
 post-commit inspection remain outside retry; no publication or signing operation is repeated.
-The wrapper platform describes the guest artifact; inspection tooling, scanner pins and resource admission
-select the native host profile from the frozen root producer's execution binding, including cross-guest TCG builds.
-Strict inspection packaging consumes the original live Run's exact-subject reconciliation receipt.
-The explicit narrower candidate `build-provenance-v1` mode instead consumes the original live held disk and authenticated
-transitive material trace. The intermediate `installed-packages-v1` mode adds an original-live-Run
-package-inventory receipt for the exact plain disk (ADR-13 §6), without material reconciliation.
-All three paths rehash the exported QCOW2, use the same atomic package/evidence
+The wrapper platform describes the guest artifact; native runtime and resource admission come from the
+frozen root producer's execution binding. `build-provenance-v1` consumes the original live held disk and
+authenticated transitive material trace. `guest-inventory-v1` additionally consumes the original Packer
+owner's pinned offline Syft report from the running plain or FDE guest (ADR-13 §6).
+Both paths rehash the exported QCOW2, use the same atomic package/evidence
 transaction, preserve every producer evidence slot and bind raw payload separately from OCI identity.
 The disk binding carries its descriptive evidence mode in signed release metadata. Document validators require
 matching source-bound documents and reject invented inspection claims. Consumer acceptance is independently
 bound by `VerificationPolicy.minimumDiskEvidence` in the policy digest: pipeline-attested policy defaults to
-`build-provenance-v1`; `packages` requires installed-package inventory and `strict` requires full
-content/material reconciliation. Qualified policy defaults to strict and rejects either weaker minimum. No path accepts a
+`build-provenance-v1`; `guest-inventory-v1` requires guest inventory for every selected disk. The retired
+`packages` and `strict` pipeline minima are rejected. Qualified disk publication remains unavailable. No path accepts a
 restored pathname or decoded description as live producer authority. The compiler describes the wrapper's output-repository and evidence edges.
 Receipt-gated packaging and consumer APIs are implemented. The explicit native ARC grouped executor consumes
-the live inspection-and-packaging operation in strict or package-only mode; producer-provenance mode skips inspection and consumes
-the original producer/material owners instead. Maintained NVKE inputs retain producer provenance
-until refreshed appliances preserve observed vendor and their measured pins are recorded; activation
-will select package-only evidence for plain disks with producer-only FDE overrides.
-Full content/material reconciliation remains deferred hardening (ADR-13 §6). Run outcomes and remaining operational evidence are tracked
-in [reconciliation: Native ARC disk route](reconciliation/native-arc-disk-route.md#native-arc-disk-route). The ordinary local scheduler
+the live producer-evidence packaging operation. Maintained NVKE inputs select guest inventory for plain
+and FDE disks on both architectures. Guest inventory is a before-shutdown producer report, not independent
+final-disk inspection or material/file reconciliation (ADR-13 §6). Validation limits are described
+in the [live evidence reference](../nvke-os-live-inspection.md#validation-boundary). The ordinary local scheduler
 still rejects disk publication.
 Local admission rejects that unsupported publication graph before runtime, source or workspace work;
 compiler-only and dry-run inspection remain available. Transport construction alone does not authenticate
@@ -253,12 +282,12 @@ pre-start cancellation; externally exercised end-to-end consumption remains unre
 
 An S3 object retains those same payload bytes and original proof subjects, not an alternate Build identity.
 The copier and independent consumer below reuse the original publication and exact-input verification.
-Boot URL serving and intended-client acceptance remain separate from object-store publication. Qualified disk reproduction and strict FDE publication remain capability-gated. An FDE payload
+Boot URL serving and intended-client acceptance remain separate from object-store publication. Qualified disk reproduction remains capability-gated. An FDE payload
 containing a private unlock credential cannot pass the existing no-secret publication rule. ADR-10's
-public `changeit` bootstrap value has no confidentiality requirement. Its native ARC publication route requires
-explicit `build-provenance-v1`, retains the exact producer encryption declaration through wrapper and signed
-metadata, and makes no inspected-content, secure-deployment or confidentiality claim. The consumer's existing
-minimum evidence policy still rejects producer-only evidence when strict is required; no separate confidentiality
+public `changeit` bootstrap value has no confidentiality requirement. Its native ARC publication route admits
+`guest-inventory-v1` and the `build-provenance-v1` fallback, retains the exact producer encryption declaration through wrapper and signed
+metadata, and makes no independent final-filesystem, secure-deployment or confidentiality claim. The consumer's
+minimum evidence policy rejects fallback evidence when guest inventory is required; no separate confidentiality
 policy is implied by accepting a disk. The separate raw diagnostic route remains build-only.
 
 #### S3 file delivery contract
@@ -272,16 +301,29 @@ archive preserves its members without creating a new native-file schema or claim
 
 **Configuration and required execution.** Environment v2 adds sorted, uniquely named
 `publication.objectStores` destinations. Each has `name`, `provider: s3`, `s3` and optional `transfer` bounds.
-The S3 configuration contains explicit `region`, `bucket`, nonempty literal relative `prefix`,
-`expectedBucketOwner`, and a `roleRef` of the form `github:VARIABLE_NAME`. Optional `endpoint` is an HTTPS
+The S3 configuration contains explicit `region`, `bucket`, nonempty literal relative `prefix`, exactly one of
+a literal twelve-digit `expectedBucketOwner` or an `expectedBucketOwnerRef` of the form
+`github:VARIABLE_NAME`, and a `roleRef` of the form `github:VARIABLE_NAME`. Optional `endpoint` is an HTTPS
 origin; `addressing` is `virtual` or `path`. Omission selects the SDK's regional AWS endpoint and virtual
-addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan.
+addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan. Under
+the ADR-18 §8 local publication profile a destination omits `roleRef`, authors a literal `expectedBucketOwner`
+and names a literal-loopback HTTPS `endpoint`; its temporary identity and CA are run-time inputs
+([local publication profile](#local-publication-profile)).
+The owner is a pin sent with every S3 call, not a credential. A literal is reviewed with the Environment and
+is part of the Plan identity. A reference keeps the account ID out of a public repository: the generator binds
+the named workflow variable on the one publication job that writes the destination, the Plan records only the
+variable name, and the publisher requires exactly twelve digits before it opens a session. Changing that
+variable changes the pin without changing Plan bytes, so it is a protected-environment setting. The reference
+variable must differ from the role variable and from every reserved `GITHUB_` name. Only the generated GitHub publication jobs resolve an
+owner reference.
 
 In full-mirror mode each destination is required for the whole selected Definition. There is no implicit subset or best-effort
 success. A normal generated publish operation follows the original aggregate verification; the existing
 provider-job finalizer requires its success alongside every original operation. Missing or failed publication
 fails the Run. The publisher reauthenticates the exact whole-Plan input receipt and every original output
-before copying. It admits original signing, hosted execution on Linux, destination and budgets before writes.
+before copying. It admits original signing, hosted execution on Linux or the local publication profile, destination
+and budgets before writes. Under the local publication profile each copy, including the selective boot phases, runs in the local Run
+with run-time credentials.
 Development Environments reject object-store destinations before catalog or generation work.
 OCI remains required as the source; this does not satisfy a selected unavailable APT publication transport.
 Old inputs retain their original canonical bytes and logical Build identities. No new Definition, Run,
@@ -390,20 +432,20 @@ scope, not qualified Release acceptance or a signature authorizing the chosen bu
 
 Provider dependencies must be pinned, permissively licensed and reviewed through the repository dependency,
 notice and vulnerability gates before engineering admission. Record the dated scan result and its exact
-implementation head in reconciliation or linked evidence; engineering admission does not establish
+implementation head in linked evidence; engineering admission does not establish
 organizational license approval or operational provider acceptance.
 
 The byte transport requires no new artifact parser or signer. New artifact formats, direct APT serving,
 EFI/iPXE extraction, clean boot URLs, Secure Boot, installation and runtime qualification retain their owning
-contracts and independent acceptance. Publication tests establish transport and ownership behavior; live
-provider, generated-workflow and downstream boot/install evidence are recorded separately in reconciliation.
-Organizational ratification is separate from implementation and these operational observations.
+contracts and independent acceptance. Publication tests establish transport and ownership behavior.
+Organizational ratification is separate from implementation.
 
 #### Selective boot-asset publication and MachineImage binding
 
-Pipeline-attested contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514), with core API implementation in [#515](https://github.com/dsx-ai-factory/nvkr/issues/515).
-[Reconciliation](reconciliation/object-store-publication.md#selective-boot-asset-publication) owns acceptance/implementation. Existing full-mirror schemas, bytes and verification stay unchanged.
-Generated execution, producer integration and rendering remain separate acceptance work; compiling the versioned Plan does not enable those routes.
+The pipeline-attested selective boot-asset publication contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514) is accepted;
+the catalog-owned downstream renderer design in §1 remains proposed. The core lifecycle APIs are implemented ([#515](https://github.com/dsx-ai-factory/nvkr/issues/515)).
+Existing full-mirror schemas, bytes and verification stay unchanged.
+Generated GitHub phase orchestration is admitted only on the route below ([#384](https://github.com/dsx-ai-factory/nvkr/issues/384)); producer integration and rendering remain separate acceptance work.
 
 NVKR's root Go module remains independent of downstream CRDs and rendering conventions. The NVKE catalog owns
 its MachineImage candidate as a separate Go module and maintained template under
@@ -430,6 +472,22 @@ NVKE owns CRD compatibility, iPXE/template conventions and downstream registrati
 profile/source admission remains with [#516](https://github.com/dsx-ai-factory/nvkr/issues/516) after mkosi
 step 3 and [NVKE #2365](https://github.com/dsx-ai-factory/nvke/issues/2365), followed by recorded amd64/arm64
 boot evidence. [#517](https://github.com/dsx-ai-factory/nvkr/issues/517) remains open for those integrations.
+The delivery constructor records `inspection: pe-uki-v1` in the original binary-bundle v2 boot
+metadata only after checking the same captured bytes it packages: bounded PE/UKI layout, executable
+stub, kernel architecture headers (including the amd64 64-bit load flag) and an initrd.
+Selected boot consumption requires that marker;
+legacy uninspected metadata remains readable only as a description. The marker is a producer claim
+authenticated with the original subject, not a caller-issued receipt, firmware trust, profile
+compatibility or boot evidence. The existing `nvkrbootmock` test-only binary permits uninspected
+synthetic bindings without adding the marker; production binaries do not.
+An executable Definition output may declare `imager: {member, profile}` for exactly one
+producer on one Linux platform. Factory packaging routes that original declaration through
+`BuildImagerBundle`, preserving the captured EFI bytes under the declared regular member name.
+The declaration participates in Definition/Plan identity and the original bundle's metadata;
+an Environment's boot selection cannot supply or replace it. This packaging integration is
+contract-tested with synthetic UKIs. The experimental catalog also passed this inspection in one
+native local Run each on amd64 and arm64. The amd64 Run predates the current amd64 producer's
+shared-script changes for arm64. Boot acceptance and a hosted Run remain outstanding.
 The remaining render ordering and binding requirements below describe future admitted catalog producers,
 not an NVKE-specific renderer or general templating engine in NVKR Go.
 
@@ -442,8 +500,8 @@ The compiler fixes complete OCI membership and an acyclic graph before work, inc
 executable boundary; equal bytes/Build Digests never authorize siblings. Selection/destination/serving configuration binds
 Environment/Plan; render Build follows §1. Mapping changes require new render bytes/identities, never rewrites. No late members may attach.
 
-Admit only GitHub Linux, keyless signing and `publication.mode: per-output-v1`; reject local/dry-run, development, Tekton
-and aggregate-only routes. A Definition declaring rendering fails before partial output on other routes or without selective destinations.
+Admit only GitHub Linux, keyless signing and `publication.mode: per-output-v1`, or the local publication profile below
+with its ephemeral-key signer; reject other local and dry-run Runs, development, Tekton and aggregate-only routes. A Definition declaring rendering fails before partial output on other routes or without selective destinations.
 Selective publication without rendering skips only render/sign.
 Before I/O, admit signer/evidence policy, capabilities, serving/read access and resource/session limits. Inherit the S3
 rules above. Unsupported routes/stronger policy use `CodeEngineCapability`, malformed selection the owning input code,
@@ -554,6 +612,9 @@ after inventory readback also retains the locator and withholds completion.
 The expected inventory invocation is the aggregate's exact authenticated invocation, including when retrying
 from a later process or workflow attempt; it is not the retry's current attempt. Earlier output-local
 preparation/signing invocations retain their same-run ordering checks.
+The generated final job reads that invocation from the aggregate release metadata, an input of its compiled
+phase, as a description that membership authentication must match. Adding that input changes opt-in v7
+Plan Digests on recompilation; it changes neither producer Build Digests nor existing full-mirror Plans.
 Aggregate signing may occur on a later same-run attempt than assembly. The original authenticated production
 proof supplies that signing invocation; it must not precede assembly or cross runs. It does not replace the
 aggregate assembly invocation in the inventory or receipt.
@@ -696,7 +757,7 @@ its exact descriptor, size, digest and complete metadata inspection checks. Sess
 verified authority nor substitutes a previous logical member's checks. The caller's deadline and the
 metadata acquisition bound still cover the complete operation.
 
-Loose executables use `application/vnd.nvkr.binary-bundle.v1`. The Binary Bundle's canonical config binds OS,
+Single-platform executable outputs use `application/vnd.nvkr.binary-bundle.v1`. The Binary Bundle's canonical config binds OS,
 architecture, purpose, optional ReleaseSet and Inventory identities, and every file's name, absolute install
 suggestion, mode, ordinary SHA-256, and size. Its one deterministic
 `application/vnd.nvkr.binary-bundle.layer.v1.tar+gzip` layer has an OCI title, so a general-purpose client such as
@@ -711,7 +772,7 @@ format-specific payload membership before exposing the new destination. The supp
 
 | Output format | Projection directly beneath the destination |
 |---|---|
-| `executable` | Exact regular bundle files by recorded name, SHA-256, size and mode; absolute installation suggestions are not followed |
+| `executable` | Exact regular bundle files by recorded name, SHA-256, size and mode; an explicit platform-set output writes every child's files under `<os>-<arch>/`; absolute installation suggestions are not followed |
 | `disk-image` | `<output-name>.qcow2` containing the exact plain or declared LUKS2-encrypted QCOW2 payload bytes; no decryption |
 | `helm-oci` | `<output-name>.tgz` containing the unchanged compressed chart archive |
 | `bundle-oci` | `<output-name>.tar.gz` containing the unchanged validated generic bundle archive; no extraction or execution |
@@ -754,6 +815,25 @@ The diagnostic `publish chart` command verifies a pinned local Helm OCI layout
 and extracts its unchanged archive to a new local path. Its descriptive result
 grants no Release authority; it uploads nothing and is not remote publication or
 a production signing/verification gate.
+
+### Executable image indexes
+
+ADR-28 §6 owns the standard OCI image-index packaging for executable outputs with an explicit Linux
+`platforms` set. Each child contains one deterministic file layer and a minimal image config without a
+command or entrypoint. PublicationRoot records the `executable-index` kind and an explicit executable
+binding: the aggregate Build Digest, every native Build Digest, raw-file subjects, selected executable roles
+and complete semantic file records. Media types and annotations cannot select this verifier.
+
+On the signed lane, publication signs and attests the index and every child manifest. The ordinary unsigned
+GitLab profile does not sign the index or its children. Each native SBOM's OCI attachment subject
+is its child manifest; its statement still names the exact raw executable. Consumers verify the complete
+membership and retain every platform before exposing file access. Delivery's retained-file API requires an
+explicit platform, while diagnostic `release pull` exports all platforms. Hosted qualification and native
+smoke checks implement ADR-28 E7 and cover every selected executable on every required platform. Local
+diagnostic and validation consumers that select a native executable remain deferred and reject an index
+with `engine-capability`; E7 does not cover those CLI routes.
+Missing children or evidence fail closed. These paths have local contract tests; external hosted publication
+and qualification remain unexercised.
 
 ### Runnable image indexes — pipeline-attested lifecycle integration
 
@@ -864,12 +944,30 @@ project registry and job-scoped OIDC for release signing. This future signed pro
 ordinary unsigned GitLab extension in §2 and does not enable signing there. Tekton continues to require its explicit cluster keys and service-account
 separation; it does not inherit GitHub tokens or keyless identity.
 
-For the platform-token profile, repository linkage is admitted and the unlinked-package requirement is dropped. Repository-token
+For the platform-token destination profile, repository linkage is admitted and the unlinked-package requirement is dropped. Repository-token
 access can expose packages to forks of a public source repository; that exposure and the loss of independent
 package principals are accepted for this profile. This does not enable fork publication, PR signing or
 untrusted dispatch. Destination visibility is the staged payload's visibility; the platform-token profile does not promise binary
-confidentiality from repository readers or forks. Package identity, exact publishing-repository association
-and visibility must be authenticated by the provider; unknown or inaccessible metadata fails closed.
+confidentiality from repository readers or forks. Package identity and visibility must be authenticated by
+the provider; unknown or inaccessible metadata fails closed. For a private/internal publishing repository, a
+successful job-token read of a `private` package is treated as the grant evidence under the assumption that
+`GITHUB_TOKEN` can read only private packages granted to this repository (GitHub documents that isolation for
+registry downloads, not specifically for the Packages REST API read NVKR performs; a `private` package
+granted to several repositories is readable from each, so the read proves "granted to this repository", not
+"owned by it", and it shows read access only, not the write role the job needs; a read-only grant is not
+detected by admission). `internal` packages remain admitted on the enterprise-wide-read basis below with no
+grant claim. Absent or `null` `repository` link fields stay admitted for `private` and `internal` packages
+across seeding, confirmation, and later runs on private/internal publishing repositories. A present
+`repository` link must carry a nonzero repository ID and canonical `owner/name` full name and name a `private`
+or `internal` repository; it need not be the publishing repository, so a link to another private/internal
+repository is admitted. Any other present link (malformed, invalid identity, or non-private) fails closed with
+`NVKR-E-TRUST-POLICY-MISSING`. When both `NVKR_CREDENTIAL` and `NVKR_CI_REPOSITORY_TOKEN` are supplied,
+platform-token admission refuses mismatched tokens; as ADR-18 notes, NVKR does not introspect token type or
+scopes with GitHub if a broader credential is supplied in both bindings. Because reading a `public` package
+proves no repository grant and public publishing repositories retain their existing contract, a destination
+package with `public` visibility (admitted only under `publication.allowPublicPackages: true`) and every
+destination of a public publishing repository continue to require exact publishing-repository linkage; the
+opt-in does not change admission of `private` or `internal` packages.
 Destination packages are internal/private by default; an unexpected public package fails admission before
 payload writes. Public destinations require an explicit `publication.allowPublicPackages: true` in the
 Environment. This boolean defaults to false when omitted, is bound into Environment/Plan identity,
@@ -877,30 +975,86 @@ and is enforced at every destination admission. This opt-in permits public visib
 package visibility nor waives identity, signature or evidence checks. The independent GHCR credential profile retains
 its private/internal requirement regardless of this opt-in.
 
-The operator must disable inherited repository access and set the publishing repository's **Manage Actions
-access** role to **Write**, not **Admin**, on every destination package, including output, evidence and
-release packages. The operator retains deletion and restoration with a human package administrator.
-Workflow `packages: write` alone does not establish this separation. GitHub's public package APIs do not
-expose the repository's Actions role or inheritance setting, so NVKR does not verify them, require an
-operator attestation, or probe deletion/restoration using a canary package. The platform-token profile is
-admitted without a machine role check. Granting Admin or leaving inheritance enabled is an operator
-misconfiguration and accepted operator risk, not an admission failure: a misconfigured job token may delete
-or restore versions. Package identity, association and visibility checks remain mandatory before payload writes.
+ADR-18 separately admits `githubCarrier: platform-token-v1` for the residual CI carrier. That opt-in
+requires a private/internal source repository and a private/internal carrier readable by the job token under
+the same private-grant, internal enterprise-wide-read, and present-link refusal rules above; destination
+public-visibility opt-in never relaxes carrier admission. It is compatible with
+this platform-token publication profile or with no publication, and incompatible with independent
+publication credentials. Uploads may initialize a missing `ci-artifacts` package with the same
+metadata-only seed and private/internal admission below. Downloads never seed a package.
+This changes neither destination-staging migration nor release authority. Hosted carrier support is
+unproven pending an explicitly authorized private/internal repository proof Run with no stored
+credentials.
 
-One-time adopter setup, for each fixed destination package: a human package administrator creates or
-initializes a missing package outside the generated workflow, then uses **Connect repository** on the
-package landing page to select and connect the publishing repository, as documented in
-[GitHub's package-linking procedure](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package).
-This package association is separate from the Actions access grant and requires no payload rewrite.
-In **Package settings**, disable **Inherit
-access from repository** before configuring package-level roles. Under **Manage Actions access**, add or
-select the publishing repository and set its role to **Write**. Remove or reduce any other grant that gives
-that repository Admin access and retain package administration outside workflow credentials. Repeat this
-setup for newly created fixed packages or changed grants before dispatch. Disposable development-attempt
-names require separate setup support; that route remains deferred below.
-Zero configured
-registry secrets does not mean zero package setup. The [pipeline setup guide](../generate-pipeline.md#platform-token-destination-setup)
-records this prerequisite; reconciliation owns implementation and provider-validation status.
+For private/internal publishing repositories, this revision proposes reversing the requirement for human
+initialization, disabled inheritance and Write-without-Admin Actions access. NVKR accepts workflow-created
+output, evidence, release, export and carrier packages as-is after authenticating their policy.
+[GitHub documents](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)
+that the first workflow push with `GITHUB_TOKEN` creates a private package and automatically links the
+workflow repository. NVKR nevertheless verifies visibility after creation instead of trusting this default.
+
+[GitHub's workflow defaults](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions#default-permissions-and-access-settings-for-packages-modified-through-workflows)
+make repository administrators package administrators and grant package-admin access to publishing
+repositories. A workflow token with that
+access may delete or restore versions. This revision proposes accepting that trade-off for private/internal
+repositories. Package administration shares the publishing repository's trust boundary, without requiring settings
+the job token cannot configure. Internal visibility allows enterprise-wide reading. There is no promise
+of independent package principals or deletion isolation.
+[Inheritance is normally enabled but can be disabled by the organization](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#about-inheritance-of-access-permissions).
+GitHub's public package APIs expose neither inheritance nor Actions roles; NVKR does not verify or change
+them, demand an attestation, or probe deletion/restoration. Creation and metadata access must succeed.
+
+Before any seed, NVKR authenticates a private/internal publishing repository. Each admission call checks
+its complete package set before seeding. The publisher admits the release target separately first,
+so its metadata seed may precede inspection of output and evidence destinations. It writes only the
+existing fixed empty-image seed, without filesystem layers, source labels, Run data or product bytes.
+It then reads the Packages API with the job token and requires the exact package
+name/type/owner, private/internal visibility, and the job-token access and present-link policy above (absent
+or `null` `repository` link fields and valid links to any private/internal repository stay admitted across
+seeding, confirmation, later rechecks, and subsequent runs of existing private/internal destinations on
+private/internal publishing repositories; any malformed, invalid-identity, or non-private present link fails
+closed). Destination packages with `public` visibility (admitted under `publication.allowPublicPackages: true`)
+and every destination of a public publishing repository continue to verify exact `repository` linkage in
+package metadata. Confirmation
+must succeed before the final check that
+allows admission to return. Every seed check (pre-seed, confirmation, and each seeded package's final recheck)
+refreshes the publishing repository's visibility while retaining its initial ID; for destinations that existed
+at entry under the platform-token profile, admission performs a single publishing-repository refresh before the
+final recheck loop and reuses that refreshed snapshot across those existing-destination rechecks. A changed ID
+is refused. Public or unknown visibility, invalid or non-private present link
+metadata, wrong package identity, inaccessible metadata and exhausted confirmation fail closed before payload
+access.
+Carrier uploads repeat admission immediately before
+payload writes; downloads only admit existing packages. No seed or payload write changes package settings.
+
+The admission call that seeds a destination requires private/internal visibility at confirmation and
+final revalidation, even with the public opt-in. Later admission calls treat that package as existing
+and apply the existing visibility and job-token access policy above. Carriers always refuse public visibility.
+
+Public publishing repositories cannot use automatic seeding. Their existing destination behavior and
+explicit public-package opt-in remain unchanged, with human initialization and linkage before dispatch.
+For those repositories, operators still disable inherited access and grant **Write**, not **Admin**, under
+**Manage Actions access**; NVKR does not verify those settings. Existing unsuitable packages require
+operator correction.
+
+The `privacy-probe-v1` tag is reserved for NVKR's fixed seed. A Packages API 404
+does not provide atomic create-if-absent: a concurrent creator may create the package before the seed
+push, which can move that tag. The seed contains no product payload and changes no visibility, link
+or access setting; subsequent checks still refuse unsafe package metadata. The
+[pipeline setup guide](../generate-pipeline.md#platform-token-destination-setup) describes both cases.
+Contract tests cover seeding output, evidence, release, export and carrier packages, delayed confirmation,
+unsafe metadata, cancellation and final revalidation. They do not establish hosted GHCR acceptance;
+this seed path has no recorded external proof Run. An authorized hosted proof must start with an absent
+package, record its seeded identity and private/internal job-token read, exercise payload transfer through
+the generated workflow, and include a grant-isolation control against the same private package and Packages
+REST endpoint confirming success with a granted repository's job token and denial with an ungranted
+repository's job token from the same organization with the same package read permission (`packages: read`),
+so the denial reflects the grant and is distinguishable from a permission, organization, or provider failure.
+That same ungranted job token must also succeed in reading a separate private control package granted to its
+own repository; record outcomes (without credentials), separating target denial from authentication,
+rate-limit, and provider errors. The proof must also record that the carrier credential passed to the generated
+composite transfer action equals the step's own `github.token`, because carrier admission refuses unequal
+tokens. A precreated package does not cover first-time seeding.
 
 The fixed `github:NVKR_REGISTRY_WRITE` policy is opt-in for maintained production lanes and external
 registries. Its release writer stays in `nvkr-release`; producers require a distinct stage-only writer
@@ -920,7 +1074,8 @@ GHCR package admission moves to the stage step, before the first payload upload.
 repositories and profile using metadata derived without opening payload bytes, and the push must retain the
 inspected root digest. Release writes separately admit their evidence/root destinations. The independent
 GHCR credential profile retains API-confirmed private/internal visibility and no repository linkage for all
-target and output/evidence sibling packages; the platform-token profile uses the repository-linked policy above.
+target and output/evidence sibling packages; the platform-token profile uses the job-token visibility and
+access policy above.
 NVKR-produced Helm manifests retain source URLs in the chart archive and Helm config, but do not
 promote them to `org.opencontainers.image.source`: GHCR can use that annotation to create repository
 linkage after admission. This deterministic packaging rule applies across execution targets; publication
@@ -933,10 +1088,9 @@ Repeated metadata checks may use ADR-18's bounded operation-local authenticated 
 admission check is skipped, and errors cannot reuse an earlier successful policy response.
 Unknown or inaccessible policy fails closed. Public packages fail the independent GHCR profile and fail the
 platform-token profile unless its explicit Environment visibility opt-in is admitted.
-For the independent-credential GHCR profile only, a missing package can receive a metadata-only
-seed before admission. Fixed platform-token packages instead require human initialization and operator-managed
-Actions Write access as described above before dispatch. A missing platform-token package fails without seeding.
-After an independent-credential seed, API absence alone permits up to six confirmation attempts with
+Both the independent-credential profile and the private/internal platform-token seed path above reuse
+the metadata-only seed before admission, under their respective privacy and access policies.
+After a seed, API absence alone permits up to six confirmation attempts with
 2-, 4-, 8-, 16- and 32-second cancellation-aware waits. Each API check retains its existing bounded
 availability/rate-limit retries under the caller's operation deadline. A 404 can also hide a package
 that the credential cannot access; retrying it never grants access or bypasses the privacy check.
@@ -977,8 +1131,8 @@ or consumption boundary still authenticates its exact bytes. SBOM attestation an
 for release remain on generic hosted runners, outside the ARC producer boundary. The destination stage
 writer is the explicit producer-side exception above.
 
-The explicit GitHub-only `publication.mode: per-output-v1` uses one output-local publication route per
-required output, retaining the full compiled Plan. Each route observes its exact payload and producer records,
+The explicit `publication.mode: per-output-v1` runs on GitHub or under the local publication profile. It uses one
+output-local publication route per required output, retaining the full compiled Plan. Each route observes its exact payload and producer records,
 stages the output, reads it back independently, attests its required SBOMs, publishes the evidence, then signs and verifies its own metadata root
 at `<prefix>/releases-<output>`. These roots are internal publication handoffs, not additional product outputs.
 Their signed metadata binds the exact Plan digest and workflow invocation, including run attempt.
@@ -1067,8 +1221,8 @@ requires the fixed production writer policy on both the publication and every ta
 credentials and permissions; the platform-token profile does not implicitly authorize that qualification pair.
 Signed development uses the dedicated credential profile until the per-attempt mechanism below is specified
 and implemented. Legacy publication without this mode
-retains its full-closure assembly/finalization path. Local
-execution and dry-run signing do not admit the new mode. Interrupted production runs can leave independently
+retains its full-closure assembly/finalization path. Local execution admits the new mode only under the local
+publication profile, whose Run has one invocation and no retry reuse; dry-run signing does not admit it. Interrupted production runs can leave independently
 published outputs; no production cross-run reuse, rollback, retention protocol or atomic multi-repository
 transaction is added.
 
@@ -1276,6 +1430,63 @@ Push, sign and pull-back verification are separate effects: later failure may le
 the registry. No atomic remote rollback or cross-run resume is claimed. A complete local Run does not establish
 the deferred qualification/manifest acceptance in ADR-16. Retention and recovery require deployment ownership.
 
+#### Proposed Release provenance member
+
+This layout is proposed for signed pipeline-attested Releases and is not implemented. New plain and
+composite roots both use `nvkr.dev/publication-root/v6` (ADR-01 §5). Only composite roots carry the
+composition record. The logical root type remains `application/vnd.nvkr.publication-root.v4` and the
+config media type remains `application/vnd.nvkr.publication-root.config.v4+json`, subject to §4's
+representation rules. Readers dispatch on the config's `schemaVersion`.
+
+The root index still names only the metadata manifest. Its one layer is `provenance.json` with media
+type `application/vnd.nvkr.provenance-description.v1+json`. Only `helm-standard-v1` uses
+`application/octet-stream` for both config and layer. Readers require the exact types for the selected
+profile, the same layer title and the same canonical [ADR-36](0036-run-and-release-provenance-description.md)
+schema. The signed index binds the manifest by digest and thus the config and the layer descriptor
+(title, media type, byte size and SHA-256). Count the layer against the 512 MiB metadata acquisition
+bound and enforce ADR-36 §2's per-document limit before decoding. It is neither a deliverable nor a
+separate referrer.
+
+Before signing and on reading, require the description to match the config's Plan digest, content subject,
+exact named outputs, native children, producer subjects and SBOM memberships. Preserve composition
+bindings. For per-output publication, each output-local root is also a v6 root. Its `provenance.json`
+layer describes only its own output and records its preparation invocation ID. It omits its own root
+reference, which depends on the finished document, and its signing invocation ID, because signing may run
+in a later attempt. In the aggregate description, each output's entry carries that output-local root's
+digest-pinned reference and its preparation and signing invocation IDs. Assembly derives them from the
+verified output receipt. They must equal the output's `publication` binding in the aggregate metadata, and
+the preparation ID must equal the one in the output-local `provenance.json`. Before signing and on
+reading, an output-local root's `provenance.json` preparation ID must equal the preparation invocation in
+its own signed metadata. Assembly takes an output's other facts only from the `provenance.json` of
+the root it authenticated for that output name, joins them in output order and checks them against the
+final evidence selection. Reject an entry whose root or attempt belongs to another output, even when the
+two outputs' payload digests match.
+
+For a per-output v6 Release, the ADR-16 artifact check must also re-check each aggregate entry against
+its output's own signed record. It authenticates the output-local root that the entry references under
+the same policy. The entry's preparation ID and the facts that assembly takes from that root's
+`provenance.json` must equal the root's exactly. The check rejects a differing, missing or extra fact
+with `verify-failed`, naming the output and the field. The root reference and signing invocation ID are
+aggregate-only and compare with the output's `publication` binding instead. A root that cannot be
+fetched or authenticated keeps its existing fetch or trust code. When reading an aggregate Release, the
+comparisons above that need an output-local root belong to this re-check. A reader of an output-local
+root still compares its preparation ID with its own signed metadata. Comparisons within the signed
+aggregate, such as an entry against its `publication` binding, stay with every reader, planning
+included. Release execution runs the ADR-16 artifact check, including this re-check, before any
+selected byte is staged or streamed (ADR-36 §3). Release planning reads only the signed aggregate and
+its bound SBOMs (ADR-32 §3) and opens no output-local root, so an assembly defect that copies a wrong
+fact that passes the aggregate and SBOM checks can reach a plan. ADR-36 §3 states this limit, and
+[issue 958](https://github.com/dsx-ai-factory/nvkr/issues/958) tracks extending the re-check to planning.
+
+Reference production attestations by their deliverable subjects.
+Never include the enclosing root digest or its later signatures in the document. The release-content
+projection is unchanged.
+
+Reject missing, duplicate, extra, mistyped or substituted layers and conflicting claims. A failed v6
+check cannot fall back to a legacy reader. Existing v4 and composite v5 roots retain their original
+layer-free metadata manifests and signing rules. Root authentication alone never replaces the ADR-16
+artifact check.
+
 ### Disposable signed development publications
 
 The explicit GitHub development Environment can exercise the complete pipeline-attested publication graph,
@@ -1308,11 +1519,9 @@ canonical non-future attempts of the same development run; ordinary production r
 Each attempt's packages remain independently discoverable for cleanup. Expired or deleted inputs require
 rebuilding the affected dependency closure; a fresh dispatch does not implicitly reuse another run.
 
-Signed development uses the dedicated development credential profile. Its run/attempt-derived package names
-are not available before dispatch, so the fixed-package setup above cannot admit platform-token development.
-That route remains deferred until per-attempt package setup is specified and implemented. Write-only Actions
-access and disabled inheritance remain operator responsibilities for any future platform-token route;
-there is no machine role-verification prerequisite.
+Signed development uses the dedicated development credential profile. Platform-token development
+publication remains deferred; admitting fixed production packages and the CI carrier does not admit
+development publication or its per-attempt package lifecycle.
 The dedicated profile's fixed `github:NVKR_DEV_REGISTRY_WRITE`
 reference selects only the development release publisher, with a distinct stage-only writer for producers.
 Generated publishing/signing steps use that secret and `NVKR_DEV_REGISTRY_WRITE_USER`; verification,
@@ -1327,8 +1536,8 @@ package principals or credential isolation from other packages accessible to the
 Only a release job that signs or attests holds `id-token: write`. The grant is at job scope, so that job's
 publication and verification steps share it (ADR-18 §8). For the dedicated-credential profile, the distinct
 default-branch cleanup environment holds the cleanup token; branch execution receives no deletion credential.
-For the platform-token profile, the operator must configure Write-only Actions access on every destination
-package and keep deletion/restoration with a human administrator; NVKR cannot prove that separation.
+Any future platform-token development profile requires its own deletion/restoration policy.
+ADR-20 proposes accepting package-admin workflow authority for the private/internal production profile above.
 
 Development qualification requires the dedicated development credential profile; the default platform-token
 publication profile does not authorize its qualifier/smoke pair.
@@ -1371,6 +1580,37 @@ assumes deleted attempt namespaces are never repopulated by an external writer. 
 new namespaces while signatures may attach to retained earlier subjects. Cleanup cannot reserve packages
 against a retry starting after its final provider check; a missing subject fails closed. Provider ACL enforcement and successful real deletion require
 separate external evidence.
+
+### Local publication profile
+
+The local profile of ADR-18 §8 drives the same publication, referrer, signing, pull-back verification and
+object-store operations as hosted execution, against a loopback OCI registry and loopback S3-compatible
+store. Plain HTTP and anonymous access are admitted for the loopback registry only. Object-store
+destinations use HTTPS. The operator supplies the endpoint's certificate authority and an explicit temporary
+identity at run time; the authority is the only trust for that endpoint. No workload-identity exchange
+occurs, and a profile destination omits the role reference, which every other route requires, and authors a
+literal expected bucket owner, since a local Run has no variables to resolve a reference from. Like the
+signing key, neither the authority nor the credentials enter the Environment, Plan or any record.
+The Run's publish, sign and copy operations name one Run-wide local invocation, which the copy joins.
+
+The profile also admits `per-output-v1` and `selective-boot-v1` destinations. Both selective boot phases run
+in the local Run with the same bodies as the hosted phase jobs, under the profile's key policy in the
+`unqualified-local-execution` lane, the run-time S3 identity and authority above, and anonymous serving from a
+literal-loopback origin; a bearer serving reader is refused. The key policy's trust is the configured public key, so
+no keyless trust root is acquired. Hosted selective boot rules are unchanged.
+
+Local publications are disposable. They establish interoperability of the publication code with the
+selected local services. They are not provider acceptance, production-registry acceptance, a development
+publication or a release. A consumer policy pinned to a hosted identity rejects them. Their lane is
+`unqualified-local-execution`.
+
+Status: Environment admission of loopback destinations, aggregate-route and per-output publication with
+ephemeral-key signing and pull-back verification, the full-mirror copy and its S3-only consumption, and both
+selective boot phases with S3-only selected consumption in the local lane are implemented. No producer emits an
+imager boot binding yet (#516), and local disk packaging needs the deferred grouped executor and a KVM host, so
+the local proof makes two test-only substitutions that release builds do not contain: a mock disk producer, and
+an imager boot binding synthesized from the Environment's own boot selection. The local proof shows the consumer
+authenticating and returning that binding, not a producer emitting it.
 
 ### 7. Operator release registration — deferred
 
@@ -1422,6 +1662,15 @@ it cannot derive availability or qualification from a plan or caller-provided su
 
 ## Acceptance evidence
 
+The selective boot-asset contract tests in `pkg/nvkr/factory/boot_publication_github_test.go` generate
+and validate a GitHub workflow without a render step. They check that aggregate assembly waits for
+preparation and that final publication follows aggregate signing and verification. In the
+single-destination fixture, they also check that only the preparation and final selective-publication
+jobs receive the S3 writer role and serving credentials. Separate completed-run carrier tests check that
+inventory locators match their destinations. A Linux-only test checks that finalization requires
+successful preparation and publication jobs for the tested destination. These tests do not establish a maintained hosted Run, live
+S3 or HTTPS delivery, MachineImage rendering, or an EFI build or boot on `linux/amd64` or `linux/arm64`.
+
 The container-image delivery adapter has contract tests for exact OCI-export archive import, native image
 manifest/config/layer closure, decompressed layer identities, platform selection, safe archive members and
 unchanged image identities inside a publication root. Public OCI outputs lower to one built OCI-export
@@ -1442,11 +1691,9 @@ Current contract evidence in `pkg/nvkr/factory/*_test.go` and `pkg/nvkr/delivery
 from build identity, independently required output membership, exact evidence closure, semantic-versus-blob
 digest separation, no implicit I/O, deterministic binary and
 APT layouts, recursive OCI closure verification, extraction, and rejection of missing, extra, or substituted
-bytes. The dated local NVKE record in reconciliation establishes development registry interoperability for
-earlier inputs, not authenticated release publication or production-registry acceptance.
+bytes.
 
-The single-entry layout and stage-bound evidence require a new authorized hosted publication run; the earlier
-NVIDIA run does not establish their external behavior.
+The single-entry layout and stage-bound evidence require a new authorized hosted publication run.
 
 Synthetic disk transport tests cover both declared native platforms, distinct raw-payload and wrapper identities,
 component evidence membership, held consumer projection and loopback-registry byte-preserving transport.

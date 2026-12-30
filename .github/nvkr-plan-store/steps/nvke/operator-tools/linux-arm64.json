@@ -1,0 +1,123 @@
+{
+  "buildDigest": "sha256:182ccd08abd04d94592d01be23cdba63ed69d8acd244b421d55bb16e9a90f5a3",
+  "components": [
+    "helm-operator",
+    "kubectl-operator"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "https://get.helm.sh/helm-v4.1.4-linux-arm64.tar.gz",
+        "artifactPath": "helm-operator",
+        "component": "helm-operator",
+        "digest": "sha256:4d6e3a69e6203094d564d5d4e94325b1f7209421dc7e832a96d2510295e03f1d",
+        "env": [
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1775710686"
+          }
+        ],
+        "executableArchive": {
+          "digest": "sha256:13d03672be289045d2ff00e4e345d61de1c6f21c1257a45955a30e8ae036d8f1",
+          "member": "linux-arm64/helm"
+        },
+        "id": "pull-helm-operator",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "host-package",
+        "platform": "linux/arm64",
+        "version": "4.1.4"
+      },
+      {
+        "artifact": "https://dl.k8s.io/release/v1.37.4/bin/linux/arm64/kubectl",
+        "artifactPath": "kubectl-operator",
+        "component": "kubectl-operator",
+        "digest": "sha256:266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871",
+        "env": [
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1796767715"
+          }
+        ],
+        "id": "pull-kubectl-operator",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "host-package",
+        "platform": "linux/arm64",
+        "version": "1.37.4"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-helm-operator",
+          "pull-kubectl-operator"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "operator-tools/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "helm-operator",
+      "commit": "05fa37973dc9e42b76e1d2883494c87174b6074f",
+      "fromSource": false,
+      "outputType": "host-package",
+      "platforms": [
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "arm64": "sha256:4d6e3a69e6203094d564d5d4e94325b1f7209421dc7e832a96d2510295e03f1d"
+        },
+        "evidence": {
+          "none": true
+        },
+        "executable": {
+          "archiveDigest": "sha256:13d03672be289045d2ff00e4e345d61de1c6f21c1257a45955a30e8ae036d8f1",
+          "executableDigest": "sha256:4d6e3a69e6203094d564d5d4e94325b1f7209421dc7e832a96d2510295e03f1d",
+          "executablePath": "linux-arm64/helm",
+          "format": "tar-gzip",
+          "platform": "linux/arm64",
+          "url": "https://get.helm.sh/helm-v4.1.4-linux-arm64.tar.gz"
+        },
+        "url": "https://get.helm.sh/helm-v4.1.4-linux-arm64.tar.gz"
+      },
+      "repo": "https://github.com/helm/helm",
+      "sourceDateEpoch": 1775710686,
+      "tag": "v4.1.4"
+    },
+    {
+      "Name": "kubectl-operator",
+      "commit": "f1f5c455cad34a306c94bf844cc68f5feb1ee861",
+      "fromSource": false,
+      "outputType": "host-package",
+      "platforms": [
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "arm64": "sha256:266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871"
+        },
+        "evidence": {
+          "none": true
+        },
+        "executable": {
+          "archiveDigest": "sha256:266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871",
+          "executableDigest": "sha256:266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871",
+          "executablePath": "kubectl",
+          "format": "raw",
+          "platform": "linux/arm64",
+          "url": "https://dl.k8s.io/release/v1.37.4/bin/linux/arm64/kubectl"
+        },
+        "url": "https://dl.k8s.io/release/v1.37.4/bin/linux/arm64/kubectl"
+      },
+      "repo": "https://github.com/kubernetes/kubernetes",
+      "sourceDateEpoch": 1796767715,
+      "tag": "v1.37.4"
+    }
+  ]
+}

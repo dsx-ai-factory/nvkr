@@ -67,11 +67,11 @@ func finalizeGenerated(ctx context.Context, definitionPath, environmentPath, pla
 		inputs = *plan.RuntimeInputs
 		expectedPlan, err = factory.CompileSnapshot(ctx, inputs, generatorVersion)
 	} else if plan.RuntimeSourceCommit != "" {
-		expectedPlan, err = CompileRuntimeSourceFiles(ctx, definitionPath, environmentPath, generatorVersion, plan.RuntimeSourceCommit)
+		expectedPlan, err = CompileRuntimeSourceFiles(ctx, definitionPath, environmentPath, generatorVersion, plan.RuntimeSourceCommit, factory.CompileOptions{Exports: plan.Exports})
 	} else if handoffPath != "" {
-		expectedPlan, inputs, err = factory.CaptureCompileFiles(ctx, ".", definitionPath, environmentPath, generatorVersion)
+		expectedPlan, inputs, err = factory.CaptureCompileFiles(ctx, ".", definitionPath, environmentPath, generatorVersion, factory.CompileOptions{Exports: plan.Exports})
 	} else {
-		expectedPlan, err = CompileFiles(ctx, definitionPath, environmentPath, generatorVersion)
+		expectedPlan, err = CompileFiles(ctx, definitionPath, environmentPath, generatorVersion, factory.CompileOptions{Exports: plan.Exports})
 	}
 	if err != nil {
 		return nil, err
@@ -118,6 +118,9 @@ func finalizeGenerated(ctx context.Context, definitionPath, environmentPath, pla
 		if err != nil {
 			return recordRunFailure(ctx, outputPath, run, err, "binding reference release content")
 		}
+		if bound, err = bindBootInventories(ctx, outputPath, workspace, plan, run, bound); err != nil {
+			return bound, err
+		}
 		if handoffPath != "" {
 			if err := writeQualificationHandoff(ctx, handoffPath, workspace, plan, inputs, source); err != nil {
 				return recordRunFailure(ctx, outputPath, run, err, "recording qualification handoff failure")
@@ -157,5 +160,16 @@ func finalizeGenerated(ctx context.Context, definitionPath, environmentPath, pla
 	if err := writeRunRecord(ctx, outputPath, bound); err != nil {
 		return nil, err
 	}
+	return bound, nil
+}
+
+// bindBootInventories adds every selective destination's restored locator to a
+// bound reference Run. A missing or foreign carrier records the failed attempt.
+func bindBootInventories(ctx context.Context, outputPath, workspace string, plan *factory.Plan, run, bound *Run) (*Run, error) {
+	locators, err := factory.HostedBootInventories(ctx, workspace, plan)
+	if err != nil {
+		return recordRunFailure(ctx, outputPath, run, err, "locating selective boot inventories")
+	}
+	bound.BootInventories = locators
 	return bound, nil
 }

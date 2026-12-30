@@ -4,16 +4,91 @@
 package pipeline
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/containerruntime"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
+
+// nestedBuildDeadline caps source materialization, private-volume preparation,
+// build execution and output collection after the nested admission probe.
+// Cleanup retains its independent bounded context.
+const nestedBuildDeadline = 90 * time.Minute
+
+// callerDaemonProbeTimeout bounds the docker info call behind caller-identity admission.
+const callerDaemonProbeTimeout = 30 * time.Second
+
+func admitBuildAsCaller(n ir.Node, opts RunOptions, uid int, securityOptions func() ([]byte, error)) error {
+	if !opts.Launch || n.Kind != ir.KindBuild || n.BuilderType != ir.BuilderOCIHermetic || !n.SourceReadOnly || n.WriteDir == "" {
+		return e.New(e.CodeEngineCapability, "caller identity requires a launched, isolated OCI build")
+	}
+	if filepath.Base(containerruntime.Default(opts.Runtime)) != "docker" {
+		return e.New(e.CodeEngineCapability, "caller identity requires rootful Docker without user namespace remapping, got %q", opts.Runtime)
+	}
+	if err := admitIsolatedUser(uid); err != nil {
+		return err
+	}
+	if opts.DryRun {
+		return nil // a dry run launches nothing, so it needs no daemon
+	}
+	return admitCallerDaemon(opts.ctx(), securityOptions)
+}
+
+// AdmitCallerIdentityRuntime refuses, before a caller starts any producer, a
+// runtime whose daemon would map the caller UID away from the output owner.
+// ExecNode repeats the check for each caller-identity build.
+func AdmitCallerIdentityRuntime(ctx context.Context, runtime string) error {
+	if err := requireRunContext(ctx, "caller identity admission"); err != nil {
+		return err
+	}
+	if filepath.Base(containerruntime.Default(runtime)) != "docker" {
+		return e.New(e.CodeEngineCapability, "caller identity requires rootful Docker without user namespace remapping, got %q", runtime)
+	}
+	return admitCallerDaemon(ctx, dockerSecurityOptions(RunOptions{Ctx: ctx, Runtime: runtime}))
+}
+
+// Rootless and userns-remap daemons map the caller UID away from the output
+// mount owner. Docker reports both in its security options.
+func admitCallerDaemon(ctx context.Context, securityOptions func() ([]byte, error)) error {
+	raw, err := securityOptions()
+	if err != nil {
+		return mapCancellation(ctx, e.Wrap(e.CodeEngineCapability, err, "reading Docker security options"), "reading Docker security options")
+	}
+	var options []string
+	if raw = bytes.TrimSpace(raw); !bytes.HasPrefix(raw, []byte("[")) || json.Unmarshal(raw, &options) != nil {
+		return e.New(e.CodeEngineCapability, "Docker reported no readable security options")
+	}
+	for _, option := range options {
+		for _, field := range strings.Split(option, ",") {
+			if field == "name=rootless" || field == "name=userns" {
+				return e.New(e.CodeEngineCapability, "caller identity requires rootful Docker without user namespace remapping, got %s", field)
+			}
+		}
+	}
+	return nil
+}
+
+// dockerSecurityOptions reads the daemon security options with a bounded call.
+func dockerSecurityOptions(opts RunOptions) func() ([]byte, error) {
+	return func() ([]byte, error) {
+		ctx, cancel := context.WithTimeout(opts.ctx(), callerDaemonProbeTimeout)
+		defer cancel()
+		bounded := opts
+		bounded.Ctx = ctx
+		cmd := execCmd(bounded, containerruntime.Default(opts.Runtime), "info", "--format", "{{json .SecurityOptions}}")
+		return outputOwnedCommand(ctx, cmd)
+	}
+}
 
 // ExecNode executes one validated producer instruction. Launch selects the same
 // pinned-container mechanics used by the factory executor; otherwise the instruction runs in
@@ -25,6 +100,50 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	}
 	if err := n.Validate(); err != nil {
 		return nil, err
+	}
+	if opts.BuildAsCaller {
+		if err := admitBuildAsCaller(n, opts, os.Getuid(), dockerSecurityOptions(opts)); err != nil {
+			return nil, err
+		}
+	}
+	if n.ToolchainProducer == nil && opts.RuntimeTool != nil {
+		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")
+	}
+	if n.ProducedToolchain != nil {
+		// Produced-runtime fetches launch directly below; reject unrelated
+		// nested-build receipts before acquiring the runtime image.
+		if err := admitBuildKit(n, opts); err != nil {
+			return nil, err
+		}
+		if !opts.Launch || opts.DryRun || (n.BuilderType != ir.BuilderOCIHermetic && n.Kind != ir.KindFetch) {
+			return nil, e.New(e.CodeEngineCapability, "produced runtime requires a launched native container consumer")
+		}
+		projected, binding, release, err := opts.RuntimeImage.acquireToolchain(opts.Ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if withDefaults(opts).Runtime != opts.RuntimeImage.state.runtime {
+			return nil, e.New(e.CodeVerifyFailed, "consumer changes its produced runtime daemon")
+		}
+		opts.RuntimeImage, opts.ImageAccess = nil, ImagePreparedOnly
+		if n.Kind == ir.KindFetch {
+			if opts.SourceWorkspace == nil || opts.SourceSeed != nil {
+				return nil, e.New(e.CodeEngineCapability, "produced vendor requires its held original source workspace")
+			}
+			return l.execNodeLaunch(projected, withDefaults(opts))
+		}
+		result, err := l.ExecNode(projected, opts)
+		if err == nil && result != nil {
+			result.Toolchain, result.RuntimeImage = n.Toolchain, &binding
+		}
+		return result, err
+	}
+	if opts.RuntimeImage != nil {
+		return nil, e.New(e.CodeEngineCapability, "runtime image capability supplied to an undeclared consumer")
+	}
+	if n.ToolchainProducer != nil && (!opts.Launch || opts.RuntimeTool == nil || opts.ImageAccess != "") {
+		return nil, e.New(e.CodeEngineCapability, "Run-built runtime requires its original receipt and no image-access bypass")
 	}
 	if err := admitNativeGo(n, opts); err != nil {
 		return nil, err
@@ -48,6 +167,16 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 		return nil, e.New(e.CodeEngineCapability, "rootless BuildKit requires launched OCI export execution")
 	}
 	opts = withDefaults(opts)
+	if err := admitBuildKit(n, opts); err != nil {
+		return nil, err
+	}
+	if opts.NestedBuild != nil {
+		// Bound the build and source materialization; cleanup is independently bounded.
+		var cancel context.CancelFunc
+		opts.Ctx, cancel = context.WithTimeout(opts.Ctx, nestedBuildDeadline)
+		defer cancel()
+		opts.preparedImage = opts.NestedBuild.image
+	}
 	if err := opts.ctx().Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "exec-node %q canceled", n.ID)
 	}
@@ -81,7 +210,14 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 // Isolation is enforced by the flag the verified helper passes, portable to any generic
 // runner — no engine-native container block, no bespoke network-none runner tag.
 func (l Local) execNodeLaunch(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
-	if opts.ImageAccess != "" && !opts.DryRun && opts.SourceWorkspace == nil {
+	if n.ToolchainProducer != nil {
+		var err error
+		opts.preparedImage, err = prepareProducedRuntime(n, opts)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if opts.ImageAccess != "" && !opts.DryRun && opts.SourceWorkspace == nil && opts.preparedImage == nil {
 		image, platform := n.Toolchain, localToolchainPlatform(n)
 		if n.Kind == ir.KindFetch {
 			image, platform = n.VendorImage, "linux/"+runtime.GOARCH
@@ -218,6 +354,10 @@ func (l Local) execBuild(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 // It mirrors Local.fetch but runs the vendor command in-process rather than launching
 // a toolchain container.
 func (l Local) execFetch(n ir.Node, opts RunOptions) error {
+	if err := ir.ValidateSourcePreparation(n); err != nil {
+		return err
+	}
+	opts.fetchInstruction = &n
 	dir, err := pathWithin(opts.SourceRoot, n.Dest)
 	if err != nil {
 		return e.Wrap(e.CodeFetchFailed, err, "resolving exec-node fetch destination %q", n.Dest)
@@ -226,7 +366,7 @@ func (l Local) execFetch(n ir.Node, opts RunOptions) error {
 		fmt.Fprintf(opts.Stdout, "[exec-node:fetch] %s @ %s -> %s (verify tree %s)\n", n.Repo, abbrev(n.Commit), dir, abbrev(n.TreeHash))
 		return nil
 	}
-	if head, err := gitOut(opts.ctx(), dir, "rev-parse", "HEAD"); err != nil || head != n.Commit {
+	if head, err := sourceFetchGitOut(opts, dir, "rev-parse", "HEAD"); err != nil || head != n.Commit {
 		if sourceGitBoundaryError(err) {
 			return err
 		}
@@ -238,7 +378,7 @@ func (l Local) execFetch(n ir.Node, opts RunOptions) error {
 			{"fetch", "-q", "--depth", "1", "origin", n.Commit},
 			{"checkout", "-q", "--detach", "FETCH_HEAD"},
 		} {
-			if _, err := gitOut(opts.ctx(), dir, s...); err != nil {
+			if _, err := sourceFetchGitOut(opts, dir, s...); err != nil {
 				if opts.ctx().Err() != nil || sourceGitBoundaryError(err) {
 					return err
 				}

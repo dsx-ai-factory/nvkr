@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -59,14 +60,14 @@ func (s *CosignOCISigner) keySigningArguments(ctx context.Context, args []string
 		_ = file.Close()
 		return nil, e.Wrap(e.CodeTrustPolicyMissing, err, "checking explicit OCI signing key")
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxLocalKeyBytes {
+	if !info.Mode().IsRegular() || info.Size() > MaxLocalKeyBytes {
 		_ = file.Close()
 		return nil, e.New(e.CodeTrustPolicyMissing, "OCI signing key is not a bounded regular file")
 	}
-	private, err := io.ReadAll(io.LimitReader(file, maxLocalKeyBytes+1))
+	private, err := io.ReadAll(io.LimitReader(file, MaxLocalKeyBytes+1))
 	closeErr := file.Close()
 	defer clear(private)
-	if err != nil || closeErr != nil || len(private) == 0 || len(private) > maxLocalKeyBytes {
+	if err != nil || closeErr != nil || len(private) == 0 || len(private) > MaxLocalKeyBytes {
 		return nil, e.New(e.CodeTrustPolicyMissing, "OCI signing key could not be captured within its bound")
 	}
 	path := filepath.Join(workspace, "key-"+args[0]+".pem")
@@ -80,7 +81,7 @@ func (s *CosignOCISigner) keySigningArguments(ctx context.Context, args []string
 }
 
 func keyCosignEnvironment(base []string) []string {
-	result := make([]string, 0, len(base)+1)
+	result := make([]string, 0, prealloc.Hint(len(base), 1))
 	for _, entry := range base {
 		name, _, _ := strings.Cut(entry, "=")
 		upper := strings.ToUpper(name)

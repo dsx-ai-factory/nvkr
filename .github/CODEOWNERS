@@ -15,12 +15,11 @@
 # Code owners for NVKR.
 #
 # GitHub requests review from the owner of every path a pull request touches.
-# The LAST matching pattern wins, so the default is declared first and the
-# trust roots override it below.
+# The LAST matching pattern wins, so the default is declared first.
+# Trust roots stay listed so changing the owner of one takes a deliberate edit.
 #
-# Every path currently resolves to @dsx-ai-factory/nvke-write. The path list below is
-# retained deliberately: it records which files are trust roots — anything that
-# determines WHAT GETS BUILT, WHAT IS TRUSTED, or WHAT RUNS IN CI.
+# All paths resolve to @dsx-ai-factory/nvke-write.
+# Trust roots determine WHAT GETS BUILT, WHAT IS TRUSTED, or WHAT RUNS IN CI.
 #
 # Roles are defined in GOVERNANCE.md. The team must hold write access to this
 # repository or GitHub silently ignores the entry.
@@ -48,6 +47,8 @@
 /inputs/definitions/                    @dsx-ai-factory/nvke-write
 /inputs/environments/                   @dsx-ai-factory/nvke-write
 /inputs/catalogs/                       @dsx-ai-factory/nvke-write
+# NKTP uses the repository write team until its upstream team has access.
+/inputs/catalogs/management-clusters/recipes/components/nktp/ @dsx-ai-factory/nvke-write
 /inputs/policies/                       @dsx-ai-factory/nvke-write
 /inputs/testing/                        @dsx-ai-factory/nvke-write
 /inputs/experiments/                    @dsx-ai-factory/nvke-write

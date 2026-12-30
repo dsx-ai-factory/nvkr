@@ -5,6 +5,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -20,18 +21,30 @@ import (
 // operations. It rechecks admitted images before run/create and dispatches through
 // the configured runtime pathname.
 func runContainerRuntime(opts RunOptions, args ...string) error {
-	if opts.preparedImage != nil && len(args) > 0 && (args[0] == "run" || args[0] == "create") {
-		image := opts.preparedImage
-		if err := image.RequireFor(opts.ctx(), opts.Runtime, image.subject, image.platform); err != nil {
+	if opts.RuntimeTool != nil && len(args) > 0 && (args[0] == "run" || args[0] == "create") {
+		if _, err := opts.RuntimeTool.BindingContext(opts.ctx()); err != nil {
 			return err
 		}
-		args = append([]string{args[0], "--pull=never"}, args[1:]...)
+	}
+	args, err := preparedImageArgs(opts.ctx(), opts.Runtime, opts.preparedImage, args)
+	if err != nil {
+		return err
 	}
 
 	cmd := execCmd(opts, opts.Runtime, args...)
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
 	return runOwnedCommand(opts.ctx(), cmd)
+}
+
+func preparedImageArgs(ctx context.Context, runtime string, image *PreparedImage, args []string) ([]string, error) {
+	if image == nil || len(args) == 0 || (args[0] != "run" && args[0] != "create") {
+		return args, nil
+	}
+	if err := image.RequireFor(ctx, runtime, image.subject, image.platform); err != nil {
+		return nil, err
+	}
+	return append([]string{args[0], "--pull=never"}, args[1:]...), nil
 }
 
 // reaper is the container cleanup registry (ADR-17 §2): every started container is
@@ -47,6 +60,8 @@ type reaper struct {
 	stop           chan struct{}
 	done           chan struct{}
 	stopOnce       sync.Once
+	// removal records failed removal attempts; read it after close.
+	removal error
 }
 
 const (
@@ -115,6 +130,17 @@ func (r *reaper) close() {
 	<-r.done
 }
 
+// removalError reports the registered containers whose removal attempt failed,
+// was cut short by the cleanup deadline or could not start. Call it after close.
+func (r *reaper) removalError() error {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.removal
+}
+
 // cleanup takes one closed-world snapshot under the registry mutex, then performs
 // all subprocess I/O without the mutex. add rejects later registrations, so the
 // snapshot cannot miss a container that is allowed to start. One context bounds the
@@ -150,6 +176,7 @@ func (r *reaper) cleanup() {
 		grace = remaining / 2
 	}
 	if grace <= 0 {
+		r.recordRemoval(fmt.Errorf("no time left to remove containers %v", names))
 		return
 	}
 	// Every registered container receives an independent removal attempt under the
@@ -162,10 +189,18 @@ func (r *reaper) cleanup() {
 	for _, name := range names {
 		go func() {
 			defer cleanup.Done()
-			_ = cleanupCommand(commandCtx, grace, docker, []string{name})
+			if err := cleanupCommand(commandCtx, grace, docker, []string{name}); err != nil {
+				r.recordRemoval(fmt.Errorf("removing container %s: %w", name, err))
+			}
 		}()
 	}
 	cleanup.Wait()
+}
+
+func (r *reaper) recordRemoval(err error) {
+	r.mu.Lock()
+	r.removal = errors.Join(r.removal, err)
+	r.mu.Unlock()
 }
 
 type reaperCleanupCommand func(context.Context, time.Duration, string, []string) error
@@ -183,10 +218,21 @@ func registerContainer(opts RunOptions, name string) error {
 	if opts.reap != nil && opts.reap.add(name) {
 		return nil
 	}
-	if err := opts.ctx().Err(); err != nil {
-		return e.Wrap(e.CodeTimeout, err, "container cleanup began before %q could start", name)
+	if opts.ctx().Err() != nil {
+		// The cause keeps an isolated command's own timeout distinct from cancellation.
+		return e.Wrap(e.CodeTimeout, stopCause(opts.ctx()), "container cleanup began before %q could start", name)
 	}
 	return e.New(e.CodeInternal, "container cleanup registry closed before %q could start", name)
+}
+
+// stopCause is why ctx ended. A caller's own cause is kept together with
+// ctx.Err(), so the result still reads as a cancellation or deadline.
+func stopCause(ctx context.Context) error {
+	cause := context.Cause(ctx)
+	if errors.Is(cause, ctx.Err()) {
+		return cause
+	}
+	return fmt.Errorf("%w: %w", ctx.Err(), cause)
 }
 
 var containerSequence atomic.Uint64

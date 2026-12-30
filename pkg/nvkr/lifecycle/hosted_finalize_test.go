@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -68,21 +69,9 @@ func TestFinalizeGeneratedAdmitsAuthoredDocumentsBeforePlan(t *testing.T) {
 }
 
 func TestFinalizeGeneratedRecordsFailedAttemptWhenPlannedEvidenceIsMissing(t *testing.T) {
-	old, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(repo); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = os.Chdir(old) }()
+	repo := nvkefixture.Root(t)
+	t.Chdir(repo)
 	caseRoot := filepath.ToSlash(filepath.Join(".nvkr", "lifecycle-finalizer-test"))
-	_ = os.RemoveAll(caseRoot)
-	defer func() { _ = os.RemoveAll(caseRoot) }()
 	ctx := context.Background()
 	definitionPath := "docs/examples/nvke-module-tags/definition.yaml"
 	definition, err := LoadDefinition(ctx, definitionPath)

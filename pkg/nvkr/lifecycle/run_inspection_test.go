@@ -57,6 +57,16 @@ func inspectionDebianRun(t *testing.T, status string) *Run {
 	return run
 }
 
+func inspectionBootRun(t *testing.T) *Run {
+	t.Helper()
+	run := inspectionCompleteRun(t)
+	sum := strings.Repeat("c", 64)
+	run.SchemaVersion, run.BootInventories = BootRunSchemaVersion, []factory.BootInventoryLocator{{Destination: "boot",
+		Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json", SHA256: "sha256:" + sum,
+		MediaType: "application/json", Size: 321, VersionID: "v7"}}
+	return run
+}
+
 func TestInspectRunMetadataAndMissingRecordRefusal(t *testing.T) {
 	for _, test := range []struct {
 		name    string
@@ -70,6 +80,7 @@ func TestInspectRunMetadataAndMissingRecordRefusal(t *testing.T) {
 		{"Debian failed", inspectionDebianRun(t, RunFailed), false, false},
 		{"complete", inspectionCompleteRun(t), false, false},
 		{"complete with cleanup", inspectionCompleteRun(t), true, false},
+		{"complete selective boot", inspectionBootRun(t), false, false},
 		{"failed", failedRun(testRun(), e.New(e.CodeBuildFailed, "private-provider /private/secret token")), false, false},
 		{"marker without record", nil, true, true},
 		{"reserved directory without record", nil, false, true},

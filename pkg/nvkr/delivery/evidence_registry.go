@@ -23,6 +23,22 @@ func evidenceOwner(objects []PublishedObject, binding *EvidenceBinding) (Publish
 	}
 	for _, object := range objects {
 		if object.Name == binding.Outputs[0] && object.Output != nil {
+			if object.Output.ExecutableIndex != nil {
+				if err := validateExecutableIndexObject(object); err != nil {
+					return PublishedObject{}, err
+				}
+				for _, child := range object.Output.ExecutableIndex.Description.Children {
+					if child.Platform != binding.Platform {
+						continue
+					}
+					// Keep the output's repository owner while attaching to the native
+					// manifest. The SBOM statement still names the exact executable.
+					object.DescriptorDigest, object.Size = child.ManifestDigest, child.Size
+					object.ArtifactType, object.Output = MediaOCIManifest, nil
+					return object, nil
+				}
+				return PublishedObject{}, e.New(e.CodeVerifyFailed, "executable evidence has no exact native owner")
+			}
 			return object, nil
 		}
 	}

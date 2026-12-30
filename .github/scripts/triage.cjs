@@ -100,14 +100,26 @@ function sizeLabel(changes) {
   return SIZE_LABELS.find(([, below]) => changes < below)[0];
 }
 
+async function clearClosedTriage(issues, target, issue) {
+  const name = 'needs-triage';
+  if (!issue.labels.some(label => label.name === name)) return;
+  try {
+    await issues.removeLabel({ ...target, name });
+  } catch (error) {
+    // A maintainer may have removed the label since the read.
+    if (error.status !== 404) throw error;
+    const { data: current } = await issues.get(target);
+    if (current.labels.some(label => label.name === name)) throw error;
+  }
+}
+
 async function issueIntake({ github, context, core }) {
-  const { data: issue } = await github.rest.issues.get({
-    ...context.repo,
-    issue_number: context.issue.number,
-  });
-  // A delayed or rerun opened-event job must not reopen triage on closed work.
+  // A delayed event can displace a pending run for the opposite transition.
+  const target = { ...context.repo, issue_number: context.issue.number };
+  const { data: issue } = await github.rest.issues.get(target);
+  if (issue.state === 'closed') return clearClosedTriage(github.rest.issues, target, issue);
   if (issue.state !== 'open') {
-    core.info(`Issue is ${issue.state}; skipping intake.`);
+    core.setFailed(`Unexpected issue state: ${issue.state}`);
     return;
   }
   const labels = intakeLabels(issue);
@@ -124,13 +136,9 @@ async function issueIntake({ github, context, core }) {
     core.setFailed(`Missing repository labels: ${missing.join(', ')}`);
     return;
   }
-  // Maintainers remove needs-triage after review. Type labels from issue
-  // forms and inferred labels do not establish completed triage.
-  await github.rest.issues.addLabels({
-    ...context.repo,
-    issue_number: context.issue.number,
-    labels,
-  });
+  // On open issues, maintainers remove needs-triage after review. Neither
+  // inferred labels nor removal on closure counts as review.
+  await github.rest.issues.addLabels({ ...target, labels });
 }
 
 async function prSize({ github, context, core }) {

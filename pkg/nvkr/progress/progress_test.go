@@ -5,6 +5,7 @@ package progress
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -94,6 +95,7 @@ func TestMonitorFinalResultOverridesPartialTelemetry(t *testing.T) {
 		{name: "failed Run clears earlier observation", status: "failed", code: string(e.CodeVerifyFailed), record: true},
 		{name: "retained complete with cleanup error", status: "complete", observed: []string{"first", "second"}, code: string(e.CodeImmutableViolation), record: true, cleanup: true},
 		{name: "dry run", status: "pending"},
+		{name: "partial preserves missing output", status: "partial", observed: []string{"first"}, record: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m := New(Snapshot{Outputs: []Output{{Name: "first", State: "required"}, {Name: "second", State: "required"}}})
@@ -106,7 +108,7 @@ func TestMonitorFinalResultOverridesPartialTelemetry(t *testing.T) {
 			}
 			for _, output := range got.Outputs {
 				want := "required"
-				if len(test.observed) > 0 {
+				if slices.Contains(test.observed, output.Name) {
 					want = "observed"
 				}
 				if output.State != want {

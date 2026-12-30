@@ -19,7 +19,7 @@ components:
           memoryMiB: 10240
         timeoutSeconds: 21600
       builderType: vm-image
-      commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
+      commit: dadd39df3fee99ce9ddd20a119b1a4e040c0968c
       disk:
         encryption: none
         format: qcow2
@@ -69,15 +69,28 @@ components:
       platforms:
       - linux/arm64
       repo: https://github.com/dsx-ai-factory/nvke.git
-      sourceDateEpoch: 1793236039
-      tag: v0.23.0
-      toolchainImages:
-        arm64: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140
-      treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+      sourceDateEpoch: 1797379604
+      tag: v0.25.0-rc.6
+      toolchainFromRun: true
+      treeHash: ec844a961023fed11fd1b28f5818f29cd1beb1fc
       vendorCommand:
       - bash
       - -ec
       - |
+        # Retain the source-required compiler; the Packer image owns VM tools.
+        export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
+        case "$(uname -m)" in
+          x86_64) go_arch=amd64; go_sha=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;
+          aarch64) go_arch=arm64; go_sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;
+          *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;
+        esac
+        mkdir -p .nvkr-tools
+        curl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \
+          "https://go.dev/dl/go1.27.5.linux-${go_arch}.tar.gz"
+        printf '%s  .nvkr-tools/go.tar.gz\n' "$go_sha" | sha256sum --quiet -c -
+        tar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools
+        export PATH="${PWD}/.nvkr-tools/go/bin:$PATH"
+        test "$(go version)" = "go version go1.27.5 linux/${go_arch}"
         cd agent
         export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
         pins="$(sha256sum go.mod go.sum)"
@@ -102,6 +115,26 @@ components:
         printf '%s\n' "$pins" | sha256sum --quiet -c - || {
           echo 'agent module pins changed during vendoring' >&2; exit 1;
         }
+        # nvke-os publish owns the signed suite. Its module replaces ../agent;
+        # protect both modules' source pins while capturing its offline vendor tree.
+        cd ../os-image
+        pins="$(sha256sum go.mod go.sum ../agent/go.mod ../agent/go.sum)"
+        GOPROXY="${proxy}|${proxy}/|${proxy}//,direct" \
+          timeout --kill-after=10s 540s go mod download || {
+            status=$?; echo 'os-image module download failed or exceeded 540s' >&2; exit "$status";
+          }
+        printf '%s\n' "$pins" | sha256sum --quiet -c - || {
+          status=$?; echo 'os-image module pins changed during download' >&2; exit "$status";
+        }
+        GOPROXY=off timeout --kill-after=10s 60s go mod verify || {
+          status=$?; echo 'os-image module cache verification failed or exceeded 60s' >&2; exit "$status";
+        }
+        GOPROXY=off timeout --kill-after=10s 180s go mod vendor || {
+          status=$?; echo 'os-image offline vendoring failed or exceeded 180s' >&2; exit "$status";
+        }
+        printf '%s\n' "$pins" | sha256sum --quiet -c - || {
+          status=$?; echo 'os-image module pins changed during vendoring' >&2; exit "$status";
+        }
 kind: CatalogOverlay
 name: nvke-os-arm64-native-kvm
-requiresCatalogDigest: sha256:7530654a7a231392fee069f0d78e0289c8024b1998e376446baad82282c94ae1
+requiresCatalogDigest: sha256:d5b6c28e56aca71ad4a60f11b4729bc5a349a27c3366bf188a64f5ee2bb8d577

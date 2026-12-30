@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -306,6 +307,8 @@ type PackerArtifact struct {
 	digest       string
 	size         int64
 	acquisitions *heldfile.File
+	guestSBOM    *heldfile.File
+	guestScanner string
 }
 
 func (artifact *PackerArtifact) Digest() string {
@@ -371,9 +374,10 @@ func (artifact *PackerArtifact) Close() error {
 	if artifact.file == nil {
 		return nil
 	}
-	err := errors.Join(artifact.file.Close(), artifact.acquisitions.Close())
+	err := errors.Join(artifact.file.Close(), artifact.acquisitions.Close(), artifact.guestSBOM.Close())
 	artifact.file = nil
 	artifact.acquisitions = nil
+	artifact.guestSBOM = nil
 	if err != nil {
 		return e.Wrap(e.CodeInternal, err, "closing collected Packer artifact")
 	}
@@ -549,7 +553,8 @@ func runPacker(ctx context.Context, toolchain *PackerToolchain, source *material
 		PackerVariable{Name: request.ArchitectureVariable, Value: request.Architecture},
 		PackerVariable{Name: request.AcceleratorVariable, Value: request.Accelerator})
 	sort.Slice(bindings, func(i, j int) bool { return bindings[i].Name < bindings[j].Name })
-	variableArgs := make([]string, 0, len(bindings)*2)
+	bindingCount := len(bindings)
+	variableArgs := make([]string, 0, prealloc.Hint(bindingCount, bindingCount))
 	for _, binding := range bindings {
 		variableArgs = append(variableArgs, "-var", binding.Name+"="+binding.Value)
 	}

@@ -31,21 +31,23 @@ type ReleaseMetadata struct {
 // OutputBinding adds meaning to the object's one descriptor; it does not repeat
 // the name or artifact digest already owned by the release index object.
 type OutputBinding struct {
-	DerivedMaterials []derivedoutput.Material `json:"derivedMaterials,omitempty"`
-	Derived          *derivedoutput.Binding   `json:"derived,omitempty"`
-	Bundle           *BundleBinding           `json:"bundle,omitempty"`
+	InventoryProducers []derivedoutput.ProducerEvidence `json:"inventoryProducers,omitempty"`
+	DerivedMaterials   []derivedoutput.Material         `json:"derivedMaterials,omitempty"`
+	Derived            *derivedoutput.Binding           `json:"derived,omitempty"`
+	Bundle             *BundleBinding                   `json:"bundle,omitempty"`
 	// Publication retains the authenticated output-local handoff selected by assembly.
 	Publication *PublicationOrigin `json:"publication,omitempty"`
 	// Repository is a sibling name in the original Publication namespace when
 	// retained, otherwise in the release repository namespace.
-	Repository    string             `json:"repository"`
-	Format        string             `json:"format"`
-	BuildDigest   string             `json:"buildDigest"`
-	Components    []string           `json:"components"`
-	TransportPath string             `json:"transportPath,omitempty"`
-	BuildSubjects []BuildSubject     `json:"buildSubjects,omitempty"`
-	Disk          *DiskOutput        `json:"disk,omitempty"`
-	ImageIndex    *ImageIndexBinding `json:"imageIndex,omitempty"`
+	Repository      string                  `json:"repository"`
+	Format          string                  `json:"format"`
+	BuildDigest     string                  `json:"buildDigest"`
+	Components      []string                `json:"components"`
+	TransportPath   string                  `json:"transportPath,omitempty"`
+	BuildSubjects   []BuildSubject          `json:"buildSubjects,omitempty"`
+	Disk            *DiskOutput             `json:"disk,omitempty"`
+	ImageIndex      *ImageIndexBinding      `json:"imageIndex,omitempty"`
+	ExecutableIndex *ExecutableIndexBinding `json:"executableIndex,omitempty"`
 }
 
 // PublicationOrigin preserves preparation and signing identities across retries.
@@ -77,7 +79,7 @@ type EvidenceBinding struct {
 func validateReleaseMetadata(root PublicationRoot) error {
 	if root.Release == nil {
 		for _, object := range root.Objects {
-			if object.Output != nil && object.Output.ImageIndex != nil {
+			if hasIndexOutput(object.Output) {
 				return e.New(e.CodeVerifyFailed, "aggregate image requires exact release membership")
 			}
 		}
@@ -105,6 +107,12 @@ func validateReleaseMetadata(root PublicationRoot) error {
 
 		if o.Output == nil {
 			continue
+		}
+		if err := derivedoutput.ValidateProducerEvidence(o.Output.InventoryProducers, o.Output.Components); err != nil {
+			return err
+		}
+		if o.Output.Derived != nil && len(o.Output.InventoryProducers) != 0 {
+			return e.New(e.CodeVerifyFailed, "legacy derived and inventory producer records cannot coexist")
 		}
 		if o.Output.Derived != nil {
 			if err := o.Output.Derived.ValidateMaterials(o.Output.DerivedMaterials); err != nil {
@@ -136,6 +144,11 @@ func validateReleaseMetadata(root PublicationRoot) error {
 			return e.New(e.CodeVerifyFailed, "output requires a unique canonical sibling repository")
 		}
 		repositories[o.Output.Repository] = true
+		if o.Output.ExecutableIndex != nil {
+			if err := validateExecutableIndexObject(o); err != nil {
+				return err
+			}
+		}
 		if o.Output.ImageIndex != nil {
 			if err := validateImageIndexObject(o); err != nil {
 				return err
@@ -148,6 +161,9 @@ func validateReleaseMetadata(root PublicationRoot) error {
 		switch o.Output.Format {
 		case "executable":
 			kind, media = "binary-bundle", MediaBinaryBundle
+			if o.Output.ExecutableIndex != nil {
+				kind, media = "executable-index", MediaOCIIndex
+			}
 		case "oci":
 			kind, media = "container-image", o.ArtifactType
 			if o.Output.ImageIndex != nil {
@@ -218,6 +234,9 @@ func validateReleaseMetadata(root PublicationRoot) error {
 		return e.New(e.CodeReleaseIncomplete, "release has no deliverables")
 	}
 	if err := validateDerivedMembership(outputs); err != nil {
+		return err
+	}
+	if err := validateInventoryMembership(outputs); err != nil {
 		return err
 	}
 	if m.Composition != nil {

@@ -1,0 +1,189 @@
+[
+  {
+    "label": "controller authentication disabled",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-controller-config\") | .decoded[\"config.yaml\"][0].apiAuth.enabled) = false"
+  },
+  {
+    "label": "controller authentication permissive",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-controller-config\") | .decoded[\"config.yaml\"][0].apiAuth.permissive) = true"
+  },
+  {
+    "label": "controller authentication issuer lost",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-controller-config\") | .decoded[\"config.yaml\"][0].apiAuth.issuers) = []"
+  },
+  {
+    "label": "swapped tenant subjects",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-rbac\") | .decoded[\"manifest.yaml\"][] | .subjects[]? | .name) |= (if . == \"spiffe://example.org/nvke-service/nke-controller/nke-controller\" then \"spiffe://example.org/nvke-service/capd-system/capd-manager\" elif . == \"spiffe://example.org/nvke-service/capd-system/capd-manager\" then \"spiffe://example.org/nvke-service/nke-controller/nke-controller\" else . end)"
+  },
+  {
+    "label": "wrong tenant role",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-rbac\") | .decoded[\"manifest.yaml\"][] | select(.kind == \"ClusterRoleBinding\" and .metadata.name == \"nvke:cwe\") | .roleRef.name) = \"cluster-admin\""
+  },
+  {
+    "label": "misnamed tenant ConfigMap",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-rbac\") | .metadata.name) = \"unrelated\""
+  },
+  {
+    "label": "misplaced tenant ConfigMap",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-rbac\") | .metadata.namespace) = \"wrong\""
+  },
+  {
+    "label": "missing management namespace",
+    "mutation": ".controller |= map(select(.kind != \"Namespace\"))"
+  },
+  {
+    "label": "duplicate tenant ConfigMap",
+    "mutation": ".controller += [.controller[] | select(.metadata.name == \"nvke-rbac\")]"
+  },
+  {
+    "label": "excluding namespace selector",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server-spire-nvke-service\") | .spec.namespaceSelector.matchExpressions) += [{key:\"kubernetes.io/metadata.name\",operator:\"NotIn\",values:[\"capd-system\"]}]"
+  },
+  {
+    "label": "additional namespace matchLabels",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server-spire-nvke-service\") | .spec.namespaceSelector.matchLabels) = {denied:\"true\"}"
+  },
+  {
+    "label": "stale SPIRE admin ID",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server\") | .decoded[\"server.conf\"][0].server.admin_ids) = [\"spiffe://example.org/nvke-service/nke-controller\"]"
+  },
+  {
+    "label": "additional SPIRE admin ID",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server\") | .decoded[\"server.conf\"][0].server.admin_ids) += [\"spiffe://example.org/unexpected\"]"
+  },
+  {
+    "label": "wrong SPIRE server domain",
+    "mutation": "(.spire[] | select(.metadata.name == \"spire-server\") | .decoded[\"server.conf\"][0].server.trust_domain) = \"other.example\""
+  },
+  {
+    "label": "auth projection renamed file",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.name == \"nvke-controller-config\") | .configMap.items) = [{key:\"config.yaml\",path:\"wrong.yaml\"}]"
+  },
+  {
+    "label": "auth subPath",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts[] | select(.name == \"nvke-controller-config\") | .subPath) = \"config.yaml\""
+  },
+  {
+    "label": "auth subPathExpr",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts[] | select(.name == \"nvke-controller-config\") | .subPathExpr) = \"$(MISSING)\""
+  },
+  {
+    "label": "missing auth mount",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts) |= map(select(.name != \"nvke-controller-config\"))"
+  },
+  {
+    "label": "auth env on wrong container",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[0].name) = \"sidecar\""
+  },
+  {
+    "label": "controller settings from wrong ConfigMap",
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.configMap.name == \"nvke-controller-config\") | .configMap.name) = \"unrelated\""
+  },
+  {
+    "label": "duplicate controller deployment",
+    "mutation": ".controller += [.controller[] | select(.kind == \"Deployment\")]"
+  },
+  {
+    "label": "missing NKTP operator test hooks",
+    "siteOnly": true,
+    "mutation": ".nktp |= map(select(.metadata.annotations[\"helm.sh/hook\"] != \"test\"))"
+  },
+  {
+    "label": "NKTP operator test Pod uses another published image",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.kind == \"Pod\" and .metadata.name == \"nktp-operator-metrics-test\") | .spec.containers[0].image) = first(.nktp[] | select(.kind == \"OpenTelemetryCollector\") | .spec.image)"
+  },
+  {
+    "label": "NKTP operator manager uses the collector image",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .image) = first(.nktp[] | select(.kind == \"OpenTelemetryCollector\") | .spec.image)"
+  },
+  {
+    "label": "NKTP operator uses another namespace",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .metadata.namespace) = \"other\""
+  },
+  {
+    "label": "NKTP operator collector and target allocator images swapped",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .args) |= map(if startswith(\"--collector-image=\") then sub(\"^--collector-image=\"; \"--target-allocator-image=\") else sub(\"^--target-allocator-image=\"; \"--collector-image=\") end)"
+  },
+  {
+    "label": "NKTP operator collector image argument omitted",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .args) |= map(select(startswith(\"--collector-image=\") | not))"
+  },
+  {
+    "label": "NKTP operator target allocator image argument repeated",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.kind == \"Deployment\" and .metadata.name == \"nktp-operator\") | .spec.template.spec.containers[] | select(.name == \"manager\") | .args) |= (. + map(select(startswith(\"--target-allocator-image=\"))))"
+  },
+  {
+    "label": "collector uses the target allocator image",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.kind == \"OpenTelemetryCollector\" and .metadata.name == \"nktp-daemonset\") | .spec) |= (.image = .targetAllocator.image)"
+  },
+  {
+    "label": "target allocator uses the collector image",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.kind == \"OpenTelemetryCollector\" and .metadata.name == \"nktp-daemonset\") | .spec) |= (.targetAllocator.image = .image)"
+  },
+  {
+    "label": "collector sidecar uses the target allocator image",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.kind == \"OpenTelemetryCollector\" and .metadata.name == \"nktp-daemonset\") | .spec) |= (.initContainers[0].image = .targetAllocator.image)"
+  },
+  {
+    "label": "lost collector",
+    "siteOnly": true,
+    "mutation": ".nktp |= map(select(.metadata.name != \"nktp-gateway-logs\"))"
+  },
+  {
+    "label": "collector without exporter",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-gateway-logs\") | .spec.config.exporters) = {}"
+  },
+  {
+    "label": "collector wrong endpoint",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-gateway-logs\") | .spec.config.exporters.otlp_grpc.endpoint) = \"wrong:4317\""
+  },
+  {
+    "label": "site audit path on unused receiver",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-daemonset\") | .spec.config.receivers) |= (.[\"filelog/kube-api-audit\"] = .[\"file_log/kube-api-audit\"] | .[\"file_log/kube-api-audit\"].include = [\"/hostfs/var/log/kubernetes/audit/audit.log\"])"
+  },
+  {
+    "label": "logs pipeline uses an object instead of a receiver list",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-daemonset\") | .spec.config.service.pipelines.logs.receivers) = {primary: \"file_log/kube-api-audit\"}"
+  },
+  {
+    "label": "audit receiver moved to another logs pipeline",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-daemonset\") | .spec.config.service.pipelines) |= (.logs.receivers -= [\"file_log/kube-api-audit\"] | .[\"logs/other\"].receivers = [\"file_log/kube-api-audit\"])"
+  },
+  {
+    "label": "large-target Prometheus receiver uses chart default body size limit",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-large-target-metrics\") | .spec.config.receivers.prometheus.config.global.body_size_limit) = \"1GiB\""
+  },
+  {
+    "label": "large-target Prometheus receiver disconnected from metrics pipeline",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-large-target-metrics\") | .spec.config.service.pipelines.metrics.receivers) -= [\"prometheus\"]"
+  },
+  {
+    "label": "cluster env moved to other collector",
+    "siteOnly": true,
+    "mutation": "(.nktp[] | select(.metadata.name == \"nktp-watchdog\") | .spec.env) |= map(select(.name != \"K8S_CLUSTER_NAME\")) | (.nktp[] | select(.metadata.name == \"nktp-cluster-events\") | .spec.env) += [{name:\"K8S_CLUSTER_NAME\",value:\"management-site\"}]"
+  },
+  {
+    "label": "duplicate default test hook",
+    "mutation": ".controller_defaults += [.controller_defaults[] | select(.kind == \"Pod\")]"
+  },
+  {
+    "label": "test hook in wrong namespace",
+    "mutation": "(.controller_defaults[] | select(.kind == \"Pod\") | .metadata.namespace) = \"wrong\""
+  }
+]

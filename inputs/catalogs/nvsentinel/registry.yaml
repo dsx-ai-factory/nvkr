@@ -68,7 +68,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -120,7 +120,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -172,7 +172,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -224,7 +224,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -247,7 +247,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   nvsentinel-gpu-health-monitor-dcgm3-image:
     artifactPath: nvkr-output/gpu-health-monitor-dcgm3.oci.tar
@@ -269,7 +269,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   nvsentinel-gpu-health-monitor-dcgm4-image:
     artifactPath: nvkr-output/gpu-health-monitor-dcgm4.oci.tar
@@ -289,7 +289,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   nvsentinel-gpu-reset-image:
     artifactPath: nvkr-output/gpu-reset.oci.tar
@@ -309,7 +309,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   nvsentinel-health-events-analyzer-binary:
     artifactPath: nvkr-output/health-events-analyzer
@@ -358,7 +358,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -410,7 +410,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -462,7 +462,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -514,7 +514,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -566,7 +566,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -618,7 +618,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -641,7 +641,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   nvsentinel-maintenance-notifier-binary:
     artifactPath: nvkr-output/maintenance-notifier
@@ -690,7 +690,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -725,7 +725,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -805,7 +805,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -857,7 +857,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -909,7 +909,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -1043,7 +1043,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -1091,7 +1091,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -1143,7 +1143,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   nvsentinel-preflight-image:
     artifactPath: nvkr-output/preflight.oci.tar
@@ -1164,7 +1164,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -1188,7 +1188,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   nvsentinel-preflight-nccl-loopback-image:
     artifactPath: nvkr-output/preflight-nccl-loopback.oci.tar
@@ -1212,7 +1212,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -1264,7 +1264,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -1300,7 +1300,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvsentinel-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Tag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -1375,7 +1375,7 @@ sources:
       GOTOOLCHAIN=local GOWORK=off go mod vendor
       GOTOOLCHAIN=local GOWORK=off go mod verify
   syft:
-    constraint: 1.51.1
+    constraint: 1.57.2
     repo: https://github.com/anchore/syft
     tool:
       executablePath: syft

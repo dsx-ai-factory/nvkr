@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
@@ -144,7 +145,7 @@ func TestTriggeredSmokeWorkerAdmitsBeforePolicyAndProviderIO(t *testing.T) {
 	if result != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled worker returned output or lost cause")
 	}
-	_, err = RunTriggeredSmokeWorker(nil, "/missing/policy", lifecycle.QualificationRuntimeOptions{}) //nolint:staticcheck // Nil-context refusal is the public contract.
+	_, err = RunTriggeredSmokeWorker(testutil.NilContext(), "/missing/policy", lifecycle.QualificationRuntimeOptions{})
 	requireCode(t, err, e.CodeUsage)
 	if runtime.GOOS != "linux" {
 		_, err = RunTriggeredSmokeWorker(t.Context(), "/missing/policy", lifecycle.QualificationRuntimeOptions{})

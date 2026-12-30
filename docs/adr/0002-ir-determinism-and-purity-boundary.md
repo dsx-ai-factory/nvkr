@@ -1,9 +1,10 @@
 # ADR-02 — IR determinism & the purity boundary
 
 - **Decision status:** Accepted (2026-11-14); the `nix` builder pins in T1 proposed for maintainer review.
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** See [Acceptance evidence](#acceptance-evidence) for the IR/compiler checks and their limits.
+  Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-02 in the consolidated NVKR ADR set.
@@ -33,7 +34,7 @@ Every field lives in exactly one tier:
 - **T1 — inside the Build Digest** (the hashed, compiled graph): resolved logical sources (stable catalog
   source key + commit + tree/content digest + source-date), per-component builder pins (`oci-hermetic` toolchain
   digest; `nix` attribute, target system and pinned derivation path, proposed and not yet implemented: the IR still
-  carries the superseded flake fields, see the ADR-10 reconciliation row), prebuilt content digests and authenticated image-parent
+  carries the superseded flake fields described in ADR-10), prebuilt content digests and authenticated image-parent
   content-selection constraints (ADR-22), the **builder type**, the pinned
   normalization / build-flag environment allowlist, and concrete target platform. A network URL, registry host,
   mirror path, credential reference, or other transport locator is never a T1 field.
@@ -60,6 +61,11 @@ Every field lives in exactly one tier:
   distinct from the catalog's supported-platform admission list. Labels, manifests, archive digests,
   packaging commands, runner routes and registry locations are absent. Each native child continues to use
   unchanged IR v4 identity. Recomputing this vector authenticates no producer execution or evidence.
+- An executable aggregate uses ADR-28's `nvkr.dev/executable-index-build/v1` schema in `nvkr.build`.
+  Each native child selects the same sorted, nonempty component set. Its projection contains only the sorted
+  required platforms and each child's platform, native Build Digest and components. This identity function,
+  executable platform-set admission and lifecycle integration are implemented; ADR-28 records the admitted lanes.
+  File records, OCI bytes and annotations stay outside this projection.
 - A value **derived from a pin**, such as the source-date taken from the pinned commit's committer date, is a
   **deterministic input** and belongs in T1.
 - The **host wall clock, hostname, home directory, host timezone, and kernel** are observations. They are
@@ -172,8 +178,7 @@ exact producer references, forbidden copied execution settings, and unchanged Bu
 requirements change. These are contract checks, not provider capability evidence.
 
 The focused IR migration tests also cover concrete targets, exact producer membership, strict
-legacy-field rejection and the distinct `nvkr.build` family. Repository checks are recorded in reconciliation.
-Remaining external acceptance requires:
+legacy-field rejection and the distinct `nvkr.build` family. Remaining external acceptance requires:
 
 1. negative tests showing one-byte/tree/revision substitution through an authenticated mirror fails before build;
    and

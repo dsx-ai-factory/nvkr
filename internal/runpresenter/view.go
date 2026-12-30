@@ -160,16 +160,26 @@ func (v *View) outputSummary(output progress.Output) (state, stage string, faile
 	}
 	state, stage = "Waiting", output.Stage
 	completed := 0
+	skipped := 0
+	required := len(output.Operations)
 	canceledStage := ""
 	for _, id := range output.Operations {
 		if operation, ok := v.operations[id]; ok {
+			// Skipped downstream steps are not requirements for producing the
+			// output's bytes. Active publication still contributes its progress.
+			if outputFinalization(operation) && operation.State == "skipped" {
+				required--
+				continue
+			}
 			switch operation.State {
 			case "failed":
 				return "Producer failed", operation.Kind + " " + operation.ID, true
 			case "running":
 				state, stage = "Building", operation.Kind+" "+operation.ID
-			case "completed", "cached", "skipped":
+			case "completed", "cached":
 				completed++
+			case "skipped":
+				skipped++
 			case "canceled":
 				canceledStage = operation.ID
 				if state != "Building" {
@@ -184,13 +194,30 @@ func (v *View) outputSummary(output progress.Output) (state, stage string, faile
 		}
 		return "Not retained", "No observation in final Run record", false
 	}
+	if v.snapshot.Status == "partial" && output.State == "required" {
+		return "Skipped", "No observation in final Run record", false
+	}
 	if output.State == "observing" {
 		return "Observing", output.Stage, false
 	}
-	if len(output.Operations) > 0 && completed == len(output.Operations) {
+	if skipped > 0 && state != "Building" {
+		return "Skipped", "Required operations did not run", false
+	}
+	if required > 0 && completed == required {
 		return "Check pending", "Producer finished", false
 	}
 	return state, stage, false
+}
+
+func outputFinalization(operation progress.Operation) bool {
+	switch operation.Kind {
+	case "publish", "sign", "verify-publication", "attest-sboms", "assemble-release":
+		return true
+	case "package":
+		return operation.ID == "package/release"
+	default:
+		return false
+	}
 }
 
 func (v *View) selectedOutput() (progress.Output, bool) {
@@ -776,7 +803,7 @@ func (v *View) tabs(width int) string {
 // truncate Unicode using byte/rune counts or update widgets from producers.
 func (v *View) Draw(screen tcell.Screen, snapshot progress.Snapshot, now time.Time, canceling bool) {
 	v.update(snapshot)
-	if canceling || v.live && (snapshot.Status == "complete" || snapshot.Status == "failed") {
+	if canceling || v.live && (snapshot.Status == "complete" || snapshot.Status == "partial" || snapshot.Status == "failed") {
 		v.dismissConfirmation()
 	}
 	width, height := screen.Size()

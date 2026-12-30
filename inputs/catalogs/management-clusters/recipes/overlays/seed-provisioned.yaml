@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: aicr.run/v1beta1
+kind: RecipeMetadata
+metadata:
+  name: seed-provisioned
+spec:
+  base: nvke-seed
+  mixins:
+  - provider-provisioned
+  criteria:
+    service: nvke-seed
+    platform: provisioned
+  componentRefs: []

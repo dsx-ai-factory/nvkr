@@ -6,18 +6,16 @@
 package derivedoutput
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/google/go-containerregistry/pkg/name"
 )
 
-const InventoryV1 = "aicr-inventory-v1"
-
-var outputName = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
+const InventoryV1 = inventoryidentity.InventoryV1
 
 // Selection is authored alongside an output. Its named siblings must all be
 // ordinary chart or image outputs; another derived output cannot be described.
@@ -39,7 +37,7 @@ func (s Selection) Validate() error {
 	}
 	previous := ""
 	for _, output := range s.Outputs {
-		if len(output) > 128 || !outputName.MatchString(output) || output <= previous {
+		if len(output) > 128 || !inventoryidentity.IsOutputName(output) || output <= previous {
 			return e.New(e.CodeInvalidCatalog, "derived output selections must be canonical, sorted and unique")
 		}
 		previous = output
@@ -126,7 +124,7 @@ func (b Binding) ValidateOutput(output, kind, digest string, components []string
 	if err != nil {
 		return err
 	}
-	if !outputName.MatchString(output) || kind != "bundle-oci" || digest != expected || len(components) != 0 {
+	if !inventoryidentity.IsOutputName(output) || kind != "bundle-oci" || digest != expected || len(components) != 0 {
 		return e.New(e.CodeVerifyFailed, "derived output differs from its publication-bound build")
 	}
 	for _, input := range b.Inputs {

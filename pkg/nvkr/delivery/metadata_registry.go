@@ -178,11 +178,11 @@ func pullSelectedMetadata(ctx context.Context, reference, out string, request Me
 		if err != nil {
 			return err
 		}
-		if o.Output != nil && o.Output.ImageIndex != nil {
+		if hasIndexOutput(o.Output) {
 			// Fetch only the bounded children named by the release binding.
-			// InspectMetadata subsequently matches them to the exact index bytes.
-			for _, native := range o.Output.ImageIndex.Children {
-				descriptor := Descriptor{MediaType: MediaOCIManifest, Digest: native.ManifestDigest, Size: native.Size}
+			// The binding pins bytes, not media types. InspectMetadata matches
+			// each child's native media type to the exact index bytes.
+			for _, descriptor := range outputIndexDescriptors(o.Output) {
 				image, err := manifest(ctx, child.Context(), descriptor)
 				if err != nil {
 					return err

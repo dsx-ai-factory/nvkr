@@ -4,7 +4,6 @@
 package qualificationorigin
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
@@ -16,6 +15,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/boundedzip"
 )
 
 type privateArtifactDownload func(context.Context, cistore.Request, cistore.Locator, string, cistore.Options) error
@@ -25,8 +25,7 @@ type privateArtifactDownload func(context.Context, cistore.Request, cistore.Loca
 // Its returned bytes remain descriptions; downstream signature and membership
 // verification still owns qualification authority.
 func (g *GitHub) resolvePrivateArtifact(ctx context.Context, require func() error, origin Description, name string, archive []byte, maxArchiveBytes int64, limits map[string]int64) (members map[string][]byte, recognized bool, resultErr error) {
-	bounded := &handoffZIPReaderAt{ctx: ctx, reader: bytes.NewReader(archive), metadata: true, remaining: maxQualificationZIPMetadataBytes}
-	reader, err := zip.NewReader(bounded, int64(len(archive)))
+	reader, err := boundedzip.NewReader(ctx, bytes.NewReader(archive), int64(len(archive)), boundedzip.MemberLimitsOnly)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, false, e.Wrap(e.CodeTimeout, ctx.Err(), "private artifact locator decoding canceled")
@@ -45,7 +44,6 @@ func (g *GitHub) resolvePrivateArtifact(ctx context.Context, require func() erro
 	if len(reader.File) != 1 || !reader.File[0].Mode().IsRegular() || reader.File[0].UncompressedSize64 > cistore.MaxLocatorBytes {
 		return nil, true, e.New(e.CodeVerifyFailed, "private artifact requires exactly one bounded regular locator")
 	}
-	bounded.metadata = false
 	input, err := reader.File[0].Open()
 	if err != nil {
 		return nil, true, e.Wrap(e.CodeVerifyFailed, err, "opening private artifact locator")

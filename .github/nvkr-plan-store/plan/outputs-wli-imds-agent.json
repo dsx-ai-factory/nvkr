@@ -1,7 +1,7 @@
 [
   {
     "artifactId": "package/dsx-imds-node-attestor-agent-linux-amd64",
-    "buildDigest": "sha256:5c1584d50c59d7c934c8d929ec7dd6f378ac5833fb03fad5097888b422f3d6db",
+    "buildDigest": "sha256:788e599f56b1731e8fced0cd4c0923bb0607d30614680b2b9a401c705336e639",
     "components": [
       "dsx-imds-node-attestor-agent"
     ],
@@ -10,7 +10,7 @@
   },
   {
     "artifactId": "package/dsx-imds-node-attestor-agent-linux-arm64",
-    "buildDigest": "sha256:1969c767bff3810133e03cb65aa36487c038188857a950ef01a97980d458fafc",
+    "buildDigest": "sha256:9e0132569a7700c957d10ffc4826d77f35305e1703bf719447da9428e7813757",
     "components": [
       "dsx-imds-node-attestor-agent"
     ],

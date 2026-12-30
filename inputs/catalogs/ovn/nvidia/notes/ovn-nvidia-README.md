@@ -73,8 +73,9 @@ Pinned DSX OVN Git source
 
 The chart package installs under `/etc/dgx/ovn-kubernetes`. Its `values-nke.yaml`
 overrides all images used by the enabled control-plane/single-node-zone subcharts
-to the locally built image, skips the chart's Kubernetes lookup and does not
-require an NVCR pull secret. The pinned chart no longer ships `values-nke.yaml` or
+to the locally built image and does not require an NVCR pull secret. The chart
+looks up the kube-dns Service at install time, so an offline render such as
+`helm template` must set `global.corednsClusterIP`. The pinned chart no longer ships `values-nke.yaml` or
 `values-images.yaml`, so this one generated file carries both the NKE settings and
 the image bindings. Cluster API address and pod CIDR remain deployment
 inputs. Optional OVS-node, identity and DPU subcharts remain disabled; enabling
@@ -265,6 +266,17 @@ generated values, package control files and installer constants. Commit-only pin
 metadata and still check the chart version. Installer-time shell expressions remain deferred. A local BuildKit argument fixture checks
 both architectures and the explicit source epoch without building an image.
 Ordinary public-source CI runs only these credential-free contracts.
+With `helm` on PATH, the default suite also runs `TestNVKEOVNIsolatedRealChart`
+against complete vendored charts from both pinned OVN sources, offline. It runs
+the compiled chart and Debian packaging commands with the existing packaging
+fixture, then checks the real Helm render with the agent's values ordering:
+two worker-only control-plane replicas, required pod anti-affinity and the exact
+built image. The fork must also render its control-plane PDB; upstream 1.4.0
+has no such PDB. Missing Helm produces an explicit skip. Fixture provenance,
+pin-update rules and the byte-for-byte template drift check are documented in
+[the chart fixtures](../../../../../pkg/nvkr/buildgraph/testdata/ovn-charts/README.md).
+This does not establish a real Debian build, OS bake or isolated-cluster runtime
+acceptance.
 The opt-in `TestOVNForkHelmDigestRendering` accepts
 `NVKR_OVN_CHART_DIRECTORY=/path/to/pinned-fork/charts/ovn-kubernetes`. It renders
 the actual unchanged subchart templates against a controlled digest for two

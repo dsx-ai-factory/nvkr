@@ -21,8 +21,9 @@ const githubRuntimeInputDirectory = ".nvkr/runtime-inputs"
 
 const githubRuntimeExportDirectory = ".nvkr/runtime-export"
 
-// StageGitHubRuntimeInputs prepares the two-file same-Run carrier. Its Plan is
-// packed canonical wire data; the manifest describes the reconstructed bundle.
+// StageGitHubRuntimeInputs prepares the two-file same-Run carrier. Its compact
+// Plan expands to canonical Plan bytes; the manifest describes the
+// reconstructed bundle.
 func StageGitHubRuntimeInputs(ctx context.Context, plan *Plan, root string) error {
 	bundle, err := checkedGitHubRuntimeInputs(ctx, plan, root)
 	if err != nil {
@@ -32,7 +33,7 @@ func StageGitHubRuntimeInputs(ctx context.Context, plan *Plan, root string) erro
 	if err != nil {
 		return err
 	}
-	packed, err := canonical.Marshal(plan)
+	packed, err := marshalPlanCarrier(ctx, plan)
 	if err != nil {
 		return err
 	}
@@ -89,11 +90,11 @@ func installGitHubRuntimeInputs(ctx context.Context, baseline *Plan, root string
 	if err != nil {
 		return err
 	}
-	var fresh Plan
-	if err := canonical.UnmarshalExact(staged["plan.json"], &fresh); err != nil {
-		return e.Wrap(e.CodePipelineDrift, err, "decoding staged runtime Plan")
+	fresh, _, err := decodePackedPlan(ctx, staged["plan.json"])
+	if err != nil {
+		return err
 	}
-	if err := admitGitHubRuntimeInputs(ctx, &fresh, root); err != nil {
+	if err := admitGitHubRuntimeInputs(ctx, fresh, root); err != nil {
 		return err
 	}
 	if fresh.Environment.GitHubRuntimeSource != nil && fresh.RuntimeSourceCommit == "" {
@@ -105,10 +106,10 @@ func installGitHubRuntimeInputs(ctx context.Context, baseline *Plan, root string
 	if fresh.EnvironmentDigest != baseline.EnvironmentDigest || fresh.DefinitionPath != baseline.DefinitionPath || fresh.EnvironmentPath != baseline.EnvironmentPath {
 		return e.New(e.CodePipelineDrift, "staged runtime inputs change the selected namespace, Environment or authored paths")
 	}
-	if err := checkGitHubRuntimeAuthoredInputs(ctx, &fresh, root); err != nil {
+	if err := checkGitHubRuntimeAuthoredInputs(ctx, fresh, root); err != nil {
 		return err
 	}
-	bundle, err := RenderGitHub(ctx, &fresh)
+	bundle, err := RenderGitHub(ctx, fresh)
 	if err != nil {
 		return err
 	}
@@ -116,30 +117,26 @@ func installGitHubRuntimeInputs(ctx context.Context, baseline *Plan, root string
 	if err != nil {
 		return err
 	}
-	packed, err := canonical.Marshal(&fresh)
-	if err != nil {
-		return err
-	}
-	expected := map[string][]byte{"plan.json": packed, "manifest.json": manifest}
-	for _, name := range []string{"plan.json", "manifest.json"} {
-		if !bytes.Equal(staged[name], expected[name]) {
-			return e.New(e.CodePipelineDrift, "staged runtime input %s differs from the complete generated bundle", name)
-		}
+	// The decoder already requires exact canonical carrier or legacy Plan bytes.
+	if !bytes.Equal(staged["manifest.json"], manifest) {
+		return e.New(e.CodePipelineDrift, "staged runtime input manifest.json differs from the complete generated bundle")
 	}
 	// Reuse the admitted baseline and rendered candidate. The generated-file owner
 	// still checks replacements and publishes the manifest last. No staged pathname
 	// is moved over an existing member.
-	if err := prepareGitHubRuntimeBundle(ctx, baseline, &fresh, baselineBundle, bundle, root, false); err != nil {
+	if err := prepareGitHubRuntimeBundle(ctx, baseline, fresh, baselineBundle, bundle, root, false); err != nil {
 		return err
 	}
-	if err := checkGitHubRuntimeInputBindings(ctx, &fresh, root); err != nil {
+	if err := checkGitHubRuntimeInputBindings(ctx, fresh, root); err != nil {
 		return err
 	}
 	return CheckGeneratedBundle(ctx, root, bundle)
 }
 
-// Read only this namespace. Loading authenticates its frozen Plan objects; the
-// remaining manifest members are checked here without projecting a workflow.
+// Read only this namespace. Loading admits its frozen Plan objects. Remaining
+// members retain legacy hash and content-address checks. Path-only fixed members
+// are compared with the rendered candidate before installation, without a second
+// baseline projection.
 func readGitHubRuntimeBaseline(ctx context.Context, baseline *Plan, root string) (*GeneratedBundle, error) {
 	layout := githubLayoutFor(baseline)
 	saved, err := LoadPlanContext(ctx, filepath.Join(root, layout.planPath))
@@ -179,7 +176,8 @@ func readGitHubRuntimeBaseline(ctx context.Context, baseline *Plan, root string)
 			return nil, e.Wrap(e.CodePipelineDrift, err, "reading runtime baseline member")
 		}
 		total += int64(len(raw))
-		if total > maxPlanTreeBytes || pipeline.FileDigest(raw) != member.SHA256 {
+		if total > maxPlanTreeBytes || (member.SHA256 != "" && pipeline.FileDigest(raw) != member.SHA256) ||
+			(isPlanStorePath(member.Path) && !planStoreMatches(member.Path, raw)) {
 			return nil, e.New(e.CodePipelineDrift, "runtime baseline member %q differs from its manifest", member.Path)
 		}
 		bundle.Files[member.Path] = raw

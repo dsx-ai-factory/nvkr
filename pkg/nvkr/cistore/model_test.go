@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
@@ -94,6 +95,6 @@ func TestRequestAndCredentialAdmission(t *testing.T) {
 	}
 	_, _, _, err := admit(t.Context(), testRequest, Options{})
 	assertCode(t, err, e.CodeTrustPolicyMissing)
-	_, _, _, err = admit(nil, testRequest, testOptions) //nolint:staticcheck // Exercise the public nil-context admission boundary.
+	_, _, _, err = admit(testutil.NilContext(), testRequest, testOptions)
 	assertCode(t, err, e.CodeUsage)
 }

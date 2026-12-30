@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
 // Pinned-tool output forms (ADR-27 §5). They are valid only for builderType
@@ -30,10 +31,11 @@ var (
 	// pinnedToolExecutorEnv names are fixed by the executor (ADR-27 §3); a literal
 	// producer variable cannot redefine them.
 	pinnedToolExecutorEnv = map[string]bool{"HOME": true, "TMPDIR": true, "TZ": true, "LC_ALL": true}
+	pinnedToolSelector    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`)
 	pinnedToolEnvName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	// A token consumes a quoted string whole, so a binding may contain "}}".
 	pinnedToolToken    = regexp.MustCompile(`\{\{(?:[^"]|"(?:[^"\\]|\\.)*")*?\}\}`)
-	pinnedToolMaterial = regexp.MustCompile(`^\{\{\.Material ("(?:[^"\\]|\\.)*")\}\}$`)
+	pinnedToolMaterial = regexp.MustCompile(`^\{\{\.(Material|File) ("(?:[^"\\]|\\.)*")\}\}$`)
 )
 
 // ToolArgValues supplies the sandbox values a pinned-tool argument vector's typed
@@ -42,6 +44,7 @@ type ToolArgValues struct {
 	Output   string
 	Arch     string
 	Material func(binding string) (string, error)
+	File     func(name string) (string, error)
 }
 
 // RenderToolArgs is the single token grammar for pinned-tool arguments (ADR-27 §1):
@@ -67,12 +70,20 @@ func RenderToolArgs(args []string, values ToolArgValues) ([]string, error) {
 				renderErr = e.New(e.CodeInvalidCatalog, "toolArgs[%d] uses unknown template %q", index, token)
 				return ""
 			}
-			binding, err := strconv.Unquote(match[1])
+			binding, err := strconv.Unquote(match[2])
 			if err != nil {
-				renderErr = e.Wrap(e.CodeInvalidCatalog, err, "toolArgs[%d] material binding %s", index, match[1])
+				renderErr = e.Wrap(e.CodeInvalidCatalog, err, "toolArgs[%d] material binding %s", index, match[2])
 				return ""
 			}
-			path, err := values.Material(binding)
+			resolve := values.Material
+			if match[1] == "File" {
+				resolve = values.File
+			}
+			if resolve == nil {
+				renderErr = e.New(e.CodeInvalidCatalog, "unsupported %s token", match[1])
+				return ""
+			}
+			path, err := resolve(binding)
 			if err != nil {
 				renderErr = err
 				return ""
@@ -116,18 +127,25 @@ func resolvePinnedTool(name string, raw rawComponent, sources map[string]Source,
 	if err := checkToolPin(src.Tool, pin); err != nil {
 		return c, e.Wrap(e.CodeUnpinnedSource, err, "pinned-tool component %q tool %q", name, raw.Tool)
 	}
-	if len(raw.Platforms) != 1 {
-		return c, e.New(e.CodeEngineCapability, "pinned-tool component %q requires one platform", name)
+	c.Tool = raw.Tool
+	for _, platform := range raw.Platforms {
+		tool, err := selectToolPin(pin, platform)
+		if err != nil {
+			return c, err
+		}
+		if len(raw.Platforms) == 1 {
+			c.ToolExecutable = &tool
+		} else {
+			c.ToolExecutables = append(c.ToolExecutables, tool)
+		}
 	}
-	tool, err := selectToolPin(pin, raw.Platforms[0])
-	if err != nil {
+	if err := validatePinnedToolPlatforms(name, c); err != nil {
 		return c, err
 	}
-	c.Tool = raw.Tool
-	c.ToolExecutable = &tool
 	c.ToolArgs = slices.Clone(raw.ToolArgs)
 	c.ToolEnv = cloneStringMap(raw.ToolEnv)
 	c.ToolchainImage = raw.ToolchainImage
+	c.ToolchainTool = raw.ToolchainTool
 	c.Tag = pin.Tag
 	return c, nil
 }
@@ -145,31 +163,27 @@ func validatePinnedTool(name string, c Component) error {
 		len(c.VendorCommand) != 0 || len(c.Patches) != 0 || len(c.VersionStamp) != 0 || len(c.ToolchainImages) != 0 ||
 		c.Repo != "" || c.Commit != "" || c.TreeHash != "" || c.SourceDate != 0 {
 		return e.New(e.CodeInvalidCatalog,
-			"pinned-tool component %q may declare only tool, toolArgs, toolEnv, materials, toolchainImage, platforms, outputType and artifactPath", name)
+			"pinned-tool component %q may declare only tool, toolArgs, toolEnv, files, materials, toolchainImage, platforms, outputType and artifactPath", name)
 	}
 	if c.BuildRequirements != nil {
 		if err := c.BuildRequirements.Validate(); err != nil {
 			return e.Wrap(e.CodeInvalidCatalog, err, "pinned-tool component %q has invalid buildRequirements", name)
 		}
 	}
-	if c.Tool == "" || c.ToolExecutable == nil {
-		return e.New(e.CodeUnpinnedSource, "pinned-tool component %q has no resolved tool pin", name)
+	if err := validatePinnedToolPlatforms(name, c); err != nil {
+		return err
 	}
-	if err := validateToolPin(*c.ToolExecutable); err != nil {
-		return e.Wrap(e.CodeUnpinnedSource, err, "pinned-tool component %q tool %q", name, c.Tool)
-	}
-	toolPlatform := c.ToolExecutable.Platform
-	if !strings.HasPrefix(toolPlatform, "linux/") || len(c.Platforms) != 1 || c.Platforms[0] != toolPlatform {
-		return e.New(e.CodeEngineCapability,
-			"pinned-tool component %q: tool platform %q must equal its single target platform %v", name, toolPlatform, c.Platforms)
-	}
-	if c.ToolchainImage == "" {
+	if c.ToolchainTool != "" {
+		if !pinnedToolSelector.MatchString(c.ToolchainTool) || c.ToolchainImage != "" {
+			return e.New(e.CodeInvalidCatalog, "pinned-tool component %q requires one canonical internal tool selector and no toolchainImage", name)
+		}
+	} else if c.ToolchainImage == "" {
 		return e.New(e.CodeTagToolchain, "pinned-tool component %q requires a digest-pinned toolchainImage", name)
 	}
 	if err := checkOCIRefScheme(name, "toolchain", c.ToolchainImage); err != nil {
 		return err
 	}
-	if !digestPinned.MatchString(c.ToolchainImage) || !strings.Contains(c.ToolchainImage, "@sha256:") {
+	if c.ToolchainTool == "" && (!digestPinned.MatchString(c.ToolchainImage) || !strings.Contains(c.ToolchainImage, "@sha256:")) {
 		return e.New(e.CodeTagToolchain, "pinned-tool component %q toolchain %q is not pinned by name@sha256: digest", name, c.ToolchainImage)
 	}
 	switch c.OutputType {
@@ -191,7 +205,7 @@ func validatePinnedTool(name string, c Component) error {
 	if err := validateMaterialBindings(name, c); err != nil {
 		return err
 	}
-	return validateToolArgs(name, c.ToolArgs, c.Materials)
+	return validateToolArgs(name, c.ToolArgs, c.Materials, c.Files)
 }
 
 func validToolOutputName(name string) bool {
@@ -220,7 +234,10 @@ func validateToolEnv(name string, env map[string]string) error {
 
 // validateToolArgs checks the token grammar with sentinel values and requires every
 // material binding to be named by at least one token, and every token to name one.
-func validateToolArgs(name string, args []string, materials map[string]string) error {
+func validateToolArgs(name string, args []string, materials map[string]string, files []material.FileTree) error {
+	if err := material.ValidateFileDestinations(files, sortedStringKeys(materials)); err != nil {
+		return err
+	}
 	if len(args) > maxPinnedToolArgs {
 		return e.New(e.CodeInvalidCatalog, "pinned-tool component %q declares too many toolArgs", name)
 	}
@@ -230,7 +247,21 @@ func validateToolArgs(name string, args []string, materials map[string]string) e
 		}
 	}
 	used := make(map[string]bool, len(materials))
-	_, err := RenderToolArgs(args, ToolArgValues{Output: "/output", Arch: "arch", Material: func(binding string) (string, error) {
+	_, err := RenderToolArgs(args, ToolArgValues{Output: "/output", Arch: "arch", File: func(name string) (string, error) {
+		for _, tree := range files {
+			if tree.Path == name {
+				if tree.Entries[0].Directory {
+					for binding := range materials {
+						if strings.HasPrefix(binding, name+"/") {
+							used[binding] = true
+						}
+					}
+				}
+				return "/files/" + name, nil
+			}
+		}
+		return "", e.New(e.CodeInvalidCatalog, "undeclared File token %q", name)
+	}, Material: func(binding string) (string, error) {
 		if _, ok := materials[binding]; !ok {
 			return "", e.New(e.CodeInvalidCatalog, "toolArgs name undeclared material %q", binding)
 		}

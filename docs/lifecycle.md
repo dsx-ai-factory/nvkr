@@ -3,12 +3,30 @@
 This reference covers output completeness, immutable attempts, release verification and SDK use.
 Start with the [quickstart](quickstart.md#build-only-the-cli) for CLI setup and the [concept reference](user-concepts.md)
 for the six public objects. [ADR-17](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0017-cli-sdk-foundation-and-package-topology.md) owns the
-lifecycle contract; [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md) owns current implementation and evidence.
+lifecycle contract.
+
+## Read the shared vocabulary
+
+The [domain vocabulary](https://github.com/dsx-ai-factory/nvkr/blob/main/CONTEXT.md#shared-vocabulary)
+defines qualified uses of profile, catalog and bundle, pairs Definition formats with internal Plan
+package kinds, and separates a producer's build-network request from Environment admission.
+For example, an `executable` Definition output is a `binary-bundle` in a Plan. A component's output type
+is a separate producer property; `catalog list --output-type` filters that property.
+
+Run work can be organized into four conceptual stages. Plan resolves and inspects inputs; Execute
+generates provider files or runs a local attempt; Evidence checks artifacts and runs the admitted qualification workflow; Records lists
+and inspects attempts. These stages organize the Run object without adding lifecycle objects.
+
+Use the public evidence lane when describing a claim. A publication root's `qualification: diagnostic`
+can accompany pipeline-attested verification; the field alone does not decide consumer acceptance.
+Acquired producer mode describes pinned prebuilt bytes, while internal IR and provenance retain their
+existing terms and identities. The domain vocabulary owns these distinctions.
 
 ## Declare outputs
 
-A Definition declares named outputs. Each output selects exact catalog components and a concrete target
-platform. Catalog components own reusable build or acquisition
+A Definition declares named outputs. List each name once, in ascending byte order of the name;
+validation rejects a repeated or out-of-order name. Each output selects exact catalog
+components and a concrete target platform. Catalog components own reusable build or acquisition
 instructions. The compiler derives a closed, pinned build graph for each output and derives its packaging,
 publication route, and evidence requirements from the output and selected Environment.
 
@@ -69,7 +87,7 @@ an absolute checkout root and catalog path. Relative destinations are resolved u
 Outside-root destinations and catalogs are refused before YAML is emitted. Later Run preparation still
 confines captured inputs to its root; moving the Definition alone requires updating its relative references.
 
-The default format is `executable`. Use `--format` for another supported single-platform output:
+The default format is `executable`. Use `--output-format` for another supported single-platform output (`--format` remains a deprecated alias):
 
 | Format | Explicit selection and example |
 |---|---|
@@ -176,16 +194,90 @@ bin/nvkr run local \
   --attempt review-001 --dry-run
 ```
 
-The dry-run remains pending with no observed outputs. Actual execution uses an explicit attempt name under the
+Input preparation authenticates catalog pin sets and may fetch sources and create temporary Git stores.
+[Offline preparation](https://github.com/dsx-ai-factory/nvkr/issues/841) is deferred; saved pin metadata alone
+does not replace source authentication. The preview remains pending with no observed outputs.
+Actual execution uses an explicit attempt name under the
 selected attempts root; the default root is `.nvkr/runs`. The attempts root must be a clean repository-relative
-path under `.nvkr`. Publication is a separately enabled operation. The
-implementation record distinguishes contract tests from external execution.
+path under `.nvkr`. Publication is a separately enabled operation.
 
 A local `debian-package` output is retained as a read-only archive at
 `<attempts-root>/<attempt>/outputs/<output-name>.deb`. The plain result prints its
 location as `package:` separately from the Artifact's transport reference, which
 stays empty. The local archive remains unqualified and supplies no installation,
 signing or publication proof. Dry-runs retain no package and print no package path.
+
+### Run this host's native operations
+
+On Linux amd64 or arm64, use `--native-only` to check the operations your host can execute from a
+multi-platform Definition. Keep both platforms in the Definition and use the same local-compatible Environment
+when comparing with `run plan`. NVKR validates the full Plan and preserves its digest and required outputs;
+only execution is narrowed. Cross-target producers are selected by their execution platform, not their output platform.
+
+If the hosted Environment selects `githubCarrier: platform-token-v1`, use a local Environment without
+`githubCarrier` for the comparison, preview and local `--native-only` execution.
+That local Environment has a different identity, so its Plan digest differs from the hosted Plan's.
+
+Before previewing, configure the Environment's `utilityContainers` map for every output platform and its
+default `utilityPlatform`. Each value is a digest-pinned utility image; the default entry must match
+`utilityContainer`. This keeps per-output observation, SBOM and packaging on their output's platform.
+Aggregate packages use the default `utilityPlatform`. With only one utility platform, another host may build
+bytes but skip the operations needed to observe that output. See the
+[utility-platform contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md#3-helper-owned-isolation-and-narrowly-admitted-native-arc-disks).
+
+From the repository containing your `definition.yaml` and `environment.yaml`, preview the selection:
+
+```sh
+nvkr run local --definition definition.yaml --environment environment.yaml \
+  --attempt native-preview --native-only --dry-run --ui=plain
+```
+
+The preview lists every operation as run or skipped, with its class and reason. Native operations have the
+host's execution platform or require none. Foreign operations name their required platform; blocked operations
+name a skipped dependency. Publication operations are always skipped. Dry-run creates no attempt and leaves
+the descriptive status `pending`; it proves neither runtime availability nor successful production.
+
+Repeat the preview after changing the Definition or Environment, including utility routing.
+
+After reviewing the preview, execute with a fresh attempt name and the ordinary local prerequisites.
+A CGO-enabled CLI compiles an execution helper for selected native utility operations. From a separate input
+repository, pass `--runner-source /path/to/nvkr` to select the NVKR source checkout and make its required Go
+compiler available. The default runner source is the current directory.
+
+```sh
+nvkr run local --definition definition.yaml --environment environment.yaml \
+  --attempt native-build-001 --native-only --ui=plain
+```
+
+The command returns 0 when the selected work, recording and cleanup succeed. The Run is `partial` on the
+`unqualified-local-execution` lane, even if all named outputs were observed. Its summary gives the host
+platform, counts of native, foreign, blocked and publication operations, and outputs labeled `not produced`.
+This label means the output was not observed; its producer may still have built bytes. The record
+retains the full expected output set and skipped operations sorted by ID. Add `--format json` for the descriptive
+`nativeSelection` metadata alongside the usual status and output membership.
+
+A missing aggregate child prevents completion of the index and any package that needs it. A dependent
+operation assigned to a foreign platform is classified `foreign`; an otherwise eligible dependent is
+`blocked`. Successful child builds alone do not produce the declared index.
+`--native-only` keeps each producer's declared toolchain or Run-built runtime
+on its declared platform and introduces neither runtime substitution nor emulation. A foreign Run-built
+runtime and its consumers are skipped. With an explicit Environment, skipped runtimes do not impose host or
+Docker requirements on the selected work.
+
+Without `--environment`, the built-in Environment uses Docker and checks every runtime's format and consumers
+before selecting native work. Host compatibility is checked after selection. Full Definition validation applies
+with either Environment; native selection cannot bypass it.
+
+`--native-only` refuses `--publish`, non-Linux hosts, VM builds, disk outputs and selections without a native
+producer before reserving an attempt. Fetching sources or downloading tools alone is insufficient. A selected
+operation failure still fails the Run. A retained partial Run has no content subject and cannot pass release,
+qualification or validation paths that require `complete`. Separate hosts' partial Runs cannot be joined or
+resumed. Use a hosted Run to build and assemble the full platform set. Older NVKR binaries reject the new
+`partial` status. Without the flag, execution and completion rules are unchanged. Linux foreign-platform
+refusals suggest `--native-only` when the Plan admits a native selection on that host.
+
+The [native selection contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
+states the contract-test coverage and remaining external acceptance work.
 
 ### Choose local Run presentation
 
@@ -227,7 +319,7 @@ Cancellation waits for owned work to stop. Esc otherwise navigates. The dashboar
 has no force-exit or implicit deployment cleanup action. A successful or failed
 command restores the terminal and returns to the shell with its original owning
 outcome; a reporting failure can separately
-fail the command. A complete retained Run with incomplete cleanup keeps its
+fail the command. A complete or partial retained Run with incomplete cleanup keeps its
 observed outputs while returning the coded failure.
 
 While the dashboard is open, a shared memory buffer retains the last 128 KiB of
@@ -239,12 +331,42 @@ identifies truncation. Raw producer text never enters the safe dashboard panes.
 This failure replay does not create a durable general-purpose log; successful
 Run output is not replayed. Existing Packer diagnostic retention is separate.
 
-`run local --json` emits one deterministic, safe final-result document on stdout
-under `nvkr.dev/local-run-result/v1`. It includes frozen required outputs, observed
-membership, status, lane, code, exit status and record/cleanup availability.
+The encoding selector accepts `--format text` (the default) and `--format json`.
+The deprecated `--json` and `--json=false` forms remain accepted for two minor releases;
+notices go to stderr. Do not combine the old and new selectors.
+
+`run local --format json` emits one deterministic, safe final-result document on stdout
+under `nvkr.dev/local-run-result/v1`. Invalid flags, arguments or presentation choices can fail
+before that document is available. Native-only admission rejects `--publish` and hosts other than
+`linux/amd64` or `linux/arm64` before preparing inputs. VM/disk and no-native-producer refusals require
+the prepared Plan.
+
+The JSON result distinguishes these failure stages:
+
+- Native-only option or host refusals and input-preparation failures emit `status: not-started`.
+  The result omits `attempt`, `planDigest` and `nativeSelection`; `requiredOutputs` and
+  `observedOutputs` are empty arrays.
+- If a Plan is prepared but execution returns no Run, the result uses `status: unavailable`.
+  This includes Plan-dependent native-only admission refusals. It contains the requested `attempt`,
+  `planDigest` and frozen `requiredOutputs`, with empty `observedOutputs` and no `nativeSelection`.
+  The attempt name does not establish that an attempt was reserved or recorded.
+
+Both cases omit `lane` and have `recordAvailable: false` and `cleanupIncomplete: false`.
+Every result includes `exitCode` for the command exit status; failures also set `failureCode` to the coded error.
+Capability refusals use `failureCode: NVKR-E-ENGINE-CAPABILITY`.
+A returned Run's result retains the prepared `attempt`, `planDigest` and `requiredOutputs`, alongside its
+status, lane, observed membership and record availability. The command sets `cleanupIncomplete: true`
+when execution returns an error alongside a retained `complete` or `partial` Run. The result also has a nonzero
+`exitCode` and a `failureCode`. Otherwise, `cleanupIncomplete` is false.
+Partial native-only results, native-only previews and failed native-only Runs that retain a captured selection
+also include the selected platform, native operation count and sorted skipped operations with their classes
+and reasons.
+A failed Run retains the selection only when NVKR reads the selection from the completed native execution
+and successfully records the failed Run. The JSON result omits the selection when a selected operation fails
+or the failed Run cannot be recorded.
 Producer diagnostics go to stderr. It omits private paths, transport references
 and raw failure messages; it is a description, not a resumable Run or verification
-receipt. Existing `run plan --json` still emits exact canonical Plan bytes.
+receipt. Existing `run plan --format json` still emits exact canonical Plan bytes.
 
 Auto presentation stays plain for `--dry-run`. Explicit `--dry-run --ui=tui` first
 admits the normal dry-run, then opens a static read-only view; it executes no
@@ -260,8 +382,9 @@ local Run default described above, commands default to `--ui=plain` and keep the
 existing text, canonical JSON or diagram output. On commands with a result
 browser, `--ui=auto` selects it when the terminal is eligible. Explicit JSON or Mermaid output
 and `--ui=tui` are incompatible and fail before input, network or write work.
-`validate`, `run check-artifacts`, `run qualify` and `run qualify-local` retain canonical machine-readable diagnostics and do not offer
-presentation flags.
+`test`, `run check-artifacts`, `run qualify` and `run qualify-local` also accept presentation flags.
+Their result views show completion status without raw diagnostics or private paths. Use `--ui=plain`
+(the default) for their complete canonical JSON diagnostics.
 
 ```sh
 bin/nvkr definition inspect --definition docs/examples/nvke-module-tags/definition.yaml --ui=tui
@@ -327,7 +450,7 @@ represent executed producers or human usability acceptance.
 
 ```sh
 bin/nvkr run list --attempts-root .nvkr/runs
-bin/nvkr run list --attempts-root .nvkr/runs --json
+bin/nvkr run list --attempts-root .nvkr/runs --format json
 ```
 
 Listing reads the attempt directories directly under one attempts root, ordered by attempt name, through the
@@ -343,7 +466,7 @@ lists nothing; a missing root, or one with more than 1024 entries, fails before 
 
 ```sh
 bin/nvkr run inspect --record .nvkr/runs/build-001/lifecycle.json
-bin/nvkr run inspect --record .nvkr/runs/build-001/lifecycle.json --json
+bin/nvkr run inspect --record .nvkr/runs/build-001/lifecycle.json --format json
 bin/nvkr run inspect --record .nvkr/runs/build-001/lifecycle.json --ui=tui
 ```
 
@@ -392,10 +515,10 @@ an unavailable stronger scope never falls back to weaker verification.
 
 For disk outputs, `VerificationPolicy.minimumDiskEvidence` is included in the policy digest. Pipeline-attested
 verification defaults to `build-provenance-v1`, accepting signed producer/material evidence without an inspected
-disk inventory. Use `--minimum-disk-evidence packages` to require installed-package inventory,
-or `strict` to require full content/material reconciliation. The SDK exposes `DiskEvidenceStrict`,
-`DiskEvidencePackages` and `DiskEvidenceBuildProvenance`. Qualified verification defaults to strict
-and cannot opt into either weaker mode. Authenticity enforces the same minimum against signed evidence
+disk inventory. Use `--minimum-disk-evidence guest-inventory-v1` to require the pinned
+offline guest inventory bound to the final QCOW2. The SDK exposes `DiskEvidenceGuestInventory`
+and `DiskEvidenceBuildProvenance`. The former strict and package-only modes are
+retired; qualified disk publication remains unavailable. Authenticity enforces the same minimum against signed evidence
 and metadata; it does not inspect or re-hash the disk.
 
 The CLI expresses build-evidence acceptance as `--scope artifact-publication`. On Linux, with a pinned cosign
@@ -405,7 +528,7 @@ executable and an existing signed publication in a public registry, the consumer
 bin/nvkr release verify \
   --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --identity-regexp "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --anonymous
 ```
@@ -416,7 +539,7 @@ To authenticate release evidence without downloading artifact payloads, change t
 bin/nvkr release verify \
   --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope authenticity \
-  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --identity-regexp "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --anonymous
 ```
@@ -433,7 +556,7 @@ exact authored and compiled inputs under `artifact-publication` by supplying all
 bin/nvkr release verify \
   --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --identity-regexp "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --definition definition.yaml --environment environment.yaml --plan plan.json \
   --anonymous
@@ -532,8 +655,11 @@ attempt and an independently selected trust policy:
 ```sh
 nvkr run check-artifacts \
   --run https://github.com/OWNER/REPO/actions/runs/ID/attempts/N \
-  --policy qualification.yaml
+  --qualification-policy qualification.yaml
 ```
+
+The three visible qualification commands use `--qualification-policy`. The deprecated `--policy`
+alias remains accepted for two minor releases and emits a notice on stderr.
 
 Replace `OWNER/REPO`, `ID` and `N` with the intended Run and attempt. An attempt is mandatory; the command
 never selects the latest retry implicitly. Configure the trusted producer and verifier once in
@@ -611,8 +737,10 @@ pin and other artifact checks keep their actual results. This extra diagnostic a
 source-admission failure. Successful reports retain the six artifact checks above. Always inspect the
 returned error or command exit status; diagnostic data alone never proves receipt issuance.
 Payload digests remain distinct from OCI delivery-container subjects. Disk results derive their scope
-from the authenticated evidence mode: producer-only, installed packages without file-integrity/material
-reconciliation, or strict content/material reconciliation. The report does not perform new disk inspection.
+from the authenticated evidence mode: build provenance, or producer guest inventory bound to the final
+QCOW2 digest. Neither mode claims independent final-filesystem or content/material reconciliation.
+The report does not perform new disk inspection. Current verification refuses historical installed/strict
+disk modes rather than relabeling them; see [SDK migration](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0017-cli-sdk-foundation-and-package-topology.md).
 
 An incomplete evidence traversal is labeled as a failure of the complete publication in every output's
 signed-evidence diagnostic. Output-specific signature failures remain visible alongside that global failure;
@@ -639,15 +767,13 @@ checks remain required. The maintained candidate needs no new upstream component
 Delivered-tool smoke still requires the complete native worker results described below. An A receipt alone
 cannot sign evidence or authorize release. Local tests do not establish real hosted signing or complete-set
 consumer acceptance.
-[Reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#m3-mvp-scope-and-acceptance-boundary) records contract coverage and
-the outstanding hosted signing, exact-input candidate and consumer acceptance evidence.
 
 ## Publish qualification evidence
 
 Hosted qualification uses one command:
 
 ```sh
-nvkr run qualify --policy qualification.yaml
+nvkr run qualify --qualification-policy qualification.yaml
 ```
 
 The generated workflow supplies its environment and credentials. The command discovers its source only
@@ -658,7 +784,7 @@ A manually dispatched qualifier or the source build's own identity is rejected.
 The generated production qualifier adds `--issue-manifest`:
 
 ```sh
-nvkr run qualify --policy qualification.yaml --issue-manifest
+nvkr run qualify --qualification-policy qualification.yaml --issue-manifest
 ```
 
 This keeps the live artifact-check receipt through complete qualification publication and manifest
@@ -673,13 +799,12 @@ the manifest, its digest and subject. A manifest failure returns a nonzero exit 
 qualification diagnostics, including a successful qualification whose later manifest step failed. Earlier
 attachments may remain; failure does not imply rollback. Without the option, the command retains its
 qualification-only output shape. Neither mode creates a release tag, moves a channel, issues qualified-lane
-clearance or establishes full-release consumer acceptance. Hosted OIDC and registry acceptance remain
-subject to the evidence recorded in reconciliation.
+clearance or establishes full-release consumer acceptance.
 
 The generated production qualifier also records each attempt's qualification outcome with `--out`:
 
 ```sh
-nvkr run qualify --policy qualification.yaml --issue-manifest \
+nvkr run qualify --qualification-policy qualification.yaml --issue-manifest \
   --out ".nvkr/qualification-outcome/outcome-${GITHUB_RUN_ATTEMPT}.json"
 ```
 
@@ -712,8 +837,9 @@ failed setup step or an empty source credential), that the command refuses befor
 command times out before writing it (a caller's work deadline, or the runner stopping the step at its
 timeout), or whose record cannot be written; `outcome-written` is then `false`. A canceled job writes none
 either, and its `outcome-written` is empty because the presence step does not run. An outcome is a
-description: it grants no qualification, manifest or release authority. The `nvkr-results-publish` helper
-publishes outcomes to the results index of ADR-31, but no generated job runs it yet.
+description: it grants no qualification, manifest or release authority. When the Environment declares
+`qualificationResults`, the qualify job also reports its attempt as `qualify-attempt`, and a generated publish
+job runs the `nvkr-results-publish` helper to publish the Run's outcomes to the results index of ADR-31.
 
 Add `--qualification-policy qualification.yaml` to the normal `run generate` invocation to generate the
 qualifier and its native smoke worker alongside the producer. The worker is a generated reusable GitHub
@@ -835,9 +961,7 @@ completion attempt; authenticated partial retries are permitted. The hosted
 worker/qualifier and independent consumer then exercise positive and negative cases. These observations
 remain unproved and are required before production-readiness claims. Local native-container, race and protocol
 tests do not establish GitHub's actual reusable-job names, OIDC claims, production attachment/read-back or
-independent complete-set consumer acceptance. Merge does not waive any runtime verification;
-[reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#m3-mvp-scope-and-acceptance-boundary)
-records their scope and status.
+independent complete-set consumer acceptance. Merge does not waive any runtime verification.
 
 ## Use the SDK
 
@@ -884,6 +1008,12 @@ The returned Release is a description of the accepted contents. Its serialized f
 recreate the live verified capability. Verification still requires the supported platform, pinned tool, and
 evidence described above; compiling this example does not exercise those external dependencies.
 
+When upgrading to the shared lane constants, `lifecycle.LaneQualified`, `lifecycle.LanePipeline` and
+`lifecycle.LaneUnqualified` change from untyped constants to typed `string` constants. Their wire values
+are unchanged, but assignments or comparisons involving a named string type now need an explicit
+conversion. For example, use `factory.EvidenceTier(lifecycle.LanePipeline)` where a
+`factory.EvidenceTier` value is required. Ordinary `string` fields need no conversion.
+
 ## Inspect internal records when needed
 
 Plans and artifact graphs explain execution dependencies. Required/observed membership explains completeness.
@@ -892,7 +1022,8 @@ Clearance and publication roots explain authorization and transport. These recor
 normal product authors do not construct and join them manually.
 
 Maintained inputs under `inputs/` use Definition and Environment; teaching selections live in `docs/examples/`. Superseded factory authoring APIs
-and their migration fixtures are removed; backward compatibility is not a requirement.
+and their migration fixtures are already removed; the deprecation window does not restore them.
+Future renames of visible commands, flags, authored-file forms and SDK APIs retain their old forms for
+two minor releases after the replacement ships, as required by ADR-17.
 The direct-output model uses Definition v5, catalog v3 and producer IR v4. Generated Run Plans use v5; Run and Release use v4. Older recipe layouts and cluster/placement fields
-are rejected before work. Current migration checks and maintained-input build evidence are tracked in reconciliation;
-historical Runs retain the authoring and wire contracts exercised at the time.
+are rejected before work. Historical Runs retain the authoring and wire contracts exercised at the time.

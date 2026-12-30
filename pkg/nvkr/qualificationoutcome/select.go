@@ -94,14 +94,14 @@ const (
 	qualifyFailed = "failure"
 )
 
-var qualifyResults = []string{qualifyPassed, qualifyFailed, "cancelled", "skipped"} //nolint:misspell // GitHub's job result spelling.
+var qualifyResults = []string{qualifyPassed, qualifyFailed, "cancelled", "skipped"}
 
 func (r QualifyReport) ran() bool { return r.Result == qualifyPassed || r.Result == qualifyFailed }
 
 func (r QualifyReport) validate(current Run) error {
 	switch {
 	case !slices.Contains(qualifyResults, r.Result):
-		return e.New(e.CodeUsage, "the qualify job's result must be success, failure, cancelled or skipped") //nolint:misspell // GitHub's job result spelling.
+		return e.New(e.CodeUsage, "the qualify job's result must be success, failure, cancelled or skipped")
 	case r.Attempt == "" && r.Written:
 		return e.New(e.CodeUsage, "a written qualify outcome needs the qualify job's attempt")
 	case r.Attempt != "" && (!numberPattern.MatchString(r.Attempt) || compareDecimal(r.Attempt, current.Attempt) > 0):

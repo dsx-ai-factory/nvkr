@@ -1,0 +1,18 @@
+apiVersion: nvkr.dev/release-export/v1
+kind: ReleaseExport
+name: nvke-install
+schema: {pin: nvke-install-schema}
+output: {format: yaml}
+template:
+  apiVersion: nvke.nvidia.com/v1alpha1
+  kind: NVKEInstallManifest
+  metadata:
+    name: nvke
+  siteNodeProvider: provisioned
+  seed:
+    deploymentTool: helmfile
+    location: {$from: /outputs/nvke-seed-bundle/ociURL}
+    digest: {$from: /outputs/nvke-seed-bundle/digest}
+    installTimeSettings:
+      - from: sitespec.clusterName
+        to: {component: nvke-controller, path: cluster.name}

@@ -78,3 +78,44 @@ func TestDocumentRegistryRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestDocumentRegistryMediaTypeSelection(t *testing.T) {
+	server := httptest.NewServer(registry.New(registry.Logger(log.New(io.Discard, "", 0))))
+	defer server.Close()
+	options := RegistryOptions{PlainHTTP: true, Anonymous: true}
+	repo := strings.TrimPrefix(server.URL, "http://") + "/documents"
+	const yamlMedia = "application/vnd.nvkr.release-export.v1+yaml"
+	const jsonMedia = "application/vnd.nvkr.release-export.v1+json"
+	for _, tc := range []struct {
+		name    string
+		media   string
+		allowed []string
+		code    e.Code
+	}{
+		{"YAML", yamlMedia, []string{yamlMedia, jsonMedia}, ""},
+		{"JSON", jsonMedia, []string{yamlMedia, jsonMedia}, ""},
+		{"unknown", "application/vnd.nvkr.other.v1+json", []string{yamlMedia, jsonMedia}, e.CodeVerifyFailed},
+		{"JSON excluded", jsonMedia, []string{yamlMedia}, e.CodeVerifyFailed},
+		{"empty choices", jsonMedia, nil, e.CodeUsage},
+		{"invalid choice", jsonMedia, []string{jsonMedia, "not a media type"}, e.CodeUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte("{\"release\": \"exact\"}\n")
+			ref, err := PushDocumentArtifact(t.Context(), repo, tc.media, raw, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, media, err := PullDocumentArtifactMediaTypes(t.Context(), ref, tc.allowed, int64(len(raw)), options)
+			if tc.code != "" {
+				assertRegistryCode(t, err, tc.code)
+				if got != nil || media != "" {
+					t.Fatal("refused document returned bytes or media type")
+				}
+				return
+			}
+			if err != nil || !bytes.Equal(got, raw) || media != tc.media {
+				t.Fatalf("round trip: bytes=%q media=%q err=%v", got, media, err)
+			}
+		})
+	}
+}

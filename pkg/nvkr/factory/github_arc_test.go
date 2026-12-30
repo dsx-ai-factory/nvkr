@@ -258,12 +258,6 @@ func TestARCAdmissionRejectsUnsupportedPolicy(t *testing.T) {
 		{"ambient setup", func(p *Plan) { p.Environment.Runtime.Setup = []string{"true"} }},
 		{"other runtime", func(p *Plan) { p.Environment.Runtime.Runtime = "podman" }},
 		{"unqualified", func(p *Plan) { p.Qualification = TierStaticUnqualified }},
-		{"missing profile", func(p *Plan) { p.Environment.DiskInspectionProfiles = nil }},
-		{"memory scratch", func(p *Plan) {
-			profile := p.Environment.DiskInspectionProfiles["linux/amd64"]
-			profile.ScratchStorage = "memory"
-			p.Environment.DiskInspectionProfiles["linux/amd64"] = profile
-		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			plan := arcTestPlan(t, "linux/amd64")
@@ -398,7 +392,6 @@ func TestARCOneDefinitionBothNativeArchitectures(t *testing.T) {
 	armClass.Name, armClass.RunsOn = "arm64-kvm", githubARCRunner("linux/arm64")
 	armClass.HostPlatform = execution.HostPlatformLinuxARM64
 	environment.ExecutionClasses = append(environment.ExecutionClasses, armClass)
-	environment.DiskInspectionProfiles["linux/arm64"] = environment.DiskInspectionProfiles["linux/amd64"]
 	cat := base.CatalogSnapshot
 	for _, name := range []string{"agent", "runtime"} {
 		component := cat.Components[name]

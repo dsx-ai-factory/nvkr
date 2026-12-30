@@ -112,7 +112,7 @@ func TestAdmitRejectsCallerEnvironmentSubstitution(t *testing.T) {
 func TestAdmitExactPrivateRepositoryConfiguration(t *testing.T) {
 	path := testPath(t)
 	repository := "https://example.test/source"
-	private := []string{"PATH=" + path, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+	private := []string{"PATH=" + path, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_CONFIG_COUNT=4", "GIT_CONFIG_KEY_0=url.https://mirror.test/source.insteadOf", "GIT_CONFIG_VALUE_0=" + repository,
 		"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=", "GIT_CONFIG_KEY_2=credential.https://mirror.test/source.helper",
 		"GIT_CONFIG_VALUE_2=" + CredentialHelper, "GIT_CONFIG_KEY_3=credential.useHttpPath", "GIT_CONFIG_VALUE_3=true", Token + "=synthetic-token"}

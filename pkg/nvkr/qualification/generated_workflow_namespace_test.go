@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	yaml "go.yaml.in/yaml/v3"
@@ -83,11 +82,7 @@ func TestQualificationManifestCannotOwnLegacyProducerWorkflows(t *testing.T) {
 				}
 			}
 			slices.SortFunc(manifest.Members, func(a, b factory.GeneratedMember) int { return strings.Compare(a.Path, b.Path) })
-			raw, err := canonical.Marshal(manifest)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeQualificationTestFile(t, root, QualificationManifestPath, append(raw, '\n'))
+			writeQualificationTestFile(t, root, QualificationManifestPath, qualificationManifestFixture(t, manifest))
 			requireCode(t, CheckGeneratedPolicy(t.Context(), root, policy), e.CodePipelineDrift)
 			requireCode(t, WriteWorkflows(t.Context(), root, bundle), e.CodePipelineDrift)
 		})

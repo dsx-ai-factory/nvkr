@@ -1,0 +1,59 @@
+{
+  "buildDigest": "sha256:c8c2d5040026bab6ccbc0bfbe482ac63f25eb1c04fd403e8f2470c9e18eaddae",
+  "components": [
+    "management-nktp-collector-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s:0.166.0",
+        "component": "management-nktp-collector-image",
+        "digest": "sha256:d06d1a26c43e1a4f3ed72e02c653966ff17e64f6f424968dd8de1a117fa4e757",
+        "id": "pull-management-nktp-collector-image",
+        "imageParentDigest": "sha256:63bcccd12e33bc33eccd8b2d207463c983fd1b452c7c6f02d6cb9758c5d553b7",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/amd64",
+        "version": "0.4.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-management-nktp-collector-image"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "management-nktp-collector-image/linux/amd64",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "management-nktp-collector-image",
+      "commit": "216ee7c852dbce2308bd487255688e5db723509a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:d06d1a26c43e1a4f3ed72e02c653966ff17e64f6f424968dd8de1a117fa4e757",
+          "arm64": "sha256:719d2420dfb91478e42ebf7c1cdf2e7690ed643a8e9a643253978ef73d995f56"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s:0.166.0",
+        "imageParentDigest": "sha256:63bcccd12e33bc33eccd8b2d207463c983fd1b452c7c6f02d6cb9758c5d553b7"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1797031683,
+      "tag": "nktp/v0.4.0"
+    }
+  ]
+}

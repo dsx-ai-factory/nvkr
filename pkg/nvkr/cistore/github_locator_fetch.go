@@ -74,10 +74,10 @@ type githubLocatorBytes struct {
 // token is never sent to ZIP storage, GHCR, or producer processes. This operation
 // grants no payload, release, or qualification authority.
 func FetchGitHubLocators(ctx context.Context, request Request, index string, selection GitHubLocatorSelection, token string) error {
-	return newGitHubLocatorClient(token).fetch(ctx, request, index, selection)
+	return newGitHubLocatorClient(token).fetch(ctx, request, index, selection, MaxGitHubIndexBytes)
 }
 
-func (g *githubLocatorClient) fetch(ctx context.Context, request Request, index string, selection GitHubLocatorSelection) error {
+func (g *githubLocatorClient) fetch(ctx context.Context, request Request, index string, selection GitHubLocatorSelection, maxIndexBytes int) error {
 	if ctx == nil {
 		return e.New(e.CodeUsage, "CI locator acquisition requires context")
 	}
@@ -149,7 +149,7 @@ func (g *githubLocatorClient) fetch(ctx context.Context, request Request, index 
 			artifacts = append(artifacts, artifact)
 		}
 	}
-	// The complete selection has a shared 128 MiB bound. No member is written until
+	// All candidates share the index byte budget. No member is written until
 	// every selected archive's provider digest and exact locator binding pass.
 	locators := make([]githubLocatorBytes, 0, len(artifacts))
 	totalBytes := 0
@@ -162,7 +162,7 @@ func (g *githubLocatorClient) fetch(ctx context.Context, request Request, index 
 			return err
 		}
 		totalBytes += len(raw)
-		if totalBytes > maxGitHubIndexBytes {
+		if totalBytes > maxIndexBytes {
 			return e.New(e.CodeVerifyFailed, "CI metadata index exceeds its aggregate bound")
 		}
 		locator, err := DecodeLocator(raw)
@@ -246,7 +246,7 @@ func (artifact githubLocatorArtifact) validate(name string, run githubLocatorRun
 	if !positiveGitHubNumber(artifact.ID) || artifact.Name != name || artifact.Expired == nil || *artifact.Expired ||
 		identity.ID != run.ID || identity.RepositoryID != run.Repository.ID || identity.HeadRepositoryID != run.HeadRepository.ID ||
 		identity.HeadSHA != run.HeadSHA || identity.HeadBranch != run.HeadBranch ||
-		err != nil || size <= 0 || size > maxGitHubLocatorZIPBytes || strconv.FormatInt(size, 10) != string(artifact.Size) {
+		err != nil || size <= 0 || size > MaxGitHubLocatorZIPBytes || strconv.FormatInt(size, 10) != string(artifact.Size) {
 		return e.New(e.CodeVerifyFailed, "CI locator artifact has invalid source, expiration or size metadata")
 	}
 	if !validSHA256(artifact.Digest) {

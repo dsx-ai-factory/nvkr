@@ -68,7 +68,7 @@ func tektonCLIEnvironment(t *testing.T, root string) string {
 }
 
 func TestTektonCLIProjectionPilotAndGeneratedCommands(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	t.Setenv("NVKR_WORK_DEADLINE", "")
 	root := t.TempDir()
 	environment := tektonCLIEnvironment(t, root)

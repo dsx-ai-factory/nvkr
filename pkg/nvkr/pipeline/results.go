@@ -32,9 +32,15 @@ func ObserveResult(ctx context.Context, node ir.Node, payloadPath, resultPath st
 	if err != nil {
 		return ArtifactResult{}, err
 	}
+	if err := ValidateRuntimeImageObservation(node, result); err != nil {
+		return ArtifactResult{}, err
+	}
 	if result.Component != node.Component || result.OutputType != node.OutputType ||
 		!canonical.IsDigest(result.SHA256) || result.Size < 0 {
 		return ArtifactResult{}, e.New(e.CodeVerifyFailed, "producer result %q has no exact component, output type or byte identity", node.ID)
+	}
+	if err := validateRuntimeResult(node, result); err != nil {
+		return ArtifactResult{}, err
 	}
 	if node.Kind == ir.KindBuild {
 		if result.Toolchain != node.Toolchain || result.BuilderType != node.BuilderType || result.Path != node.ArtifactPath ||
@@ -104,6 +110,9 @@ func AuthenticateResultForConsumption(ctx context.Context, node ir.Node, payload
 }
 
 func authenticateConsumedResultMetadata(node ir.Node, result ArtifactResult) (ArtifactResult, error) {
+	if err := ValidateRuntimeImageObservation(node, result); err != nil {
+		return ArtifactResult{}, err
+	}
 	switch node.Kind {
 	case ir.KindBuild:
 		if !canonical.IsDigest(result.InputDigest) {
@@ -162,4 +171,24 @@ func readArtifactResultContext(ctx context.Context, path string) (ArtifactResult
 		return result, e.Wrap(e.CodeVerifyFailed, err, "decoding producer result %s", path)
 	}
 	return result, nil
+}
+
+// This checks recorded descriptions only. It never issues a runtime receipt.
+func validateRuntimeResult(node ir.Node, result ArtifactResult) error {
+	selected, binding := node.ToolchainProducer, result.Runtime
+	if selected == nil {
+		if binding != nil {
+			return e.New(e.CodeVerifyFailed, "result records an undeclared runtime")
+		}
+		return nil
+	}
+	if binding == nil || binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
+		return e.New(e.CodeVerifyFailed, "result omits its exact runtime producer")
+	}
+	for _, digest := range []string{binding.ArchiveDigest, binding.ConfigDigest, binding.ManifestDigest, binding.TerminalDigest} {
+		if !canonical.IsDigest(digest) {
+			return e.New(e.CodeVerifyFailed, "result has an invalid runtime binding")
+		}
+	}
+	return nil
 }

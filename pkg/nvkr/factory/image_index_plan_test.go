@@ -20,7 +20,7 @@ func imageIndexTestPlan(t *testing.T) *Plan {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected := map[string]bool{"controller-chart": true, "nvke-controller": true, "nvkectl": true, "nvkectl-linux-arm64": true, "postgresql": true, "spire": true, "spire-crds": true, "temporal": true}
+	selected := map[string]bool{"controller-chart": true, "nvke-controller": true, "nvkectl": true, "postgresql": true, "spire": true, "spire-crds": true, "temporal": true}
 	var outputs []authored.DefinitionOutput
 	for _, output := range plan.Definition.Outputs {
 		if selected[output.Name] {
@@ -28,8 +28,9 @@ func imageIndexTestPlan(t *testing.T) *Plan {
 		}
 	}
 	plan.Definition.Outputs = outputs
+	plan.Definition.InternalTools = nil // This subset consumes neither disk nor chart runtimes.
 	plan.Environment.GitHubARC, plan.Environment.DiskEvidence = "", ""
-	plan.Environment.ExecutionClasses, plan.Environment.DiskInspectionProfiles = nil, nil
+	plan.Environment.ExecutionClasses = nil
 	plan.Environment.SourceAccess = nil // This offline subset does not select the OS-only fetch routes.
 	return compileImageIndexFixture(t, plan, plan.Environment)
 }
@@ -74,7 +75,7 @@ func TestImageIndexPlanFreezesNativeMembershipAndEvidence(t *testing.T) {
 			output = candidate
 		}
 	}
-	if output.ImageIndex == nil || len(output.ImageIndex.Children) != 2 || len(plan.LifecycleOutputs) != 8 || len(plan.Builds) != 9 {
+	if output.ImageIndex == nil || len(output.ImageIndex.Children) != 2 || len(plan.LifecycleOutputs) != 7 || len(plan.Builds) != 9 {
 		t.Fatalf("incorrect aggregate/native membership: %+v", output)
 	}
 	children := make([]ir.ImageIndexBuildChild, 0, 2)

@@ -20,8 +20,10 @@ Requires the repository's Go toolchain, Docker, Git, curl, an NVKE clone contain
 and network access for pinned tool downloads, container acquisition, and the nvke-controller build's upstream dependencies.
 The Docker Linux VM must support rootless BuildKit with overlayfs; the nvke-controller build needs substantially more
 disk, memory and time than the CLI alone. Docker must support execution of linux/amd64 images; an arm64 laptop uses
-emulation. The default registry binds loopback port 5000. Its `registry:3` service image is tag-selected demo
-infrastructure, not a digest-pinned build input.
+emulation. The default registry binds loopback port 5000. New containers use a digest-pinned
+`registry:3` index for Linux AMD64 and ARM64. A `REGISTRY_IMAGE` override also needs a digest.
+The script reuses an existing demo container without changing its image. Stop and remove the
+default `nvkr-m1-registry` container before switching images.
 
 From the repository root:
 

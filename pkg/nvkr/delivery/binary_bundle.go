@@ -6,6 +6,7 @@ package delivery
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -43,7 +44,20 @@ type capturedBinary struct {
 // BuildBinaryBundle creates a deterministic OCI layout containing one typed
 // binary-bundle artifact. It captures every source through an immutable held-file
 // capability before the output directory becomes visible.
+// Boot bindings require BuildImagerBundle's inspection of the captured payload.
 func BuildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequest) (Result, error) {
+	if err := deliveryContext(ctx); err != nil {
+		return Result{}, err
+	}
+	if request.Boot != nil && !mockBootBinding {
+		return Result{}, e.New(e.CodeInvalidCatalog, "boot binding requires BuildImagerBundle inspection")
+	}
+	return buildBinaryBundle(ctx, out, request, nil)
+}
+
+func buildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequest,
+	inspect func(context.Context, *heldfile.File, string) error,
+) (Result, error) {
 	if err := deliveryContext(ctx); err != nil {
 		return Result{}, err
 	}
@@ -70,6 +84,9 @@ func BuildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequ
 		InventoryDigest: request.InventoryDigest, Entries: make([]BinaryEntry, 0, len(files))}
 	if request.Boot != nil {
 		bundle.SchemaVersion, bundle.Boot = BinaryBootSchemaVersion, request.Boot.clone()
+		// Caller descriptions cannot assert that inspection happened. Only the
+		// package-owned capture inspector can issue the marker below.
+		bundle.Boot.Inspection = ""
 	}
 	for index, input := range files {
 		if index > 0 && files[index-1].Name == input.Name {
@@ -85,8 +102,16 @@ func BuildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequ
 			return Result{}, classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "capturing binary bundle file %q", input.Name))
 		}
 		captures = append(captures, capturedBinary{input: input, file: held})
+		if inspect != nil {
+			if err := inspect(ctx, held, request.Arch); err != nil {
+				return Result{}, err
+			}
+		}
 		bundle.Entries = append(bundle.Entries, BinaryEntry{Name: input.Name, InstallPath: input.InstallPath,
 			Mode: input.Mode, SHA256: held.Digest(), Size: held.Size()})
+	}
+	if bundle.Boot != nil && inspect != nil {
+		bundle.Boot.Inspection = ImagerInspectionVersion
 	}
 	if err := bundle.Validate(); err != nil {
 		return Result{}, err
@@ -267,8 +292,12 @@ func InspectBinaryBundle(ctx context.Context, root string) (BinaryBundle, Result
 	if err != nil {
 		return BinaryBundle{}, Result{}, err
 	}
-	_, bundle, err := readBinaryBundleConfig(ctx, root, manifestRaw)
+	manifest, bundle, err := readBinaryBundleConfig(ctx, root, manifestRaw)
 	if err != nil {
+		return BinaryBundle{}, Result{}, err
+	}
+	// Descriptors bind blob bytes only; the layer members must also equal the config.
+	if err := verifyBinaryBundleLayer(ctx, root, manifest.Layers[0], bundle); err != nil {
 		return BinaryBundle{}, Result{}, err
 	}
 	semantic, err := bundle.Digest()
@@ -306,4 +335,18 @@ func readBinaryBundleConfigWith(raw []byte, read func(Descriptor, int64) ([]byte
 		return ociManifest{}, BinaryBundle{}, err
 	}
 	return manifest, bundle, nil
+}
+
+// verifyBinaryBundleLayer streams every layer member through the shared archive
+// grammar, so a layer whose bytes differ from the config entries is refused.
+func verifyBinaryBundleLayer(ctx context.Context, root string, layer Descriptor, bundle BinaryBundle) error {
+	held, err := holdBlob(ctx, root, layer, maxDeliveryFileBytes)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
+	return walkBundleLayer(ctx, held, bundle, func(_ BinaryEntry, payload io.Reader) error {
+		_, err := io.Copy(io.Discard, payload)
+		return err
+	})
 }

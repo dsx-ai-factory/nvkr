@@ -10,6 +10,8 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/runir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
@@ -20,6 +22,7 @@ import (
 // target's observation-to-SBOM edge. Neither uses global adjacency. A disk's
 // operations share its live owner. Validate the complete contracted graph.
 type githubStage struct {
+	RuntimeGroup                    string
 	DiskOutput                      string
 	ID                              string
 	Name                            string
@@ -51,10 +54,20 @@ func githubDiskStepTimeoutMinutes(stage githubStage) int {
 }
 
 // githubStageTimeoutMinutes projects the producer-owned per-node timeout into
-// GitHub's whole-minute job limit. A job reserves each serial node's declared
+// GitHub's whole-minute job limit. An ordinary job reserves each serial node's declared
 // budget, or the bounded 60-minute adapter default, so co-location cannot
 // shorten any operation's time.
 func githubStageTimeoutMinutes(stage githubStage) (int, error) {
+	// Runtime groups share the hosted six-hour ceiling. Each operation also
+	// retains its own deadline; the shared bound includes all consumer uses.
+	if stage.RuntimeGroup != "" {
+		if len(stage.Nodes) > githubMaximumStageNodes {
+			return 0, e.New(e.CodeEngineCapability, "runtime job %q on %q has %d operations, exceeding the hosted operation limit %d",
+				stage.ID, stage.RuntimeGroup, len(stage.Nodes), githubMaximumStageNodes)
+		}
+		return githubMaximumJobTimeoutMinutes, nil
+	}
+
 	if stage.objectPublicationTimeoutMinutes > 0 {
 		return stage.objectPublicationTimeoutMinutes, nil
 	}
@@ -81,12 +94,11 @@ func githubStageTimeoutMinutes(stage githubStage) (int, error) {
 // Disk stages execute producers, then terminal observation and publication
 // preparation under one shared reserve. Synthetic SBOM/package nodes are
 // recorded by completion, not separate hour-long jobs.
-// Bound each real producer and reuse the strict inspector's member accounting.
+// Bound each real producer and count the selected producers.
 func githubDiskStageBudget(plan *Plan, stage githubStage) (time.Duration, int, error) {
 	maximum := uint64(githubMaximumDiskJobTimeoutMinutes * 60)
 	total := uint64(githubDefaultStageTimeoutMinutes * 60) // shared terminal observation and publication preparation
 	members, roots := 0, 0
-	platform := ""
 	for _, node := range stage.Nodes {
 		internalSBOM := false
 		if plan != nil {
@@ -109,34 +121,23 @@ func githubDiskStageBudget(plan *Plan, stage githubStage) (time.Duration, int, e
 			continue
 		}
 		members++
-		if node.ExecutionBinding != nil {
+		// Timed materials also bind a class. Only the VM requests KVM.
+		if node.ExecutionBinding != nil && execution.RequiresKVM(node.Requirements) {
 			roots++
-			platform = string(node.ExecutionBinding.Class.HostPlatform)
 		}
 	}
-	if roots != 1 || members == 0 || plan == nil {
+	packageScan := plan != nil && plan.debianPublicationTarget(stage.DiskOutput)
+	if (!packageScan && roots != 1) || (packageScan && roots != 0) || members == 0 || plan == nil {
 		return 0, 0, e.New(e.CodeEngineCapability, "GitHub disk stage %q requires one bound VM producer", stage.ID)
-	}
-	if githubDiskInspectionRequired(plan, stage.DiskOutput) {
-		started := time.Unix(0, 0)
-		deadline, err := diskSelectedEvidenceDeadline(plan, stage.DiskOutput, started, plan.Environment.DiskInspectionProfiles[platform].TimeoutSeconds, members)
-		if err != nil {
-			return 0, 0, err
-		}
-		inspectionSeconds := uint64(deadline.Sub(started) / time.Second)
-		if inspectionSeconds > maximum || total > maximum-inspectionSeconds {
-			return 0, 0, e.New(e.CodeEngineCapability, "GitHub disk stage %q inspection exceeds its job duration bound", stage.ID)
-		}
-		total += inspectionSeconds
 	}
 	// The helper returns before the provider boundary, leaving time for owner
 	// cleanup and failure diagnostics. Earlier caller deadlines still win.
 	uploadMinutes := githubDiskDiagnosticUploadMinutes // failed Packer diagnostics
-	if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
-		uploadMinutes += 35 // fixed destination stage-writer step
+	if packageScan {
+		uploadMinutes = 0
 	}
-	if githubDiskInspectionRequired(plan, stage.DiskOutput) {
-		uploadMinutes += githubDiskDiagnosticUploadMinutes // always-run inspection diagnostics
+	if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
+		uploadMinutes += 35 + githubDiskStagePreflightMinutes // fixed availability check and destination writer
 	}
 	overhead := uint64((githubDiskProviderOverheadMinutes + githubDiskCleanupHeadroomMinutes + uploadMinutes) * 60)
 	if total > maximum-overhead {
@@ -146,6 +147,10 @@ func githubDiskStageBudget(plan *Plan, stage githubStage) (time.Duration, int, e
 }
 
 func githubDiskProducerTimeoutSeconds(node Node) (uint64, error) {
+	if (node.Requirements != nil || node.ExecutionBinding != nil) && !execution.RequiresKVM(node.Requirements) &&
+		(node.Kind != NodeBuild || !producerTimeoutOnly(node.Requirements)) {
+		return 0, e.New(e.CodeEngineCapability, "GitHub disk producer %q requires a bounded non-VM build timeout", node.ID)
+	}
 	seconds := uint64(githubDefaultStageTimeoutMinutes * 60)
 	if node.Requirements != nil && node.Requirements.TimeoutSeconds != 0 {
 		seconds = node.Requirements.TimeoutSeconds
@@ -191,7 +196,7 @@ func githubStages(plan *Plan) ([]githubStage, map[string]string, error) {
 // selects GitHub's authority-and-runner contraction; Tekton passes false and
 // keeps the v1 producer and observation-pair contraction.
 func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAuthority bool) ([]githubStage, map[string]string, error) {
-	ordered, schedulingKeys, err := githubSchedulingProjection(plan)
+	ordered, schedulingKeys, err := sourceSchedulingProjection(plan)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -201,6 +206,15 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 			return nil, nil, err
 		}
 	}
+	runtimeTargets, err := runtimeGroupTargets(plan)
+	if err != nil {
+		return nil, nil, err
+	}
+	runtimeGroups, err := githubRuntimeGroups(ordered, runtimeTargets)
+	if err != nil {
+		return nil, nil, err
+	}
+	runtimeStages := map[githubRuntimeGroup]int{}
 	var stages []githubStage
 	diskStages := make(map[string]int)
 	observationStages := make(map[string]int)
@@ -209,7 +223,7 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 	grouping := &authorityStages{plan: plan, artifacts: artifacts, needs: map[int]map[int]bool{}}
 	if byAuthority {
 		// Derive seeds from the original stable ordering, before transport edges.
-		original, _, err := githubSchedulingProjection(plan)
+		original, _, err := sourceSchedulingProjection(plan)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -226,6 +240,23 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 		node, err := placement(node)
 		if err != nil {
 			return nil, nil, err
+		}
+		if group := runtimeGroups[node.ID]; group.platform != "" {
+			if !byAuthority || node.Platform != group.platform || node.RunsOn != githubBootstrapRunner(node.RunsOn) || stageAuthorityFor(plan, node) != authorityProducer {
+				return nil, nil, e.New(e.CodeEngineCapability, "runtime group requires credential-free native GitHub placement")
+			}
+			index, exists := runtimeStages[group]
+			if !exists {
+				index = len(stages)
+				runtimeStages[group] = index
+				stages = append(stages, githubStage{RuntimeGroup: group.platform})
+			} else if stages[index].Nodes[0].RunsOn != node.RunsOn {
+				return nil, nil, e.New(e.CodeEngineCapability, "runtime group changes its native runner")
+			}
+			stages[index].Nodes = append(stages[index].Nodes, node)
+			nodeStages[node.ID] = index
+			grouping.record(node, index, nodeStages)
+			continue
 		}
 		if output := githubDiskOutput(plan, node); output != "" {
 			index, exists := diskStages[output]
@@ -292,10 +323,21 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 				stage.Name = githubAuthorityStageLabel(plan, stage.Nodes)
 			}
 		}
+		if stage.RuntimeGroup != "" {
+			group := runtimeGroups[stage.Nodes[0].ID]
+			stage.ID = group.jobID()
+			stage.Name = group.label(plan, stage.Nodes)
+			if _, err := githubStageTimeoutMinutes(*stage); err != nil {
+				return nil, nil, err
+			}
+		}
 		if stage.DiskOutput != "" {
 			stage.ID = githubJobID("disk/" + stage.DiskOutput)
 			stage.Name = "Build, inspect and package " + stage.DiskOutput
-			if diskBuildProvenance(plan, stage.DiskOutput) {
+			if plan.debianPublicationTarget(stage.DiskOutput) {
+				stage.Name = "Build and scan package " + stage.DiskOutput
+			}
+			if !plan.debianPublicationTarget(stage.DiskOutput) && diskProducerEvidence(plan, stage.DiskOutput) {
 				stage.Name = "Build and package producer evidence for " + stage.DiskOutput
 			}
 			if GitHubDiskBuildOnly(plan) {
@@ -346,7 +388,7 @@ func numberRepeatedStageNames(stages []githubStage) {
 }
 
 func githubProducerStage(stage githubStage) bool {
-	if stage.DiskOutput != "" || len(stage.Nodes) == 0 {
+	if stage.RuntimeGroup != "" || stage.DiskOutput != "" || len(stage.Nodes) == 0 {
 		return false
 	}
 	return stage.Nodes[0].Kind == NodeBuild || stage.Nodes[0].Kind == NodeAcquire
@@ -485,7 +527,7 @@ func (stage githubStage) needs(artifacts map[string]Artifact, nodeJobs map[strin
 }
 
 func (stage githubStage) condition(plan *Plan, preflightJobs ...string) string {
-	if stage.executionCondition() == executionAfterCompletion {
+	if stage.executionCondition() == runir.AfterCompletion {
 		return githubCompletionCondition(plan, preflightJobs)
 	}
 	return "${{ " + githubDispatchCondition(plan) + " }}"
@@ -494,7 +536,7 @@ func (stage githubStage) condition(plan *Plan, preflightJobs ...string) string {
 func githubCompletionCondition(plan *Plan, preflightJobs []string) string {
 	guard := "always() && " + githubDispatchCondition(plan)
 	for _, id := range preflightJobs {
-		guard += " && needs['" + id + "'].result == 'success'"
+		guard += " && needs" + githubIndex(id) + ".result == 'success'"
 	}
 	return "${{ " + guard + " }}"
 }

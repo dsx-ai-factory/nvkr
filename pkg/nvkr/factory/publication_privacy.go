@@ -23,41 +23,12 @@ const githubRepositoryTokenEnv = "NVKR_CI_REPOSITORY_TOKEN"
 func admitGitHubPublication(ctx context.Context, target Target, allowPublicPackages bool, source string,
 	admit func(context.Context, string, []string, cistore.PublicationOptions) error,
 ) (string, error) {
-	if os.Getenv("GITHUB_ACTIONS") != "true" {
-		return "", nil
-	}
-	parse := []name.Option{name.StrictValidation}
-	if target.PlainHTTP {
-		parse = append(parse, name.Insecure)
-	}
-	repository, err := name.NewRepository(target.Ref, parse...)
+	repository, options, err := admitGitHubPublicationRepository(ctx, target, allowPublicPackages, admit)
 	if err != nil {
-		tag, tagErr := name.NewTag(target.Ref, parse...)
-		if tagErr != nil {
-			return "", e.Wrap(e.CodeUsage, err, "parse hosted publication target")
-		}
-		repository = tag.Context()
-	}
-	if repository.RegistryStr() != "ghcr.io" {
-		return "", nil
-	}
-	if os.Getenv("GITHUB_SERVER_URL") != "https://github.com" {
-		return "", e.New(e.CodeEngineCapability, "GHCR publication requires the canonical GitHub runner context")
-	}
-	options := cistore.PublicationOptions{
-		Options: cistore.Options{
-			Token:           os.Getenv("NVKR_CREDENTIAL"),
-			Username:        os.Getenv("NVKR_REGISTRY_USER"),
-			RepositoryToken: os.Getenv(githubRepositoryTokenEnv),
-		},
-		PlatformToken:       target.CredentialRef == "github:GITHUB_TOKEN",
-		AllowPublicPackages: allowPublicPackages,
-	}
-	if options.RepositoryToken == "" {
-		return "", e.New(e.CodeTrustPolicyMissing, "hosted GHCR publication requires its separate repository metadata credential")
-	}
-	if err := admit(ctx, os.Getenv("GITHUB_REPOSITORY"), []string{repository.Name()}, options); err != nil {
 		return "", err
+	}
+	if repository.Name() == "" {
+		return "", nil
 	}
 	// Hash only the bounded index. The existing descriptive owner checks all
 	// control documents and exact sibling references without opening payloads.
@@ -96,4 +67,46 @@ func admitGitHubPublication(ctx context.Context, target Target, allowPublicPacka
 		return "", err
 	}
 	return digest, nil
+}
+
+func admitGitHubPublicationRepository(ctx context.Context, target Target, allowPublicPackages bool,
+	admit func(context.Context, string, []string, cistore.PublicationOptions) error,
+) (name.Repository, cistore.PublicationOptions, error) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		return name.Repository{}, cistore.PublicationOptions{}, nil
+	}
+	parse := []name.Option{name.StrictValidation}
+	if target.PlainHTTP {
+		parse = append(parse, name.Insecure)
+	}
+	repository, err := name.NewRepository(target.Ref, parse...)
+	if err != nil {
+		tag, tagErr := name.NewTag(target.Ref, parse...)
+		if tagErr != nil {
+			return name.Repository{}, cistore.PublicationOptions{}, e.Wrap(e.CodeUsage, err, "parse hosted publication target")
+		}
+		repository = tag.Context()
+	}
+	if repository.RegistryStr() != "ghcr.io" {
+		return name.Repository{}, cistore.PublicationOptions{}, nil
+	}
+	if os.Getenv("GITHUB_SERVER_URL") != "https://github.com" {
+		return name.Repository{}, cistore.PublicationOptions{}, e.New(e.CodeEngineCapability, "GHCR publication requires the canonical GitHub runner context")
+	}
+	options := cistore.PublicationOptions{
+		Options: cistore.Options{
+			Token:           os.Getenv("NVKR_CREDENTIAL"),
+			Username:        os.Getenv("NVKR_REGISTRY_USER"),
+			RepositoryToken: os.Getenv(githubRepositoryTokenEnv),
+		},
+		PlatformToken:       target.CredentialRef == "github:GITHUB_TOKEN",
+		AllowPublicPackages: allowPublicPackages,
+	}
+	if options.RepositoryToken == "" {
+		return name.Repository{}, cistore.PublicationOptions{}, e.New(e.CodeTrustPolicyMissing, "hosted GHCR publication requires its separate repository metadata credential")
+	}
+	if err := admit(ctx, os.Getenv("GITHUB_REPOSITORY"), []string{repository.Name()}, options); err != nil {
+		return name.Repository{}, cistore.PublicationOptions{}, err
+	}
+	return repository, options, nil
 }

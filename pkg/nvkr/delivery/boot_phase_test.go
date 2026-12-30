@@ -35,7 +35,7 @@ func TestBootPhaseRejectsForeignContextsAndJoinsUnfinishedWork(t *testing.T) {
 	request := bootPhaseRequestFixture(t, selection, limits, "https://boot.example.test")
 	store := &bootClosingStore{mirrorMemoryStore: &mirrorMemoryStore{}}
 	joined := make(chan struct{})
-	err := withBootPhase(t.Context(), request, BootReaderCredential{}, func(context.Context) (ObjectStore, error) { return store, nil }, func(ctx context.Context, phase *BootPhase) error {
+	err := withBootPhase(t.Context(), request, BootReaderCredential{}, nil, func(context.Context) (ObjectStore, error) { return store, nil }, func(ctx context.Context, phase *BootPhase) error {
 		foreign, _, err := readbudget.WithLimit(t.Context(), request.ReadBytes)
 		if err != nil {
 			return err
@@ -72,7 +72,7 @@ func TestBootPhaseHandledFailureStillFailsCompletion(t *testing.T) {
 	selection, _, _, limits := bootTransferFixture(t)
 	request := bootPhaseRequestFixture(t, selection, limits, "https://boot.example.test")
 	store := &bootClosingStore{mirrorMemoryStore: &mirrorMemoryStore{}}
-	err := withBootPhase(t.Context(), request, BootReaderCredential{}, func(context.Context) (ObjectStore, error) { return store, nil }, func(ctx context.Context, phase *BootPhase) error {
+	err := withBootPhase(t.Context(), request, BootReaderCredential{}, nil, func(context.Context) (ObjectStore, error) { return store, nil }, func(ctx context.Context, phase *BootPhase) error {
 		_, err := phase.Copy(ctx, nil)
 		assertRegistryCode(t, err, e.CodeEngineCapability)
 		_, err = phase.Copy(ctx, nil)
@@ -123,7 +123,7 @@ func TestBootPhaseFreshCounterRevocationAndCleanup(t *testing.T) {
 				var receipt *BootAvailability
 				var escaped *BootPhase
 				var escapedContext context.Context
-				err := withBootPhase(t.Context(), request, BootReaderCredential{}, func(ctx context.Context) (ObjectStore, error) {
+				err := withBootPhase(t.Context(), request, BootReaderCredential{}, nil, func(ctx context.Context) (ObjectStore, error) {
 					budget, err := readbudget.Require(ctx)
 					if err != nil {
 						return nil, err
@@ -189,7 +189,7 @@ func TestBootPhaseRejectsInsufficientLimitsBeforeStore(t *testing.T) {
 			request := bootPhaseRequestFixture(t, selection, limits, "https://boot.example.test")
 			tc.edit(&request)
 			calls := 0
-			err := withBootPhase(t.Context(), request, BootReaderCredential{}, func(context.Context) (ObjectStore, error) { calls++; return &mirrorMemoryStore{}, nil }, func(context.Context, *BootPhase) error { calls++; return nil })
+			err := withBootPhase(t.Context(), request, BootReaderCredential{}, nil, func(context.Context) (ObjectStore, error) { calls++; return &mirrorMemoryStore{}, nil }, func(context.Context, *BootPhase) error { calls++; return nil })
 			assertRegistryCode(t, err, tc.code)
 			if calls != 0 {
 				t.Fatal("invalid phase performed work")

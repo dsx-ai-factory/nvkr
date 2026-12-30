@@ -52,7 +52,7 @@ These read-only commands inspect the NVIDIA selection:
 ```sh
 bin/nvkr catalog validate --catalog inputs/catalogs/nvke
 bin/nvkr catalog list --catalog inputs/catalogs/nvke
-bin/nvkr catalog source-pin --catalog inputs/catalogs/nvke nvke-cli
+bin/nvkr catalog inspect --catalog inputs/catalogs/nvke --source nvke-cli
 bin/nvkr definition validate --definition inputs/definitions/demo/arm64-nvidia-local-kvm.json
 bin/nvkr definition inspect --definition inputs/definitions/demo/arm64-nvidia-local-kvm.json
 ```
@@ -79,7 +79,7 @@ After execution has written the Run record:
 
 ```sh
 bin/nvkr run inspect --record ".nvkr/runs/$NVKR_ATTEMPT/lifecycle.json"
-bin/nvkr run inspect --record ".nvkr/runs/$NVKR_ATTEMPT/lifecycle.json" --json
+bin/nvkr run inspect --record ".nvkr/runs/$NVKR_ATTEMPT/lifecycle.json" --format json
 ```
 
 The Plan explains intended work; the Run records actual results. A Build Digest identifies logical

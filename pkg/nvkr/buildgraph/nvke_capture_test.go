@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
@@ -20,20 +21,17 @@ import (
 // These maintained-catalog checks preserve exact pinned upstream filenames.
 // They are not framework requirements for customer catalogs or component names.
 func TestNVKEControllerPinnedChartFilename(t *testing.T) {
-	for _, tc := range []struct{ catalog, source, component string }{
-		{"../../../inputs/catalogs/nvke", "nvke-helm", "nvke-controller-chart"},
-		{"../../../inputs/catalogs/nvke", "nvke-controller-helm", "nvke-controller-chart-local-site"},
+	cat := nvkefixture.Catalog(t)
+	for _, tc := range []struct{ source, component string }{
+		{"nvke-helm", "nvke-controller-chart"},
+		{"nvke-controller-helm", "nvke-controller-chart-local-site"},
 	} {
-		t.Run(tc.catalog, func(t *testing.T) {
-			cat, err := catalog.LoadContext(t.Context(), catalog.Dir(tc.catalog))
-			if err != nil {
-				t.Fatal(err)
-			}
+		t.Run(tc.source, func(t *testing.T) {
 			pin, err := cat.SourcePin(tc.source)
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, err := os.ReadFile(filepath.Join(tc.catalog, "registry.yaml"))
+			raw, err := os.ReadFile("../../../inputs/catalogs/nvke/registry.yaml")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,18 +101,28 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, selection := range []struct{ component, source string }{
+			releaseSource, err := cat.SourcePin("nvke-cni-calico-source")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, selection := range []struct {
+				component, source string
+			}{
 				{"nvke-agent", "nvke-os"},
 				{"nvke-cni-calico", "nvke-cni-calico-source"},
 				{"nvke-kubeadm-distro", "nvke-kubeadm-distro-source"},
 				{"nvke-spire-agent", "nvke-spire-agent-source"},
+				{"nvke-node-sysconfig", "nvke-node-sysconfig-source"},
+				{"nvke-node-boot", "nvke-node-sysconfig-source"},
+				{"nvke-node-identity", "nvke-node-sysconfig-source"},
 			} {
 				pin, err := cat.SourcePin(selection.source)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if pin.Tag != selectedSource.Tag || pin.Commit != selectedSource.Commit || pin.TreeHash != selectedSource.TreeHash || pin.SourceDateEpoch != selectedSource.SourceDateEpoch {
-					t.Fatalf("%s must share the selected OS release source, got %+v, want %+v", selection.source, pin, selectedSource)
+				wantSource := releaseSource
+				if pin.Tag != wantSource.Tag || pin.Commit != wantSource.Commit || pin.TreeHash != wantSource.TreeHash || pin.SourceDateEpoch != wantSource.SourceDateEpoch {
+					t.Fatalf("%s must share its selected source identity, got %+v, want %+v", selection.source, pin, wantSource)
 				}
 				component, ok := cat.Components[selection.component]
 				if !ok || component.Tag != pin.Tag || component.Commit != pin.Commit || component.TreeHash != pin.TreeHash || component.SourceDate != pin.SourceDateEpoch {
@@ -122,12 +130,13 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 				}
 			}
 			spire := cat.Components["nvke-spire-agent"]
-			if len(spire.Materials) != 0 || !strings.Contains(strings.Join(spire.VendorCommand, "\n"), "make -C os-image/packages/spire-agent bundle nfpm") ||
+			if len(spire.Materials) != 1 || spire.Materials["imds-agent"] != "dsx-imds-node-attestor-agent" ||
+				!strings.Contains(strings.Join(spire.VendorCommand, "\n"), "make -C os-image/packages/spire-agent bundle nfpm") ||
 				!strings.Contains(strings.Join(spire.BuildCommand, "\n"), "/src/nvkr-output/work/os-image/packages/spire-agent/packaging/build-deb.sh") {
-				t.Fatal("SPIRE producer must retain source-owned acquisition and offline packaging without DSX materials")
+				t.Fatal("SPIRE producer must retain source-owned acquisition and offline packaging with its native IMDS material")
 			}
-			if _, exists := cat.Components["dsx-imds-node-attestor-agent"]; exists || slices.Contains(output.Components, "dsx-imds-node-attestor-agent") {
-				t.Fatal("SPIRE selection unexpectedly reintroduced DSX")
+			if _, exists := cat.Components["dsx-imds-node-attestor-agent"]; !exists || !slices.Contains(output.Components, "dsx-imds-node-attestor-agent") {
+				t.Fatal("SPIRE selection omits its IMDS producer")
 			}
 			agent := cat.Components["nvke-agent"]
 			if agent.VersionStamp["BUILD_VERSION"] != catalog.StripTagPrefix(selectedSource.Tag) || !strings.Contains(strings.Join(agent.BuildCommand, "\n"), `VERSION="${BUILD_VERSION:?}"`) {
@@ -141,7 +150,7 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 			if err != nil || root != want.root {
 				t.Fatalf("selected disk root = %q, want %q: %v", root, want.root, err)
 			}
-			graph, err := CompileForHostPlatforms(selected, map[string]execution.HostPlatform{root: execution.HostPlatform(output.Platform)})
+			graph, err := CompileWithRuntimeTools(selected, map[string]execution.HostPlatform{root: execution.HostPlatform(output.Platform)}, fixtureRuntimeTools(selected))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -151,8 +160,12 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 			for _, node := range graph.Nodes {
 				if node.Kind == ir.KindBuild && node.Component == "nvke-spire-agent" {
 					spireFound = true
-					if node.SourceCommit != spire.Commit || node.Network != ir.NetworkNone || len(node.Materials) != 0 {
+					if node.SourceCommit != spire.Commit || node.Network != ir.NetworkNone || len(node.Materials) != 1 {
 						t.Fatal("SPIRE packaging must use its selected source and acquired closure offline")
+					}
+					binding := node.Materials[0]
+					if binding.Binding != "imds-agent" || binding.Component != "dsx-imds-node-attestor-agent" || !slices.Contains(node.Needs, binding.Producer) {
+						t.Fatal("SPIRE packaging lost its explicit IMDS producer dependency")
 					}
 				}
 				if node.Kind == ir.KindBuild && node.Component == "nvke-image-inputs" {
@@ -181,9 +194,10 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 				if node.Packer == nil || node.Packer.AcquisitionArchive != want.variant+"/apt-acquisitions.tar" {
 					t.Fatal("capture carrier did not reach compiled graph")
 				}
-				// The capture producer carries exactly the Packer version-pin patch and no other source change.
-				if len(node.Patches) != 1 || node.Patches[0].SHA256 != "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227" {
-					t.Fatal("capture producer must carry the Packer version-pin patch and otherwise preserve stock source; the acquisition owner accepts its original schema")
+				if len(node.Patches) != 2 || node.Patches[0].SHA256 != "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227" ||
+					node.Patches[1].SHA256 != "sha256:dcf3bfb067288136e09849ce15af58468d897d2d9549cdae80838f7863a01b82" ||
+					node.Packer.GuestSBOMFile != want.variant+"/guest.cdx.json" || node.Packer.GuestScannerBinding != "guest-syft" {
+					t.Fatal("capture producer lost its version and guest-inventory patches or report binding")
 				}
 				if node.ArtifactPath != want.variant+"/nvke-node.qcow2" || node.Disk == nil || node.Disk.Encryption != want.encryption ||
 					node.Packer.BuildName != "nvke-node-"+want.variant+".qemu.nvke-"+want.variant {
@@ -202,10 +216,10 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 					t.Fatal("source material projection is absent")
 				}
 				kinds := node.Packer.MaterialManifest.Kinds
-				if len(kinds) != 2 || kinds["image-inputs"] != "archive" || kinds["installer-iso"] != "disk-image" {
+				if len(kinds) != 3 || kinds["guest-syft"] != "executable" || kinds["image-inputs"] != "archive" || kinds["installer-iso"] != "disk-image" {
 					t.Fatalf("source material kinds changed: %+v", kinds)
 				}
-				if len(node.Materials) != 2 {
+				if len(node.Materials) != 3 {
 					t.Fatalf("disk material bindings changed: %+v", node.Materials)
 				}
 				for _, binding := range node.Materials {

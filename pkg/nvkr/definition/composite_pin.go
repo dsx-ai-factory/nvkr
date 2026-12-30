@@ -50,6 +50,9 @@ func PinComposite(ctx context.Context, root, compositePath string, check bool) (
 	if err != nil {
 		return report, err
 	}
+	if err := composite.ValidateAuthored(); err != nil {
+		return report, err
+	}
 	paths, err := resolveMembers(compositePath, composite)
 	if err != nil {
 		return report, err

@@ -56,7 +56,8 @@ const issue = fields => ({ state: 'open', title: '[Bug]: defect', body: '', labe
 test('issue intake', async t => {
   const cases = [
     { name: 'plain issue stays pending', issue: issue(), added: [['needs-triage']] },
-    { name: 'closed issue is skipped', issue: issue({ state: 'closed', title: 'fix(ci): x' }), added: [] },
+    { name: 'closed issue without needs-triage stays unchanged', issue: issue({ state: 'closed', title: 'fix(ci): x' }), added: [] },
+    { name: 'unknown state fails without a write', issue: issue({ state: 'unknown', labels: names(['needs-triage']) }), added: [], failed: 1 },
     { name: 'form type label does not complete triage', issue: issue({ labels: names(['bug']) }), added: [['needs-triage']] },
     { name: 'catalog pins component', issue: issue({ body: '### Component\n\nCatalog — pins (pins.lock.yaml)\n\n### Other\nCLI' }), added: [['area/catalog', 'needs-triage']] },
     { name: 'environment component', issue: issue({ body: '### Component\n\nEnvironment — execution or publication configuration' }), added: [['area/definitions', 'needs-triage']] },
@@ -88,9 +89,28 @@ test('issue intake', async t => {
       const { args, calls } = harness(c);
       await triage.issueIntake(args);
       assert.deepEqual(calls.added, c.added);
+      assert.deepEqual(calls.removed, []);
       assert.equal(calls.failed.length, c.failed || 0);
     });
   }
+  await t.test('delayed opened event cleans up a closed issue after displacing the close run', async () => {
+    const { args, calls } = harness({ issue: issue({ state: 'closed', labels: names(['bug', 'needs-triage']) }) });
+    args.context.payload = { action: 'opened', issue: issue() };
+    const removals = [];
+    args.github.rest.issues.removeLabel = async params => removals.push(params);
+    await triage.issueIntake(args);
+    assert.deepEqual(removals, [{ ...repo, issue_number: args.context.issue.number, name: 'needs-triage' }]);
+    assert.deepEqual(calls.added, []);
+    assert.deepEqual(calls.failed, []);
+  });
+  await t.test('a displaced reopen still gets intake when a close run survives', async () => {
+    const { args, calls } = harness({ issue: issue({ title: 'fix(ci): x' }) });
+    args.context.payload = { action: 'closed', issue: issue({ state: 'closed' }) };
+    await triage.issueIntake(args);
+    assert.deepEqual(calls.added, [['area/ci', 'needs-triage']]);
+    assert.deepEqual(calls.removed, []);
+    assert.deepEqual(calls.failed, []);
+  });
   await t.test('label add failure propagates', async () => {
     const { args, calls } = harness({ issue: issue(), addError: true });
     await assert.rejects(triage.issueIntake(args), /synthetic add failure/);
@@ -388,9 +408,60 @@ test('producer writes validated JSON and never labels a PR', async t => {
   assert.deepEqual(calls.removed, []);
 });
 
+test('closed issue cleanup verifies a concurrent label removal', async t => {
+  for (const c of [
+    { name: 'concurrent removal', status: 404, after: ['bug'] },
+    { name: '404 but still labeled', status: 404, after: ['needs-triage'], fails: true },
+    { name: 'permission denied', status: 403, fails: true },
+  ]) {
+    await t.test(c.name, async () => {
+      const { args, calls } = harness({ removeStatus: c.status });
+      let reads = 0;
+      args.github.rest.issues.get = async params => {
+        assert.deepEqual(params, { ...repo, issue_number: args.context.issue.number });
+        const labels = ++reads === 1 ? ['needs-triage'] : c.after;
+        return { data: issue({ state: 'closed', labels: names(labels) }) };
+      };
+      const result = triage.issueIntake(args);
+      if (c.fails) {
+        await assert.rejects(result, { status: c.status });
+      } else {
+        await result;
+        assert.deepEqual(calls.failed, []);
+      }
+      assert.equal(reads, c.after ? 2 : 1);
+      assert.deepEqual(calls.added, []);
+    });
+  }
+});
+
 test('workflow permission and checkout boundaries', async t => {
   const { parse } = require('yaml');
   const workflow = async name => parse(await fs.readFile(path.join(__dirname, `../workflows/${name}.yaml`), 'utf8'));
+  await t.test('all issue events share one serialized default-branch handler', async () => {
+    const config = await workflow('triage');
+    assert.deepEqual(config.on, { issues: { types: ['opened', 'reopened', 'closed'] } });
+    assert.deepEqual(config.concurrency, {
+      group: 'triage-state-${{ github.event.issue.number }}',
+      'cancel-in-progress': false,
+    });
+    assert.deepEqual(config.permissions, {});
+    const job = config.jobs.issues;
+    assert.equal(job.if, undefined);
+    assert.deepEqual(job.permissions, { issues: 'write' });
+    assert.equal(job.steps.length, 2);
+    const [checkout, handler] = job.steps;
+    assert.equal(checkout.if, undefined);
+    assert.match(checkout.uses, /^actions\/checkout@[0-9a-f]{40}$/);
+    assert.equal(checkout.with.ref, '${{ github.sha }}');
+    assert.equal(checkout.with['persist-credentials'], false);
+    assert.equal(checkout.with['sparse-checkout'], '.github/scripts');
+    assert.equal(handler.if, undefined);
+    assert.match(handler.uses, /^actions\/github-script@[0-9a-f]{40}$/);
+    assert.equal(handler.with.script,
+      'const triage = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/triage.cjs`);\n' +
+      'await triage.issueIntake({ github, context, core });\n');
+  });
   for (const name of ['pr-labels', 'pr-label-guard', 'pr-title-lint']) {
     await t.test(name, async () => {
       const config = await workflow(name);

@@ -88,7 +88,7 @@ func TestGitLabStorageRefusesEscapedAndCrossProviderMembers(t *testing.T) {
 	}
 }
 
-func TestGitLabStorageRetiresOnlyOwnedUnmodifiedMembers(t *testing.T) {
+func TestGitLabStorageRetiresOnlyOwnedUnmodifiedLegacyMembers(t *testing.T) {
 	for _, modified := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unchanged", true: "modified"}[modified], func(t *testing.T) {
 			root := t.TempDir()
@@ -98,6 +98,7 @@ func TestGitLabStorageRetiresOnlyOwnedUnmodifiedMembers(t *testing.T) {
 			if err := WriteGeneratedBundle(t.Context(), root, prior); err != nil {
 				t.Fatal(err)
 			}
+			writeGeneratedFixture(t, filepath.Join(root, prior.ManifestPath), legacyManifestFixture(t, prior))
 			if modified {
 				if err := os.WriteFile(filepath.Join(root, obsolete), []byte("operator bytes"), 0o644); err != nil {
 					t.Fatal(err)

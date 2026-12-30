@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
@@ -135,6 +136,31 @@ func TestGitHubMetadataProducedControlsRoundtrip(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGitHubMetadataLargeReleaseRoundtrip(t *testing.T) {
+	testutil.RequireExtended(t)
+	selected := recompileGitHubStabilityPlan(t, referenceTestPlan(t), func(inputs *githubStabilityInputs) {
+		inputs.definition.Outputs[1].Components = []string{"kubectl"}
+	})
+	// Grow three real SBOM envelopes through the fake signer's signature
+	// field. The production release assembler still binds every descriptor.
+	plan, artifacts, signer := referenceMetadataFixtureWithSigner(t, selected, &referenceSigner{bundleSignature: strings.Repeat("A", 6<<20)})
+	metadata := artifacts["metadata/release"]
+	output := artifacts["package/release"]
+	output.Path = metadata.Path
+	artifacts[output.ID] = output
+	if err := executeReferenceRelease(t.Context(), plan, planNode(plan, "package/release"), artifacts, referenceSignerFactory(signer)); err != nil {
+		t.Fatal(err)
+	}
+	var total int
+	for _, text := range metadataTreeBytes(t, metadata.Path) {
+		total += len(text)
+	}
+	if total <= 16<<20 {
+		t.Fatalf("release fixture did not exceed the old text limit: %d bytes", total)
+	}
+	roundtripProducedGitHubMetadata(t, plan, metadata)
 }
 
 func TestGitHubMetadataRejectsMalformedOCIArchiveWithoutReceipt(t *testing.T) {

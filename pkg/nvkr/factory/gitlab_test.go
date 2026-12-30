@@ -108,6 +108,90 @@ func TestGitLabCompleteGraphProjectionDifferentAuthoredSelections(t *testing.T) 
 	}
 }
 
+func TestGitLabPublishResourceGroup(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		publish bool
+	}{
+		{"publishing", true},
+		{"build-only", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, plan := gitlabFixture(t, 1)
+			if tc.publish {
+				environment := plan.Environment
+				environment.Publication = &authored.Publication{RepositoryPrefix: "registry.example.com/release", Anonymous: true}
+				writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+				var err error
+				plan, _, err = CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "v0.0.0 (test)")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			bundle, err := RenderGitLab(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var document map[string]any
+			if err := yaml.Unmarshal(bundle.Files[GitLabWorkflowPath], &document); err != nil {
+				t.Fatal(err)
+			}
+			groups := 0
+			for name, value := range document {
+				job, ok := value.(map[string]any)
+				if !ok {
+					continue
+				}
+				group, ok := job["resource_group"]
+				if !ok {
+					continue
+				}
+				groups++
+				if name != gitlabNodeJob("publish/release") || group != "nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG" {
+					t.Fatalf("unexpected resource_group on %q: %v", name, group)
+				}
+			}
+			wantGroups := 0
+			if tc.publish {
+				wantGroups = 1
+				if planNode(plan, "publish/release").Kind != NodePublish {
+					t.Fatal("publishing fixture has no release publication node")
+				}
+			}
+			if groups != wantGroups {
+				t.Fatalf("got %d jobs with resource_group, want %d", groups, wantGroups)
+			}
+			again, err := RenderGitLab(t.Context(), plan)
+			if err != nil || !reflect.DeepEqual(bundle, again) {
+				t.Fatalf("generation nondeterminism: %v", err)
+			}
+			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+				t.Fatal(err)
+			}
+			if err := CheckGenerated(t.Context(), plan, EngineGitLab, root); err != nil {
+				t.Fatal(err)
+			}
+			if tc.publish {
+				job := document[gitlabNodeJob("publish/release")].(map[string]any)
+				delete(job, "resource_group")
+				raw, err := yaml.Marshal(document)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, GitLabWorkflowPath), raw, 0644); err != nil {
+					t.Fatal(err)
+				}
+				assertFactoryErrorCode(t, CheckGenerated(t.Context(), plan, EngineGitLab, root), e.CodePipelineDrift)
+				candidate := *bundle
+				candidate.Files = maps.Clone(bundle.Files)
+				candidate.Files[GitLabWorkflowPath] = raw
+				candidate.WorkflowDigest = pipeline.FileDigest(raw)
+				assertFactoryErrorCode(t, ValidateGitLabBundle(t.Context(), plan, &candidate), e.CodePipelineDrift)
+			}
+		})
+	}
+}
+
 func TestGitLabNativeCheckoutModePolicy(t *testing.T) {
 	root, plan := gitlabFixture(t, 1)
 	bundle, err := RenderGitLab(t.Context(), plan)
@@ -184,13 +268,19 @@ func TestGitLabBundleCustodyAndTampering(t *testing.T) {
 		t.Fatal(err)
 	}
 	packed := mustCanonicalPlan(t, plan)
-	if len(bundle.Files) != 2 || !bytes.Equal(bundle.Files[GitLabPlanPath], packed) {
-		t.Fatal("GitLab bundle did not retain its exact packed Plan and workflow")
+	_, expanded, err := decodePackedPlan(t.Context(), bundle.Files[GitLabPlanPath])
+	if err != nil || len(bundle.Files) != 2 || !bytes.Equal(expanded, packed) ||
+		!bytes.Contains(bundle.Files[GitLabPlanPath], []byte(`"storage":"nvkr-plan-packed-v1"`)) {
+		t.Fatal("GitLab carrier did not retain its exact Plan and workflow", err)
 	}
 	for member := range bundle.Files {
 		if isPlanStorePath(member) {
 			t.Fatal("GitLab acquired a GitHub shared-store member")
 		}
+	}
+	rootPath := filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath())
+	if err := os.WriteFile(rootPath, []byte(gitlabTestSingleRoot), 0600); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := Generate(t.Context(), plan, EngineGitLab, root, false); err != nil {
 		t.Fatal(err)
@@ -217,8 +307,8 @@ func TestGitLabBundleCustodyAndTampering(t *testing.T) {
 	if err := CheckGenerated(t.Context(), plan, EngineGitLab, root); err == nil {
 		t.Fatal("changed transport accepted")
 	}
-	if _, err := os.Stat(filepath.Join(root, ".gitlab-ci.yml")); !os.IsNotExist(err) {
-		t.Fatal("generator wrote operator root")
+	if raw, err := os.ReadFile(rootPath); err != nil || string(raw) != gitlabTestSingleRoot {
+		t.Fatalf("generator changed operator root: %q, %v", raw, err)
 	}
 	assertFactoryErrorCode(t, func() error { _, err := RenderGitHub(t.Context(), plan); return err }(), e.CodeEngineCapability)
 }
@@ -724,6 +814,29 @@ func TestGitLabRejectsUnsupportedExecutionConfigurationBeforeRendering(t *testin
 			assertFactoryErrorCode(t, err, test.code)
 			if bundle != nil {
 				t.Fatal("unsupported selected profile produced output")
+			}
+		})
+	}
+}
+
+// These exact YAML digests were captured before introducing disk bootstraps.
+// Keep ordinary Plans byte-identical, including their helper acquisition scripts.
+func TestGitLabNonDiskBootstrapBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		outputs int
+		digest  string
+	}{
+		{1, "sha256:b39f836ee1805e556795e291f42149ca83d6c3b5670d332909c23d849b4013e1"},
+		{2, "sha256:94fbfbba2fd00391658fa7d6f518d8d715b7418e0fea683727b84ecc06c3957c"},
+	} {
+		t.Run(fmt.Sprint(tc.outputs), func(t *testing.T) {
+			_, plan := gitlabFixture(t, tc.outputs)
+			bundle, err := RenderGitLab(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := pipeline.FileDigest(bundle.Files[GitLabWorkflowPath]); got != tc.digest {
+				t.Fatalf("ordinary Plan YAML changed: got %s, want %s", got, tc.digest)
 			}
 		})
 	}

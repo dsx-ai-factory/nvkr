@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -18,48 +19,20 @@ import (
 // specification and native platform prepares that closure; other consumers
 // independently check it.
 func githubSourceSeeds(plan *Plan, ordered []Node) (map[string]Node, error) {
-	type pin struct{ repository, commit, tree string }
-	type closure struct {
-		pin
-		vendor   string
-		platform string
-	}
-	repositories := map[pin]Node{}
-	closures := map[closure]Node{}
-	seeds := map[string]Node{}
-	for _, node := range ordered {
-		if node.Kind != NodeFetch || !irProjectedNode(node) {
-			continue
-		}
-		_, instruction, err := plan.producerInstruction(node)
-		if err != nil {
-			return nil, err
-		}
-		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
-		if err != nil {
-			return nil, err
-		}
-		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
+	return sourceSeeds(plan, ordered, func(node Node) (string, error) {
 		execution, err := plan.GitHubExecutionFor(node)
-		if err != nil {
-			return nil, err
+		return execution.Platform, err
+	}, func(instruction ir.Node) bool {
+		// A freeze can resolve distinct pins to the same commit. Fetch these
+		// sources independently to preserve the reviewed job dependencies.
+		repository := strings.TrimSuffix(instruction.Repo, ".git")
+		if source := plan.Environment.GitHubRuntimeSource; source != nil && source.Repository == repository {
+			return false
 		}
-		if execution.Platform != "linux/amd64" && execution.Platform != "linux/arm64" {
-			return nil, e.New(e.CodeEngineCapability, "shared source requires an admitted native source platform")
-		}
-		prepared := closure{key, vendor, execution.Platform}
-		if seed, exists := closures[prepared]; exists {
-			seeds[node.ID] = seed
-			continue
-		}
-		closures[prepared] = node
-		if seed, exists := repositories[key]; exists {
-			seeds[node.ID] = seed
-		} else {
-			repositories[key] = node
-		}
-	}
-	return seeds, nil
+		return !slices.ContainsFunc(plan.Environment.GitHubRuntimeSources, func(source authored.GitHubRuntimeSource) bool {
+			return source.Repository == repository
+		})
+	})
 }
 
 func githubSharedSourceProjection(plan *Plan, ordered []Node, keys map[string]string) ([]Node, error) {
@@ -110,9 +83,9 @@ func sourceRootForNode(plan *Plan, node Node, instruction ir.Node) (string, erro
 	return strings.TrimSuffix(source.Path, suffix), nil
 }
 
-// Only GitHub admits same-Run seeds; Tekton retains independent source fetching.
+// githubSourceSeed describes the selected same-Run source owner for a fetch.
 func githubSourceSeed(plan *Plan, nodeID string) (*pipeline.SourceSeed, error) {
-	ordered, _, err := githubSchedulingProjection(plan)
+	ordered, _, err := sourceSchedulingProjection(plan)
 	if err != nil {
 		return nil, err
 	}

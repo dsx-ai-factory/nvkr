@@ -113,8 +113,8 @@ printf 'The Environment supplies runners, publication destinations, and signing 
 pause
 
 heading '3 / 4  See the work before running it'
-show_command run plan --definition "$DEFINITION" --environment "$ENVIRONMENT" --json
-export_command "$OUT/plan.json" "$NVKR" run plan --definition "$DEFINITION" --environment "$ENVIRONMENT" --json
+show_command run plan --definition "$DEFINITION" --environment "$ENVIRONMENT" --format json
+export_command "$OUT/plan.json" "$NVKR" run plan --definition "$DEFINITION" --environment "$ENVIRONMENT" --format json
 export_command "$OUT/plan.txt" "$NVKR" run plan --plan "$OUT/plan.json"
 export_command "$OUT/plan.pretty.json" "$NVKR" run plan --plan "$OUT/plan.json" --pretty
 for format in mermaid dot json; do

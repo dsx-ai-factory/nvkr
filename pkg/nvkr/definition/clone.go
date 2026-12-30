@@ -12,6 +12,7 @@ import (
 
 // Clone transfers ownership of every mutable authored value to its new owner.
 func (input Definition) Clone() Definition {
+	input.Exports = cloneExports(input.Exports)
 	input.Catalog.Overlays = append([]string(nil), input.Catalog.Overlays...)
 	input.Catalogs = slices.Clone(input.Catalogs)
 	for i := range input.Catalogs {
@@ -30,6 +31,7 @@ func (input Definition) Clone() Definition {
 	input.Outputs = append([]DefinitionOutput(nil), input.Outputs...)
 	for i := range input.Outputs {
 		out := &input.Outputs[i]
+		out.RuntimeTools = maps.Clone(out.RuntimeTools)
 		out.Derived = out.Derived.Clone()
 		out.Components = append([]string(nil), out.Components...)
 		out.Platforms = slices.Clone(out.Platforms)
@@ -42,6 +44,10 @@ func (input Definition) Clone() Definition {
 			value := *out.APT
 			out.APT = &value
 		}
+		if out.Imager != nil {
+			value := *out.Imager
+			out.Imager = &value
+		}
 		if out.Helm != nil {
 			value := *out.Helm
 			value.Images = maps.Clone(value.Images)
@@ -53,6 +59,7 @@ func (input Definition) Clone() Definition {
 
 // Clone transfers ownership without changing the authored environment's identity.
 func (input Environment) Clone() Environment {
+	input.Runtime.BuildKitProfiles = slices.Clone(input.Runtime.BuildKitProfiles)
 	if input.Tekton != nil {
 		value := *input.Tekton
 		value.Smoke = value.Smoke.Clone()
@@ -65,9 +72,18 @@ func (input Environment) Clone() Environment {
 		value.Runners = maps.Clone(value.Runners)
 		for platform, runner := range value.Runners {
 			runner.Tags = slices.Clone(runner.Tags)
+			if runner.Disk != nil {
+				disk := *runner.Disk
+				disk.Tags = slices.Clone(disk.Tags)
+				runner.Disk = &disk
+			}
 			value.Runners[platform] = runner
 		}
 		input.GitLab = &value
+	}
+	if input.LocalPublication != nil {
+		value := *input.LocalPublication
+		input.LocalPublication = &value
 	}
 	input.GitHubRuntimeSources = slices.Clone(input.GitHubRuntimeSources)
 	if input.ToolchainAccess != nil {
@@ -84,11 +100,15 @@ func (input Environment) Clone() Environment {
 		value := *input.GitHubRuntimeSource
 		input.GitHubRuntimeSource = &value
 	}
+	if input.QualificationResults != nil {
+		value := *input.QualificationResults
+		input.QualificationResults = &value
+	}
 	input.UtilityContainers = maps.Clone(input.UtilityContainers)
 	input.GitHubRunners = maps.Clone(input.GitHubRunners)
 	input.GitHubDispatchBranches = append([]string(nil), input.GitHubDispatchBranches...)
 	input.ExecutionClasses = execution.CloneClasses(input.ExecutionClasses)
-	input.DiskInspectionProfiles = maps.Clone(input.DiskInspectionProfiles)
+	input.PackageInspectionProfiles = maps.Clone(input.PackageInspectionProfiles)
 	input.DiskEvidenceOverrides = maps.Clone(input.DiskEvidenceOverrides)
 	if input.SourceAccess != nil {
 		original := input.SourceAccess
@@ -134,4 +154,15 @@ func (input Environment) Clone() Environment {
 		}
 	}
 	return input
+}
+
+func cloneExports(exports []Export) []Export {
+	result := slices.Clone(exports)
+	for i := range result {
+		if result[i].Push != nil {
+			value := *result[i].Push
+			result[i].Push = &value
+		}
+	}
+	return result
 }

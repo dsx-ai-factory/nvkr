@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# The base indexes and Ubuntu archive snapshot are exact inputs supplied from
-# toolchain.lock.json by build.sh. The final image intentionally inherits only
-# Ubuntu's PATH environment entry because NVKR rejects ambient image settings.
-ARG DOWNLOAD_IMAGE
-ARG BASE_IMAGE
+# Match the multi-platform indexes in toolchain.lock.json and the runtime catalog.
+# curlimages/curl:8.23.0
+ARG DOWNLOAD_IMAGE=curlimages/curl@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+# ubuntu:resolute-20261024.1 (26.04)
+ARG BASE_IMAGE=ubuntu@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
 FROM scratch AS nvkr_archives
 FROM ${DOWNLOAD_IMAGE} AS download
 
@@ -91,6 +91,7 @@ FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS fetch
 
 ARG TARGETARCH
 ARG UBUNTU_SNAPSHOT
+ARG UBUNTU_SOURCE=snapshot
 ARG PACKER_VERSION
 ARG PACKER_ARCHIVE_SHA256
 ARG PACKER_BINARY_SHA256
@@ -122,20 +123,18 @@ ARG ORAS_VERSION
 ARG ORAS_ARCHIVE_SHA256
 ARG ORAS_BINARY_SHA256
 
-RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
+# Retry the whole APT command; nvkr_ubuntu_apt redacts diagnostics only for mirror secrets.
+RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \
+    . /tmp/nvkr-ubuntu-sources.sh; \
+    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
+    printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
       >/etc/apt/apt.conf.d/99bootstrap-ca \
     && if [ -r /run/secrets/nvkr_ca_bundle ]; then printf '%s\n' 'Acquire::https::CaInfo "/run/secrets/nvkr_ca_bundle";' >/etc/apt/apt.conf.d/99bootstrap-ca; fi \
-    && printf '%s\n' \
-      'Types: deb' \
-      "URIs: https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}" \
-      'Suites: resolute resolute-updates resolute-security' \
-      'Components: main universe' \
-      'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
-      >/etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update --error-on=any \
-    && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+    && nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "$(dpkg --print-architecture)" resolute "${UBUNTU_SNAPSHOT}" >/etc/apt/sources.list.d/ubuntu.sources \
+    && nvkr_ubuntu_apt update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive nvkr_ubuntu_apt install --yes --no-install-recommends \
         ca-certificates gzip tar unzip \
-    && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99bootstrap-ca
+    && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99bootstrap-ca /etc/apt/sources.list.d/ubuntu.sources
 
 RUN set -eux; \
     packer_archive="packer_${PACKER_VERSION}_linux_${TARGETARCH}.zip"; \
@@ -198,13 +197,19 @@ RUN set -eux; \
     install -m 0644 "/out/helm/linux-${TARGETARCH}/LICENSE" /out/licenses/helm/LICENSE; \
     install -m 0644 /out/oras/LICENSE /out/licenses/oras/LICENSE
 
+# Inherit only Ubuntu's PATH because NVKR rejects ambient image settings.
 FROM ${BASE_IMAGE}
 
 ARG TARGETARCH
 ARG UBUNTU_SNAPSHOT
+ARG UBUNTU_SOURCE=snapshot
 ARG QEMU_PLUGIN_VERSION
+LABEL dev.nvkr.toolchain.ubuntu-source=${UBUNTU_SOURCE}
 COPY --from=download /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
+# Retry the whole APT command; nvkr_ubuntu_apt redacts diagnostics only for mirror secrets.
+RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \
+    . /tmp/nvkr-ubuntu-sources.sh; \
+    apt_get() { attempt=1; until DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; do status=$?; [ "$attempt" -lt 3 ] || return "$status"; printf 'apt-get failed (exit %s); retry %s/3 in %ss\n' "$status" "$((attempt + 1))" "$((attempt * 15))" >&2; sleep "$((attempt * 15))"; attempt=$((attempt + 1)); done; }; \
 	case "${TARGETARCH}" in \
 	  amd64|arm64) ;; \
 	  *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
@@ -212,15 +217,9 @@ RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
     printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
       >/etc/apt/apt.conf.d/99bootstrap-ca \
     && if [ -r /run/secrets/nvkr_ca_bundle ]; then printf '%s\n' 'Acquire::https::CaInfo "/run/secrets/nvkr_ca_bundle";' >/etc/apt/apt.conf.d/99bootstrap-ca; fi \
-    && printf '%s\n' \
-      'Types: deb' \
-      "URIs: https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}" \
-      'Suites: resolute resolute-updates resolute-security' \
-      'Components: main universe' \
-      'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
-      >/etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update --error-on=any \
-    && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+    && nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "$(dpkg --print-architecture)" resolute "${UBUNTU_SNAPSHOT}" >/etc/apt/sources.list.d/ubuntu.sources \
+    && nvkr_ubuntu_apt update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive nvkr_ubuntu_apt install --yes --no-install-recommends \
         bash \
         ca-certificates \
         cloud-image-utils \

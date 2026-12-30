@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/prealloc"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
@@ -48,7 +49,7 @@ func (materials *observedProducerMaterials) Close() error {
 	if materials == nil {
 		return nil
 	}
-	errs := make([]error, 0, len(materials.inputs)+1)
+	errs := make([]error, 0, prealloc.Hint(len(materials.inputs), 1))
 	if materials.manifest != nil {
 		errs = append(errs, materials.manifest.Close())
 		materials.manifest = nil
@@ -85,7 +86,7 @@ func observeVMPackerMaterialsWithLimits(
 	factoryNode Node,
 	limits producerMaterialLimits,
 ) (result *vmPackerMaterials, returnErr error) {
-	observed, err := observeProducerMaterialsWithLimits(ctx, plan, factoryNode, limits, true)
+	observed, err := observeProducerMaterialsWithLimits(ctx, plan, factoryNode, limits, true, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -97,15 +98,19 @@ func observeBuildMaterials(
 	plan *Plan,
 	factoryNode Node,
 ) (result *observedProducerMaterials, returnErr error) {
-	return observeProducerMaterialsWithLimits(ctx, plan, factoryNode, productionProducerMaterialLimits, false)
+	return observeProducerMaterialsWithLimits(ctx, plan, factoryNode, productionProducerMaterialLimits, false, nil)
 }
 
+// Builds use the Plan's artifacts. Bundle packaging supplies the session index
+// on the first pass and only the visible inputs during reproduction. Neither
+// replaces the complete graph used to authenticate inventory materials.
 func observeProducerMaterialsWithLimits(
 	ctx context.Context,
 	plan *Plan,
 	factoryNode Node,
 	limits producerMaterialLimits,
 	requirePacker bool,
+	artifacts map[string]Artifact,
 ) (result *observedProducerMaterials, returnErr error) {
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "observing producer materials requires a context")
@@ -145,13 +150,15 @@ func observeProducerMaterialsWithLimits(
 			"producer %q has unsupported target architecture %q", instruction.ID, architecture)
 	}
 
-	artifacts := make(map[string]Artifact, len(plan.Graph.Artifacts))
-	for _, artifact := range plan.Graph.Artifacts {
-		if _, duplicate := artifacts[artifact.ID]; duplicate {
-			return nil, e.New(e.CodePipelineDrift,
-				"producer material Plan contains duplicate artifact %q", artifact.ID)
+	if artifacts == nil {
+		artifacts = make(map[string]Artifact, len(plan.Graph.Artifacts))
+		for _, artifact := range plan.Graph.Artifacts {
+			if _, duplicate := artifacts[artifact.ID]; duplicate {
+				return nil, e.New(e.CodePipelineDrift,
+					"producer material Plan contains duplicate artifact %q", artifact.ID)
+			}
+			artifacts[artifact.ID] = artifact
 		}
-		artifacts[artifact.ID] = artifact
 	}
 	inputs := make(map[string]bool, len(factoryNode.Inputs))
 	for _, input := range factoryNode.Inputs {
@@ -188,7 +195,8 @@ func observeProducerMaterialsWithLimits(
 		payload, payloadOK := artifacts[payloadID]
 		record, recordOK := artifacts[resultID]
 		producerID := factoryNode.BuildTarget + "/" + producer.ID
-		if !payloadOK || !recordOK || !inputs[payloadID] || !inputs[resultID] ||
+		if !payloadOK || !recordOK || payload.ID != payloadID || record.ID != resultID ||
+			!inputs[payloadID] || !inputs[resultID] ||
 			payload.Producer != producerID || record.Producer != producerID ||
 			payload.BuildTarget != factoryNode.BuildTarget || record.BuildTarget != factoryNode.BuildTarget ||
 			payload.Component != binding.Component || record.Component != binding.Component ||
@@ -199,6 +207,11 @@ func observeProducerMaterialsWithLimits(
 		observed, err := pipeline.AuthenticateResultForConsumption(ctx, producer, payload.Path, record.Path)
 		if err != nil {
 			return nil, err
+		}
+		if producer.BuilderType == ir.BuilderReleaseInventory {
+			if err := observeInventoryProducer(ctx, plan, producer, observed, artifacts); err != nil {
+				return nil, err
+			}
 		}
 		if observed.AbsPath == "" || observed.TransportPath != "" {
 			return nil, e.New(e.CodeEngineCapability,

@@ -13,24 +13,27 @@ import (
 func cmdArtifactTestInputs() *cli.Command {
 	return &cli.Command{
 		Name: "artifact-test-inputs", Hidden: true,
-		Usage: "describe validated CLI test inputs; grants no artifact or Run authority",
+		Usage: "describe planned test inputs for every output; grants no artifact or Run authority",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "plan", Required: true},
-			&cli.StringFlag{Name: "output", Usage: "standalone CLI output name"},
 		},
 		Action: func(c *cli.Context) error {
 			if c.Args().Present() {
 				return e.New(e.CodeUsage, "artifact-test-inputs accepts flags only")
 			}
-			inputs, err := factory.LoadCLIArtifactTestInputs(c.Context, c.String("plan"), c.String("output"))
+			plan, err := factory.LoadPlanContext(c.Context, c.String("plan"))
+			if err != nil {
+				return err
+			}
+			inputs, err := factory.TestInputs(plan)
 			if err != nil {
 				return err
 			}
 			raw, err := canonical.Marshal(inputs)
 			if err != nil {
-				return e.Wrap(e.CodeInternal, err, "encoding CLI test inputs")
+				return e.Wrap(e.CodeInternal, err, "encoding planned test inputs")
 			}
-			return writePlanView(c.Context, append(raw, '\n'))
+			return writePlanView(c.Context, raw)
 		},
 	}
 }

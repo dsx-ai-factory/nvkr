@@ -8,6 +8,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -53,11 +54,6 @@ func executeBundlePackage(ctx context.Context, plan *Plan, node Node, output Art
 		return err
 	}
 	if selected.Kind == "oci-layout" {
-		clone := *plan
-		clone.Graph.Artifacts = nil
-		for _, id := range sortedKeys(artifacts) {
-			clone.Graph.Artifacts = append(clone.Graph.Artifacts, artifacts[id])
-		}
 		for _, input := range inputs {
 			instruction, err := producerInstructionFor(plan, input)
 			if err != nil {
@@ -66,7 +62,7 @@ func executeBundlePackage(ctx context.Context, plan *Plan, node Node, output Art
 			if len(instruction.Materials) == 0 {
 				continue
 			}
-			materials, err := observeBuildMaterials(ctx, &clone, planNode(plan, input.Producer))
+			materials, err := observeProducerMaterialsWithLimits(ctx, plan, planNode(plan, input.Producer), productionProducerMaterialLimits, false, artifacts)
 			if err != nil {
 				return err
 			}
@@ -83,10 +79,23 @@ func executeBundlePackage(ctx context.Context, plan *Plan, node Node, output Art
 				return e.New(e.CodeVerifyFailed, "bundle producer material binding differs from observed closure")
 			}
 		}
-	}
-	if selected.Kind == "oci-layout" {
 		_, err := delivery.ImportObservedBundleLayout(ctx, output.Path, selected.Path, result.SHA256)
 		return err
+	}
+	instruction, err := producerInstructionFor(plan, selected)
+	if err != nil {
+		return err
+	}
+	if instruction.Inventory != nil {
+		raw, _, err := projectInventoryProducer(ctx, plan, instruction.Inventory, artifacts)
+		if err != nil {
+			return err
+		}
+		archive, err := derivedoutput.InventoryArchive(ctx, raw)
+		if err != nil {
+			return err
+		}
+		return writeDerivedInventoryArtifact(ctx, plan, output, archive)
 	}
 	_, err = delivery.BuildBundleArtifactWithRepresentation(ctx, output.Path, output.Name, selected.Path, result.SHA256, publicationOCIRepresentation(plan))
 	return err

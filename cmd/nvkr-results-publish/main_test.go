@@ -275,3 +275,14 @@ func TestResultsPublishCLI(t *testing.T) {
 func TestResultsPublishLocalStoreConformance(t *testing.T) {
 	storetest.Conformance(t, func(t *testing.T) resultspublish.ObjectStore { return localStore{root: t.TempDir()} })
 }
+
+func TestResultsPublishLostOutcomeRecovery(t *testing.T) {
+	for _, report := range []qualifyReport{{"failure", "1", "true"}, {"success", "1", "true"}, {"failure", "", ""}} {
+		t.Run(report.result+report.attempt, func(t *testing.T) {
+			got := runCLI(t, jobEnvironment(nil), nil, selectArgs(t.TempDir(), producerEvent(t, "success", "push"), report, filepath.Join(t.TempDir(), "outcome.json"))...)
+			if got.status != e.ExitCode(e.New(e.CodeVerifyFailed, "")) || !strings.Contains(got.stderr, "Qualification verdict unaffected.") || strings.Contains(got.stderr, "Re-run this publish job alone") || !strings.Contains(got.stderr, "require running qualify again") {
+				t.Fatalf("lost outcome recovery: %+v", got)
+			}
+		})
+	}
+}

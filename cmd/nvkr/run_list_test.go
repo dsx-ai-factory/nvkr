@@ -88,7 +88,7 @@ func attemptsTree(t *testing.T, root string) map[string]string {
 }
 
 func TestRunListCLIListsRecordedAttempts(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestRunListCLIListsRecordedAttempts(t *testing.T) {
 }
 
 func TestRunListCLIFailsOnAPartialInventory(t *testing.T) {
-	lifecycleCommandRepo(t)
+	nvkeCommandRepo(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

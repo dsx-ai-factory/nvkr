@@ -15,7 +15,11 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
-func validateAICRProducer(ctx context.Context, n ir.Node, result *pipeline.ArtifactResult, tool, runtime string, access pipeline.ImageAccess, stdout, stderr io.Writer) error {
+func validateAICRProducer(ctx context.Context, n ir.Node, result *pipeline.ArtifactResult, tool, runtime string, access pipeline.ImageAccess, stdout, stderr io.Writer, runtimeTools ...*pipeline.ProducedRuntime) error {
+	var runtimeTool *pipeline.ProducedRuntime
+	if len(runtimeTools) == 1 {
+		runtimeTool = runtimeTools[0]
+	}
 	validated := false
 	defer func() {
 		if !validated {
@@ -38,7 +42,7 @@ func validateAICRProducer(ctx context.Context, n ir.Node, result *pipeline.Artif
 	if descriptor.ArtifactType != delivery.MediaAICRArtifact {
 		return e.New(e.CodeEngineCapability, "layout has no admitted post-render validator")
 	}
-	if err := pipeline.ValidateAICRBundle(ctx, n, archive, pipeline.RunOptions{Ctx: ctx, Runtime: runtime, ToolExecutable: tool, ImageAccess: access, Stdout: stdout, Stderr: stderr}); err != nil {
+	if err := pipeline.ValidateAICRBundle(ctx, n, archive, pipeline.RunOptions{Ctx: ctx, Runtime: runtime, ToolExecutable: tool, ImageAccess: access, RuntimeTool: runtimeTool, Stdout: stdout, Stderr: stderr}); err != nil {
 		return err
 	}
 	result.AICRValidation = &pipeline.AICRValidation{ToolDigest: n.Digest, IndexDigest: result.SHA256, ManifestDigest: descriptor.Digest, LayerDigest: pipeline.FileDigest(archive)}
