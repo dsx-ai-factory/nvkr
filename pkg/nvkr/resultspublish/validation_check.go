@@ -4,6 +4,8 @@
 package resultspublish
 
 import (
+	"errors"
+
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validation"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan"
@@ -51,7 +53,7 @@ type CheckedValidation struct {
 func CheckValidation(plan []byte, targetID string, result []byte) (checked CheckedValidation, err error) {
 	decodedPlan, err := validationplan.DecodePlan(plan)
 	if err != nil {
-		return CheckedValidation{}, err
+		return CheckedValidation{}, planRefusal(err)
 	}
 	target, ok := decodedPlan.Target(targetID)
 	if !ok {
@@ -102,6 +104,18 @@ func CheckValidation(plan []byte, targetID string, result []byte) (checked Check
 			Verdict: Verdict(r.Status), Started: *suite.Execution.StartedAt, Finished: *suite.Execution.FinishedAt},
 		Report: suite.Results.TestReport,
 	}, nil
+}
+
+// planRefusal keeps the code of a plan that does not decode or validate and
+// replaces its message, which can quote a schema version or a target id from the
+// plan, with fixed text. The cause is not kept, so it is never printed.
+func planRefusal(err error) error {
+	code := e.CodeVerifyFailed
+	var coded *e.Error
+	if errors.As(err, &coded) {
+		code = coded.Code
+	}
+	return e.New(code, "the validation plan does not decode or validate")
 }
 
 // checkStatuses refuses an overall status and a suite verdict that disagree as

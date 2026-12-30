@@ -229,6 +229,14 @@ func TestCheckValidationAdmitsThePlanAndTargetFirst(t *testing.T) {
 		messageMentions string
 	}{
 		{"a plan that does not decode", func(*testing.T) []byte { return []byte("{}\n") }, checkTarget, result, e.CodeUnsupported, ""},
+		// A plan's own refusal can quote what it holds, so its message is replaced and
+		// its code kept.
+		{"a plan of a schema the decoder quotes", func(*testing.T) []byte { return []byte(`{"schemaVersion":"private-release-name"}` + "\n") },
+			checkTarget, result, e.CodeUnsupported, "does not decode or validate"},
+		{"a plan Validate refuses by quoting target ids", func(t *testing.T) []byte {
+			raw := string(checkPlan(t))
+			return []byte(strings.Replace(raw, `"id":"`+otherTarget+`"`, `"id":"`+"e2e/a-private-target"+`"`, 1))
+		}, checkTarget, result, e.CodeUsage, "does not decode or validate"},
 		{"a plan in another encoding", func(t *testing.T) []byte { return []byte(strings.TrimSuffix(string(checkPlan(t)), "\n")) }, checkTarget, result,
 			e.CodeVerifyFailed, ""},
 		{"a target the plan does not list", checkPlan, "e2e/missing", result, e.CodeUsage, "lists no such target"},
@@ -250,6 +258,11 @@ func TestCheckValidationAdmitsThePlanAndTargetFirst(t *testing.T) {
 			requireCode(t, err, tc.code)
 			if tc.messageMentions != "" && !strings.Contains(err.Error(), tc.messageMentions) {
 				t.Fatalf("%v", err)
+			}
+			for _, quoted := range []string{"private-release-name", "private-target", checkTarget} {
+				if strings.Contains(err.Error(), quoted) {
+					t.Fatalf("the refusal quotes %q: %v", quoted, err)
+				}
 			}
 		})
 	}
