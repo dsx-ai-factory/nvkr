@@ -4,6 +4,7 @@
 package resultspublish
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validation"
 )
 
 // Verdict is a validation's overall status as the board shows it. The three
@@ -56,9 +58,21 @@ type RunIdentity struct {
 	Commit     string
 }
 
+// ValidationReport is the JUnit report a suite's result names: the report's bytes,
+// and the digest and length the result recorded for them. The publisher checks
+// the bytes against both, so the caller's reading of the file is not trusted.
+type ValidationReport struct {
+	Bytes []byte
+	// Digest is sha256:<64 lowercase hex> of the report's exact bytes.
+	Digest     string
+	ByteLength int64
+}
+
 // ValidationBuild is one suite's checked validation result as one TestGrid build.
-// It carries no secret and no report: a build without a report publishes
-// started.json and finished.json only.
+// It carries no credential of its own, but a report it holds is published as
+// written, and the publisher does not detect secrets in it. A build without a
+// report publishes started.json and finished.json only, and one with a report
+// publishes it between them.
 type ValidationBuild struct {
 	// Dashboard names the TestGrid dashboard. Empty means the slug of TargetID.
 	Dashboard string
@@ -73,6 +87,12 @@ type ValidationBuild struct {
 	// Started and Finished come from the result, never from a clock.
 	Started, Finished time.Time
 	Run               RunIdentity
+	// Report is the report the result names, or nil when it names none. The
+	// headers do not record whether a build has a report, so a caller passes the
+	// report its result names on every call, a retry included: a retry without it
+	// completes the build with the report an earlier call wrote, or without one
+	// when none was written.
+	Report *ValidationReport
 }
 
 // Slug turns an id that holds slashes or capitals into one path segment
@@ -113,7 +133,7 @@ func PublishValidation(ctx context.Context, store ObjectStore, build ValidationB
 	if ctx == nil || store == nil {
 		return e.New(e.CodeUsage, "publishing requires context and a store")
 	}
-	objects, err := projectValidation(build)
+	objects, err := projectValidation(ctx, build)
 	if err != nil {
 		return err
 	}
@@ -125,7 +145,7 @@ func PublishValidation(ctx context.Context, store ObjectStore, build ValidationB
 	return nil
 }
 
-func projectValidation(b ValidationBuild) ([]object, error) {
+func projectValidation(ctx context.Context, b ValidationBuild) ([]object, error) {
 	if err := checkValidation(b); err != nil {
 		return nil, err
 	}
@@ -151,13 +171,70 @@ func projectValidation(b ValidationBuild) ([]object, error) {
 	if err != nil {
 		return nil, e.Wrap(e.CodeInternal, err, "encoding finished.json")
 	}
-	objects := []object{{build + "started.json", started}, {build + "finished.json", finished}}
+	objects := []object{{build + "started.json", started}}
+	if b.Report != nil {
+		report, err := projectReport(ctx, b.Verdict, *b.Report)
+		if err != nil {
+			return nil, err
+		}
+		objects = append(objects, object{build + "artifacts/junit.xml", report})
+	}
+	objects = append(objects, object{build + "finished.json", finished})
 	for _, item := range objects {
 		if len(item.data) > MaxReadBytes {
 			return nil, e.New(e.CodeVerifyFailed, "%s would exceed %d bytes", item.path, MaxReadBytes)
 		}
 	}
 	return objects, nil
+}
+
+// rewriteReport is the rewrite projectReport applies. A test replaces it to show
+// that a rewrite which changes the reading is refused.
+var rewriteReport = rewriteJUnitReport
+
+// projectReport checks a report against the digest and length its result
+// recorded, reads it with the junit-xml/v1 rules a suite's verdict follows, and
+// returns its rewrite for TestGrid (ADR-35 sections 3, 4 and 6). It refuses a
+// report or a rewrite over the read-back bound, a report that is not well-formed
+// JUnit XML, and a passed verdict over a report those rules would fail. Its
+// messages name no value from the report.
+func projectReport(ctx context.Context, verdict Verdict, r ValidationReport) ([]byte, error) {
+	if len(r.Bytes) > MaxReadBytes {
+		return nil, e.New(e.CodeVerifyFailed, "the validation report is larger than %d bytes", MaxReadBytes)
+	}
+	if int64(len(r.Bytes)) != r.ByteLength {
+		return nil, e.New(e.CodeVerifyFailed, "the validation report's length differs from the length its result recorded")
+	}
+	sum := sha256.Sum256(r.Bytes)
+	if r.Digest != "sha256:"+hex.EncodeToString(sum[:]) {
+		return nil, e.New(e.CodeVerifyFailed, "the validation report's digest differs from the digest its result recorded")
+	}
+	read, err := validation.ReadJUnitReport(ctx, bytes.NewReader(r.Bytes))
+	switch {
+	case err != nil:
+		return nil, err
+	case read.Malformed:
+		return nil, e.New(e.CodeVerifyFailed, "the validation report is not well-formed JUnit XML")
+	case verdict == VerdictPassed && read.Failure != "":
+		return nil, e.New(e.CodeVerifyFailed, "a passed validation's report fails the junit-xml/v1 rules")
+	}
+	rewritten, err := rewriteReport(r.Bytes)
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "rewriting the validation report")
+	}
+	// The rewrite must not change how the rules judge the report, so the uploaded
+	// bytes are read again before they are written.
+	reread, err := validation.ReadJUnitReport(ctx, bytes.NewReader(rewritten))
+	switch {
+	case err != nil:
+		return nil, err
+	case reread != read:
+		return nil, e.New(e.CodeVerifyFailed, "the rewritten validation report reads differently from the report")
+	}
+	if len(rewritten) > MaxReadBytes {
+		return nil, e.New(e.CodeVerifyFailed, "the rewritten validation report is larger than %d bytes", MaxReadBytes)
+	}
+	return rewritten, nil
 }
 
 // validationBuildName starts with the finish time in zero-padded nanoseconds,

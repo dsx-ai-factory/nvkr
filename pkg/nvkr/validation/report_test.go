@@ -663,6 +663,10 @@ func TestRunRefusesOutInsideAManagedDirectory(t *testing.T) {
 			request.Run = filepath.Join(attempts, "build-001") + strings.Repeat(string(filepath.Separator), 2)
 			request.Out = filepath.Join(attempts, "validation-1")
 		}},
+		{"a directory beside an existing Run named relative to the working directory", func(t *testing.T, request *Request) {
+			t.Chdir(t.TempDir())
+			request.Run, request.Out = "build-001", "validation-1"
+		}},
 		{"a directory beside a build's attempt when the attempts root is the working directory", func(t *testing.T, request *Request) {
 			t.Chdir(t.TempDir())
 			request.Run, request.Build = "", &BuildRequest{Definition: "d.yaml", Environment: "e.yaml", Attempt: "a1", AttemptsRoot: ".", GeneratorVersion: "test"}
@@ -704,5 +708,21 @@ func TestRunAllowsASharedReportNameWithoutOut(t *testing.T) {
 	}
 	if len(f.executed) != 2 {
 		t.Fatalf("executed %v", f.executed)
+	}
+}
+
+// An output directory outside the working directory is admitted when an existing
+// Run is named relative to it, so the working directory as attempts root refuses
+// only what lies inside it.
+func TestRunAdmitsOutOutsideARunInTheWorkingDirectory(t *testing.T) {
+	f := newRunFixture(t)
+	request := f.request("nvke/nvkectl/contract")
+	t.Chdir(t.TempDir())
+	request.Run, request.Out = "build-001", filepath.Join(t.TempDir(), "out")
+	if _, err := run(t.Context(), request, f.invocation()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(request.Out, "result.json")); err != nil {
+		t.Fatal(err)
 	}
 }

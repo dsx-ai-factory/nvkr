@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationoutcome"
 )
 
@@ -28,6 +29,13 @@ var (
 	// setup, cleanup and reporting nodes, which are not tests.
 	ginkgoSuiteNode = regexp.MustCompile(`^\[(BeforeSuite|SynchronizedBeforeSuite|AfterSuite|SynchronizedAfterSuite|` +
 		`ReportBeforeSuite|ReportAfterSuite|DeferCleanup \(Suite\)|DeferOnFailure \(Suite\))\]( |$)`)
+)
+
+// The reasons a report is not one JUnit document. A reader that must tell a
+// malformed report from a failing one compares against these.
+const (
+	reasonMalformedJUnit = "malformed JUnit report"
+	reasonNotJUnit       = "not a JUnit report"
 )
 
 // maxSkipTextBytes bounds the text read for one skip without a message; the
@@ -55,6 +63,34 @@ func junitXMLReport(results Results) string { return results.JUnitXML.Report }
 
 func decideJUnitXML(ctx context.Context, report io.Reader, _ Results) (verdict, error) {
 	return interpretJUnitXML(ctx, report)
+}
+
+// JUnitReport is what the junit-xml/v1 rules make of a report. Malformed is set
+// when it is not one well-formed JUnit document. Otherwise Failure names why the
+// interpreter would fail the report, and is empty when it passes.
+type JUnitReport struct {
+	Malformed bool
+	Failure   string
+}
+
+// ReadJUnitReport reads a report with the junit-xml/v1 rules a suite's verdict
+// follows, so a reader outside this package judges a report exactly as the
+// interpreter does. The caller bounds the report. A report that could not be read
+// is CodeVerifyFailed, and cancellation is CodeTimeout.
+func ReadJUnitReport(ctx context.Context, report io.Reader) (read JUnitReport, err error) {
+	if ctx == nil || report == nil {
+		return JUnitReport{}, usage("reading a JUnit report requires context and a report")
+	}
+	decided, err := interpretJUnitXML(ctx, report)
+	switch {
+	case ctx.Err() != nil:
+		return JUnitReport{}, e.Wrap(e.CodeTimeout, ctx.Err(), "reading a JUnit report canceled")
+	case err != nil:
+		return JUnitReport{}, e.Wrap(e.CodeVerifyFailed, err, "reading a JUnit report")
+	case decided.reason == reasonMalformedJUnit || decided.reason == reasonNotJUnit:
+		return JUnitReport{Malformed: true, Failure: decided.reason}, nil
+	}
+	return JUnitReport{Failure: decided.reason}, nil
 }
 
 // junitCase is the test case being read. skipText collects a skip's text only
@@ -138,30 +174,30 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 			break
 		}
 		if err != nil {
-			return failed("malformed JUnit report")
+			return failed(reasonMalformedJUnit)
 		}
 		tokens++
 		switch t := token.(type) {
 		case xml.Directive:
-			return failed("malformed JUnit report")
+			return failed(reasonMalformedJUnit)
 		case xml.ProcInst:
 			// The decoder passes a declaration anywhere and in any case; XML
 			// allows one lowercase declaration, first, and reserves every other
 			// target spelled xml. Other instructions are not results.
 			if strings.EqualFold(t.Target, "xml") && (t.Target != "xml" || tokens != 1) {
-				return failed("malformed JUnit report")
+				return failed(reasonMalformedJUnit)
 			}
 		case xml.CharData:
 			switch {
 			case len(stack) == 0 && strings.Trim(string(t), xmlSpace) != "":
-				return failed("malformed JUnit report")
+				return failed(reasonMalformedJUnit)
 			case current != nil && current.collectSkipText:
 				current.skipText.Write(t[:min(len(t), maxSkipTextBytes-current.skipText.Len())])
 				current.collectSkipText = current.skipText.Len() < maxSkipTextBytes
 			}
 		case xml.StartElement:
 			if forbiddenAttributes(t) {
-				return failed("malformed JUnit report")
+				return failed(reasonMalformedJUnit)
 			}
 			name, parent := t.Name.Local, ""
 			if len(stack) > 0 {
@@ -172,27 +208,27 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 			case parent == "":
 				roots++
 				if roots > 1 {
-					return failed("malformed JUnit report")
+					return failed(reasonMalformedJUnit)
 				}
 				if t.Name.Space != "" || (name != "testsuites" && name != "testsuite") {
 					if err := decoder.Skip(); err != nil {
-						return failed("malformed JUnit report")
+						return failed(reasonMalformedJUnit)
 					}
 					stack = stack[:len(stack)-1]
-					reject("not a JUnit report")
+					reject(reasonNotJUnit)
 					continue
 				}
 			// JUnit has no namespaces. Go leaves an undeclared prefix in
 			// Space, so this also refuses a prefix no xmlns declares.
 			case t.Name.Space != "":
-				return failed("malformed JUnit report")
+				return failed(reasonMalformedJUnit)
 			case name == "testsuites":
-				return failed("malformed JUnit report")
+				return failed(reasonMalformedJUnit)
 			case name == "testsuite" && parent != "testsuites" && parent != "testsuite":
-				return failed("malformed JUnit report")
+				return failed(reasonMalformedJUnit)
 			case name == "testcase":
 				if parent != "testsuite" {
-					return failed("malformed JUnit report")
+					return failed(reasonMalformedJUnit)
 				}
 				current = &junitCase{name: attribute(t, "name")}
 				continue
@@ -213,7 +249,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 				}
 				continue
 			case name == "failure" || name == "error" || name == "skipped":
-				return failed("malformed JUnit report")
+				return failed(reasonMalformedJUnit)
 			}
 			if name == "testsuites" || name == "testsuite" {
 				for _, count := range []string{"failures", "errors"} {
@@ -223,7 +259,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 					}
 					n, err := strconv.Atoi(text)
 					if err != nil || n < 0 {
-						return failed("malformed JUnit report")
+						return failed(reasonMalformedJUnit)
 					}
 					if n > 0 && countReason == "" {
 						countReason = strings.TrimSpace(name+" "+qualificationoutcome.Scrub(attribute(t, "name"), nil)) + " reports " + count
@@ -270,7 +306,7 @@ func interpretJUnitXML(ctx context.Context, input io.Reader) (verdict, error) {
 	}
 	switch {
 	case roots == 0:
-		reason = "malformed JUnit report"
+		reason = reasonMalformedJUnit
 	case reason != "":
 	case countReason != "":
 		reason = countReason

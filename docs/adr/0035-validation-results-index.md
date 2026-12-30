@@ -4,18 +4,21 @@
 - **Implementation maturity:** Partly implemented. `validators run` prints a `v2` ValidationResult with the `metadata`
   field, the optional report reference and the relaxed fields, takes `--metadata`, and `validation.DecodeResult` reads
   a `v2` result from bytes another executor wrote. `validationplan.DecodePlan` reads a validation plan as its writer
-  encodes it, and `Plan.Target` finds a target by its id. A suite that declares a `junit-xml/v1` report, and whose
-  command exited and wrote a readable one within the kept output limit, gets `results.testReport` in that result, and
-  `validators run --out` writes `result.json` and a copy of each report. `resultspublish.PublishValidation` publishes
-  a build without a report: the layout, the slug rules, the build name, the header keys and the create-only write
-  protocol of the TestGrid part. The checks of section 3, the executor table, the report rewrite and the helper
-  subcommand do not exist. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a
-  `validators` target yet (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
+  encodes it, and `Plan.Target` finds a target by its id. A suite that declares a `junit-xml/v1` report gets
+  `results.testReport` in that result when its command exited and wrote a readable one within the kept output limit
+  and, under `--out`, the report could be copied. `validators run --out` writes `result.json` and a copy of each
+  report. `resultspublish.PublishValidation` publishes a build with or without a report: the layout, the slug rules,
+  the build name, the header keys, the create-only write protocol, the checks of a report against its recorded digest
+  and length, its reading with the `junit-xml/v1` rules through `validation.ReadJUnitReport`, and the rewrite of
+  section 6. The other checks of section 3, the executor table and the helper subcommand do not exist. The
+  `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a `validators` target yet
+  (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
 - **Acceptance-test maturity:** Contract tests only. Against an in-memory store they cover the build layout, the build
-  name, the header keys and the write protocol of a reportless build, and the checks that function makes. With a fake
-  suite executor they cover recording and retaining a report after exit 0 and after a failing exit status, and the
-  `--out` layout and refusals (`report_test.go`). Decoding a validation plan, a real `nvke-qualify` plan included, is
-  covered by `validationplan` contract tests. The other cases under Acceptance evidence are required, not executed.
+  name, the header keys, the write protocol, and the report checks and rewrite of a build (`validation_test.go`,
+  `validation_report_test.go`, `junit_rewrite_test.go`). With a fake suite executor they cover recording and retaining
+  a report after exit 0 and after a failing exit status, and the `--out` layout and refusals (`report_test.go`).
+  Decoding a validation plan, a real `nvke-qualify` plan included, is covered by `validationplan` contract tests. The
+  other cases under Acceptance evidence are required, not executed.
 - **Deciders:** depohmel, njhensley (proposed)
 - **Index:** ADR-35 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical codec), ADR-03 (coded errors), ADR-17 (package ownership), ADR-24 (validators
@@ -198,8 +201,13 @@ reports directory, the digest of its exact bytes as `sha256:<hex>` and its byte 
 path is the file name its registration declares in `results.junitXML.report`), `artifacts/junit.xml` holds its bytes
 after one deterministic rewrite. The publisher reads the report with the rules of section 3.
 TestGrid keeps 140 bytes of a failure message, so each failed case's `message` attribute becomes a one-line summary
-shorter than that, and the full text stays in the text of the `failure` or `error` element. The recorded digest names
-the original bytes, not the uploaded bytes. A suite with no report publishes `started.json` and `finished.json` only,
+shorter than that, taken from the message or, when there is none, from the first line of the body. The element's
+body is emptied, and its full text, the message and the body, moves to the test case's `system-err`, ahead of any
+`system-err` the case already had, which it replaces. The moved text, and any `system-err` merged with it, is trimmed
+of the whitespace around it. A failure is left as it is when its message is one short line that holds its whole text,
+judged after trimming and with a body that only repeats the message, and a message of only whitespace that is long or
+spans lines is cleared. A report with nothing to rewrite is uploaded byte for byte. The recorded digest names the original bytes, not the
+uploaded bytes. A suite with no report publishes `started.json` and `finished.json` only,
 and the board shows its verdict without test rows.
 
 Publishing a report publishes its text. The publisher does not detect secrets. A suite must not write one into its
@@ -297,10 +305,13 @@ enforce any of this on a workflow it did not generate.
 ## Acceptance evidence
 
 Each of the following is required before this decision can be accepted. Contract tests against an in-memory store
-exist for the build layout and name, the header keys, the write protocol and the checks of a reportless build:
-a retry after a partial publish writing only the missing objects, a different object at an existing path failing as
-`CodeImmutableViolation`, the colliding `target-2649` and `target-19938` pair, and the refusal of an empty, overlong or
-non-segment dashboard or tab. Every other case below is required and not executed.
+exist for the build layout and name, the header keys, the write protocol and the checks of a build: a retry after a
+partial publish writing only the missing objects, a different object at an existing path failing as
+`CodeImmutableViolation`, the colliding `target-2649` and `target-19938` pair, the refusal of an empty, overlong or
+non-segment dashboard or tab, and, for a build with a report, the refusals of a report over the bound, a rewrite over
+it, a digest or length that differs from the result, a report that is not well-formed JUnit XML and a `passed`
+verdict over a failing report, and the rewrite of a failure message. Every other case below is required and not
+executed.
 
 **The contract.**
 
@@ -337,8 +348,8 @@ non-segment dashboard or tab. Every other case below is required and not execute
 
 - A report larger than the bound, and a fitting report whose rewritten object exceeds it, are refused before any
   write.
-- A failure message of 140 bytes or more is summarized in its `message` attribute and the full text kept in the
-  element text. A report with nothing to rewrite is uploaded unchanged.
+- A failure message of 140 bytes or more is summarized in its `message` attribute, the element's body is emptied, and
+  the full text moves to the test case's `system-err`. A report with nothing to rewrite is uploaded unchanged.
 - A retry within the same attempt after a partial publish writes only the missing objects. A different object at an
   existing path fails as `CodeImmutableViolation`.
 - The same inputs and attempt compute the same build name, and a changed attempt computes another. Two targets in one
@@ -388,8 +399,18 @@ non-segment dashboard or tab. Every other case below is required and not execute
   result's bound inputs, test origin or environment with the target's. A local Run and a published release have
   different identities (ADR-32), and two derivations of the test origin exist.
 - The publisher does not detect secrets in a report. The plan, the result and the attempt are unauthenticated.
-- The publisher reads only the `testsuites`, `testsuite`, `testcase`, `failure`, `error` and `skipped` elements. Other
-  content is uploaded unchanged and not interpreted.
+- The publisher interprets only the `testsuites`, `testsuite`, `testcase`, `failure`, `error` and `skipped` elements,
+  and moves the text of `failure`, `error` and `system-err`. A report with nothing to rewrite is uploaded byte for
+  byte. A rewritten report is serialized again: a self-closing element becomes a start and an end, attribute values
+  take double quotes and a leading byte-order mark is dropped, while its other content keeps its tokens. A literal
+  tab, line break or carriage return inside an attribute value is written back as a character reference, so a reader
+  that normalizes attribute whitespace, which read the original as a space, reads the rewrite as that character.
+  Writers built on Go escape these characters, so a literal one is unusual.
+- A failed or errored run whose retained report is not well-formed JUnit XML publishes no build at all, `finished.json`
+  included, so the board shows no row for it. The report is retained, and the result still records the run.
+- The headers do not record whether a build has a report. A caller passes the report its result names on every call,
+  a retry included: a retry without it completes the build with the report an earlier call wrote, or without one when
+  none was written, and a report passed only after `finished.json` exists is written after it.
 
 ## Consequences
 
