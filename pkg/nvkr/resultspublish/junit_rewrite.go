@@ -236,12 +236,15 @@ func failureText(message, body string) string {
 	return message + "\n" + body
 }
 
+// lineEnds turns a carriage return, alone or before a line break, into a line
+// break, since it ends a line as one does.
+var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 // summarize returns the first line of text that holds more than spaces, with its
 // runs of whitespace collapsed, cut at a character boundary to maxSummaryBytes.
 func summarize(text string) string {
 	var line string
-	// A carriage return ends a line as a line break does.
-	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
+	text = lineEnds.Replace(text)
 	for _, candidate := range strings.Split(text, "\n") {
 		if line = strings.Join(strings.Fields(candidate), " "); line != "" {
 			break

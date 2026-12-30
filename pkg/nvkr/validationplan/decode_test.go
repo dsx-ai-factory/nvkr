@@ -97,6 +97,12 @@ func TestDecodePlanRefuses(t *testing.T) {
 		{"a repeated schema version", replace(`"schemaVersion":"`+SchemaVersion+`"`,
 			`"schemaVersion":"`+SchemaVersion+`","schemaVersion":"nvkr.dev/validation-plan/v2"`), e.CodeVerifyFailed},
 		{"a schema version that is not a string", replace(`"schemaVersion":"`+SchemaVersion+`"`, `"schemaVersion":1`), e.CodeVerifyFailed},
+		// Only the exact member names the version, so a case variant of it does not
+		// change the code, whichever comes first.
+		{"a case variant of the schema version after it", replace(`"schemaVersion":"`+SchemaVersion+`"`,
+			`"schemaVersion":"`+SchemaVersion+`","SCHEMAVERSION":"nvkr.dev/validation-plan/v2"`), e.CodeVerifyFailed},
+		{"a case variant of the schema version before it", replace(`{"qualificationAuthority"`,
+			`{"SCHEMAVERSION":"nvkr.dev/validation-plan/v2","qualificationAuthority"`), e.CodeVerifyFailed},
 		{"a null schema version", replace(`"schemaVersion":"`+SchemaVersion+`"`, `"schemaVersion":null`), e.CodeVerifyFailed},
 		{"no schema", replace(`"schemaVersion":"`+SchemaVersion+`",`, ""), e.CodeUnsupported},
 		{"targets out of id order", replace(`"id":"e2e/a"`, `"id":"e2e/z"`), e.CodeUsage},

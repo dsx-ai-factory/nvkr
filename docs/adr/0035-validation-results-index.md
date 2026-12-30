@@ -10,15 +10,20 @@
   report. `resultspublish.PublishValidation` publishes a build with or without a report: the layout, the slug rules,
   the build name, the header keys, the create-only write protocol, the checks of a report against its recorded digest
   and length, its reading with the `junit-xml/v1` rules through `validation.ReadJUnitReport`, and the rewrite of
-  section 6. The other checks of section 3, the executor table and the helper subcommand do not exist. The
-  `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a `validators` target yet
-  (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
+  section 6. `resultspublish.CheckValidation` makes the checks of section 3 and holds a result to the
+  `nvke-e2e-gotest` row of the result table. The `validators` row is not implemented, because no planner emits a
+  `validators` target and ADR-32 admits an executor name only with the planner that produces it, so such a target is
+  refused as an executor with no entry. The helper subcommand does not exist. The `nvke-qualify` planner emits
+  `nvke-e2e-gotest` targets today, and no planner emits a `validators` target yet (ADR-32). ADR-31's publisher and
+  helper are implemented, and nothing publishes yet.
 - **Acceptance-test maturity:** Contract tests only. Against an in-memory store they cover the build layout, the build
   name, the header keys, the write protocol, and the report checks and rewrite of a build (`validation_test.go`,
-  `validation_report_test.go`, `junit_rewrite_test.go`). With a fake suite executor they cover recording and retaining
+  `validation_report_test.go`, `junit_rewrite_test.go`). Contract tests also cover the checks of a result against its
+  `nvke-e2e-gotest` target (`validation_check_test.go`). With a fake suite executor they cover recording and retaining
   a report after exit 0 and after a failing exit status, and the `--out` layout and refusals (`report_test.go`).
-  Decoding a validation plan, a real `nvke-qualify` plan included, is covered by `validationplan` contract tests. The
-  other cases under Acceptance evidence are required, not executed.
+  Decoding a validation plan is covered by `validationplan` contract tests, including a round trip of a plan built
+  from the `nvke-qualify` planner's real targets. The other cases under Acceptance evidence are required, not
+  executed.
 - **Deciders:** depohmel, njhensley (proposed)
 - **Index:** ADR-35 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical codec), ADR-03 (coded errors), ADR-17 (package ownership), ADR-24 (validators
@@ -403,9 +408,10 @@ executed.
   and moves the text of `failure`, `error` and `system-err`. A report with nothing to rewrite is uploaded byte for
   byte. A rewritten report is serialized again: a self-closing element becomes a start and an end, attribute values
   take double quotes and a leading byte-order mark is dropped, while its other content keeps its tokens. A literal
-  tab, line break or carriage return inside an attribute value is written back as a character reference, so a reader
-  that normalizes attribute whitespace, which read the original as a space, reads the rewrite as that character.
-  Writers built on Go escape these characters, so a literal one is unusual.
+  tab or line break inside an attribute value is written back as a character reference, and a literal carriage return,
+  alone or before a line break, as a line-break reference, because the decoder reads it as a line break first. A reader
+  that normalizes attribute whitespace, which read the original as a space, reads the rewrite as that character. An
+  encoded carriage return stays one. Writers built on Go escape these characters, so a literal one is unusual.
 - A failed or errored run whose retained report is not well-formed JUnit XML publishes no build at all, `finished.json`
   included, so the board shows no row for it. The report is retained, and the result still records the run.
 - The headers do not record whether a build has a report. A caller passes the report its result names on every call,
