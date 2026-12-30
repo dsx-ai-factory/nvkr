@@ -51,6 +51,14 @@ func TestDecodePlanReadsAPlanWithNoTargets(t *testing.T) {
 	if err != nil || len(decoded.Targets) != 0 {
 		t.Fatalf("%+v %v", decoded, err)
 	}
+	// Encode writes no targets as a list, so null is not its encoding.
+	null := strings.Replace(string(raw), `"targets":[]`, `"targets":null`, 1)
+	if null == string(raw) {
+		t.Fatal("the plan has no empty target list")
+	}
+	if _, err := DecodePlan([]byte(null)); err == nil || codeOf(t, err) != e.CodeVerifyFailed {
+		t.Fatalf("%v", err)
+	}
 }
 
 // Only the bytes Encode writes decode, and a plan Validate refuses keeps its
@@ -81,10 +89,17 @@ func TestDecodePlanRefuses(t *testing.T) {
 		{"not JSON", "plan\n", e.CodeVerifyFailed},
 		{"empty", "", e.CodeVerifyFailed},
 		{"a later schema", replace(SchemaVersion, "nvkr.dev/validation-plan/v2"), e.CodeUnsupported},
+		// A later schema with a member this version does not know is still unsupported,
+		// which shows the version is read before this version's decoding.
+		{"a later schema with a new member", strings.Replace(replace(SchemaVersion, "nvkr.dev/validation-plan/v2"),
+			`{"qualificationAuthority"`, `{"planHints":{},"qualificationAuthority"`, 1), e.CodeUnsupported},
+		{"null", "null\n", e.CodeVerifyFailed},
+		{"a repeated schema version", replace(`"schemaVersion":"`+SchemaVersion+`"`,
+			`"schemaVersion":"`+SchemaVersion+`","schemaVersion":"nvkr.dev/validation-plan/v2"`), e.CodeVerifyFailed},
+		{"a schema version that is not a string", replace(`"schemaVersion":"`+SchemaVersion+`"`, `"schemaVersion":1`), e.CodeVerifyFailed},
 		{"no schema", replace(`"schemaVersion":"`+SchemaVersion+`",`, ""), e.CodeUnsupported},
 		{"targets out of id order", replace(`"id":"e2e/a"`, `"id":"e2e/z"`), e.CodeUsage},
 		{"qualification authority", replace(`"qualificationAuthority":"none"`, `"qualificationAuthority":"release"`), e.CodeUsage},
-		{"over the bound", text + strings.Repeat(" ", MaxPlanBytes), e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := DecodePlan([]byte(tc.raw))
@@ -110,5 +125,32 @@ func TestDecodePlanRefusesACanonicalPlanOverTheBound(t *testing.T) {
 	_, err = DecodePlan(append(body, '\n'))
 	if err == nil || codeOf(t, err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), "larger than") {
 		t.Fatalf("%v", err)
+	}
+}
+
+// The writer refuses a plan the reader would refuse for its size: a plan of
+// exactly MaxPlanBytes, its final newline included, is written and decodes, and
+// one byte more is not written.
+func TestEncodeAndDecodeAgreeOnTheSizeBound(t *testing.T) {
+	sized := func(valueBytes int) Plan {
+		target := runnable("p", "e2e/a")
+		target.Inputs.TestParams = map[string]string{"k": strings.Repeat("a", valueBytes)}
+		return Plan{SchemaVersion: SchemaVersion, QualificationAuthority: AuthorityNone, Release: ReleaseRef{Reference: reference}, Targets: []Target{target}}
+	}
+	probe, err := sized(0).Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fits := MaxPlanBytes - len(probe)
+	raw, err := sized(fits).Encode()
+	if err != nil || len(raw) != MaxPlanBytes {
+		t.Fatalf("a plan of %d bytes: %v", len(raw), err)
+	}
+	if _, err := DecodePlan(raw); err != nil {
+		t.Fatal(err)
+	}
+	_, err = sized(fits + 1).Encode()
+	if err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("a plan one byte over the bound: %v", err)
 	}
 }

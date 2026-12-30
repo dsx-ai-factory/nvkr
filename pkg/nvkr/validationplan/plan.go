@@ -468,5 +468,9 @@ func (p Plan) Encode() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A plan a reader would refuse for its size is not written.
+	if len(raw)+1 > MaxPlanBytes {
+		return nil, e.New(e.CodeUsage, "a validation plan would be larger than %d bytes", MaxPlanBytes)
+	}
 	return append(raw, '\n'), nil
 }
