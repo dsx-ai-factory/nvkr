@@ -1,7 +1,7 @@
 # ADR-07 — Reproduction identity & builder profile
 
-- **Decision status:** Accepted (2026-11-14); the revised `nix` profile and preflight text (§3's Nix paragraph
-  and the `nix` profile fields) proposed for maintainer review.
+- **Decision status:** Accepted (2026-11-14). The revised Nix profile and preflight requirements
+  (§§2–3) and their acceptance tests are proposed for maintainer review.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -54,10 +54,10 @@ verdict only when its own required bytes also exact-match the authenticated expe
 
 A builder profile is an immutable, digest-identified descriptor that declares:
 
-1. the **builders it provides**, each with pinned version and configuration (for `nix`: the Nix version and
-   executable store path, the execution mode — daemon or single-user — the effective settings ADR-10 §8
-   requires, and in single-user mode the container privilege set; for `oci-hermetic`: the runtime identity and
-   image-pinning discipline);
+1. the **builders it provides**, each with pinned version and configuration. For `nix`, the profile pins
+   the client version, executable store path and expected executable digest, the execution mode (daemon
+   or single-user) and the settings required by ADR-10 §8. Single-user mode also pins the container
+   privilege set. For `oci-hermetic`, the profile specifies the runtime identity and image-pinning discipline.
 2. its **output-affecting attributes**, each classified **fail-closed** or **advisory**, in two tiers:
    - **Builder-identity attributes** — the builder versions, container-runtime identity, the sandbox/privilege
      set, the source-date policy, and the **from-source `nvkr-runner` digest** (ADR-18) — are **fail-closed by
@@ -75,8 +75,13 @@ Profile fields are also classified by **how they can be measured**:
 - **Execution identities** are checked before the build. The profile (T2) identifies the runner, any
   bootstrap toolchain used to build it, the Nix executable, its effective settings and the sandbox
   configuration. The catalog lock (T1) pins the component toolchain image or, for Nix, the derivation
-  path and selected output names. Preflight checks the exact runner bytes and compares the evaluated
-  Nix selection with those pins.
+  path and selected output names. Preflight checks the runner and Nix client bytes against the profile
+  and the evaluated Nix selection against the catalog lock.
+
+Only qualified reproduction requires the Nix client digest. Each environment pins the executable for
+the platform where NVKR runs the client. For example, Linux AMD64 and Linux ARM64 profiles can pin
+different executables for the same Nix version. Repinning the client changes the profile identity
+and leaves the component's Build Digest unchanged.
 
 `profile repin` changes expected execution identities. It MUST NOT make those identities appear to be values that
 generic host observation can discover.
@@ -120,17 +125,21 @@ rather than falling back to a replaceable snapshot pathname. The configured cont
 socket, the host kernel, and root-owned loader/library state remain explicit trusted-computing-base dependencies;
 an executable digest alone does not identify that whole closure.
 
-Nix has the same shape. In daemon mode the Nix daemon is a trusted-computing-base dependency that NVKR neither
-starts nor holds, and whose settings an untrusted client cannot read. Stage two queries its version and requires
-that the runner user is not a trusted Nix user; it probes the sandbox and signature settings by their effect; and
-it takes the remaining settings, including the trusted key set, from the profile's declaration, checked against
-the host's `nix.conf` (ADR-10 §8). In single-user container mode NVKR holds the `nix` executable and writes the
-complete configuration itself. A failed probe or a setting that differs from the required profile fails
-admission.
+In both Nix modes, stage two hashes the held `nix` client executable before its first invocation.
+A missing or mismatched digest fails admission. NVKR uses that same held executable for all subsequent
+checks and builds.
 
-NVKR checks the selected outputs in the local store first. On a miss it requests the target with
-substitution disabled. After a build or reuse, NVKR observes the runtime closure and binds its
-manifest digest to the result (ADR-10 §6). The catalog lock has no expected closure digest.
+In daemon mode the operator controls the running daemon, which remains part of the trusted computing
+base. Stage two queries the daemon version and checks that the runner user is untrusted. It probes
+sandbox and signature enforcement and compares the remaining declared settings, including the trusted
+key set, with the host's `nix.conf` (ADR-10 §8). In single-user container mode NVKR writes the complete
+configuration. A failed probe or a setting that differs from the profile fails admission.
+
+For an ordinary Run, NVKR checks the selected outputs in the local store first. On a miss it realizes
+and roots the dependencies before requesting the target with substitution disabled (ADR-10 §7).
+After a build or reuse, NVKR observes the runtime closure and binds its manifest digest to the result
+(ADR-10 §6). The catalog lock has no expected closure digest. Qualification requires independent
+builds on both machines (ADR-08 §4).
 
 
 ### 4. Signing & authentication
@@ -191,8 +200,8 @@ qualified reproduction gate. A nonmatching output is a new Artifact identity eve
 
 **Negative / costs**
 - The profile grows builder-specific fields; adding a builder means classifying its attributes.
-- A build using `nix` raises the operator bar: their profile must provide Nix at the pinned version,
-  execution mode and effective settings.
+- Operators must repin the qualified profile when the Nix client bytes change, even if the version stays
+  the same.
 - The two-tier classification requires a documented, defended list of which attributes are fail-closed by
   definition versus evidence-gated.
 - A builder lane stays unavailable for qualified use until its adapter can measure all of its actual execution
@@ -233,8 +242,10 @@ Future acceptance would require:
 
 1. a `profile repin` → plan preflight → runner/toolchain materialization → execution preflight test proving a
    valid repin succeeds rather than failing as an unobservable host field;
-2. negative tests for runner-byte, image-manifest, Nix executable, Nix setting (including an inactive sandbox or
-   a trusted runner user), derivation-path and sandbox mismatches that prove no artifact node starts;
-3. cancellation tests for both stages with no leftover process/container; and
-4. paired fixtures proving byte-preserving prebuilt acquisition is profile-free while repackaging the same input
+2. tests in both Nix modes proving that preflight rejects a client with the expected version and store
+   path but different bytes before invoking it;
+3. negative tests for runner-byte, image-manifest, Nix setting (including an inactive sandbox or a trusted
+   runner user), derivation-path and sandbox mismatches that prove no artifact node starts;
+4. cancellation tests for both stages with no leftover process/container; and
+5. paired fixtures proving byte-preserving prebuilt acquisition is profile-free while repackaging the same input
    introduces a builder node and profile-bound output.

@@ -288,7 +288,7 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    reconstruct the original inputs by fetching replacements. Without evidence of fresh construction,
    the Run makes no claim that it built the target from the measured inputs.
 
-   For the comparison in ADR-08 §4, start with two isolated stores without the target. The first builds
+   For the `--rebuild` diagnostic in ADR-08 §4, start with two isolated stores without the target. The first builds
    it and exports the reference closure. In the second, realize and root the build inputs before importing
    the reference. Verify input contents in both stores with `nix store verify --recursive` and compare the
    recorded paths and NAR hashes. Stop on missing or differing inputs. Keep the inputs rooted through

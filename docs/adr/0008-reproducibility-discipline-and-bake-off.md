@@ -66,10 +66,12 @@ demonstration.
 ### 4. Builder-agnostic
 
 Publisher qualification requires an independent comparison of the full artifact for every builder class.
-For Nix, each machine must produce its own closure manifest and the corresponding artifact bytes
-(ADR-10 §6). The proposed `--rebuild` check below is a separate diagnostic for the selected target
-outputs. It cannot qualify a Nix release.
+For Nix, each machine must independently build the selected target under the same authenticated
+builder profile (ADR-07), then produce its own closure manifest and artifact bytes (ADR-10 §6).
+A store miss alone is insufficient. Another job can populate the target before Nix starts the build.
+If either machine reuses that result, the comparison cannot qualify the release.
 
+The separate `--rebuild` diagnostic checks the selected outputs and cannot qualify a release.
 Use the same pinned Nix version, execution mode and settings in both environments. The first builds the
 target and exports its closure. The second realizes and measures its build inputs **before** importing
 that closure. Otherwise the import could supply the very libraries the comparison is meant to check.
