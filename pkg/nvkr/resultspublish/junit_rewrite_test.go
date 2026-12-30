@@ -295,3 +295,20 @@ func TestProjectReportRefusesARewriteThatReadsDifferently(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// A literal carriage return in an attribute, alone or before a line break, is
+// read as a line break, so the serialized report holds a line-break reference
+// for it, while an encoded carriage return stays one.
+func TestRewriteJUnitReportWritesLiteralCarriageReturnsAsLineBreaks(t *testing.T) {
+	out := rewrite(t, report(
+		`<testcase name="Fails"><failure message="boom">`+escapeText(longText)+`</failure></testcase>`,
+		"<testcase name=\"Alone\"><skipped message=\"a\rb\"></skipped></testcase>",
+		"<testcase name=\"Before\"><skipped message=\"a\r\nb\"></skipped></testcase>",
+		`<testcase name="Encoded"><skipped message="a&#xD;b"></skipped></testcase>`))
+	for _, want := range []string{`name="Alone"><skipped message="a&#xA;b">`, `name="Before"><skipped message="a&#xA;b">`,
+		`name="Encoded"><skipped message="a&#xD;b">`} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Fatalf("missing %s in\n%s", want, out)
+		}
+	}
+}

@@ -93,6 +93,9 @@ func TestDecodePlanRefuses(t *testing.T) {
 		// which shows the version is read before this version's decoding.
 		{"a later schema with a new member", strings.Replace(replace(SchemaVersion, "nvkr.dev/validation-plan/v2"),
 			`{"qualificationAuthority"`, `{"planHints":{},"qualificationAuthority"`, 1), e.CodeUnsupported},
+		// The framing is checked before the version, so a later schema that is not
+		// framed as Encode frames a plan is malformed, not unsupported.
+		{"a later schema with no final newline", strings.TrimSuffix(replace(SchemaVersion, "nvkr.dev/validation-plan/v2"), "\n"), e.CodeVerifyFailed},
 		{"null", "null\n", e.CodeVerifyFailed},
 		{"a repeated schema version", replace(`"schemaVersion":"`+SchemaVersion+`"`,
 			`"schemaVersion":"`+SchemaVersion+`","schemaVersion":"nvkr.dev/validation-plan/v2"`), e.CodeVerifyFailed},

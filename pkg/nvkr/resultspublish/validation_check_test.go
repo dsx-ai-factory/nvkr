@@ -193,6 +193,9 @@ func TestCheckValidationRefuses(t *testing.T) {
 		{"an overall execution error over a passed suite", func(d map[string]any) { d["status"] = "execution-error" }, e.CodeVerifyFailed,
 			"overall status differs from its suite's"},
 		{"a passed suite with a nonzero exit code", func(d map[string]any) { executionOf(d)["exitCode"] = 2 }, e.CodeVerifyFailed, ""},
+		{"a passed suite that timed out", func(d map[string]any) { executionOf(d)["termination"] = "timeout" }, e.CodeVerifyFailed, "termination other than exited"},
+		{"a passed suite that could not launch", func(d map[string]any) { executionOf(d)["termination"] = "launch-error" }, e.CodeVerifyFailed, "termination other than exited"},
+		{"a passed suite that was canceled", func(d map[string]any) { executionOf(d)["termination"] = "canceled" }, e.CodeVerifyFailed, "termination other than exited"},
 		{"a failed suite with an exit code of zero", func(d map[string]any) { d["status"], resultsOf(d)["status"] = "failed", "failed" }, e.CodeVerifyFailed, ""},
 	}
 	for _, field := range []string{"testEnvironment", "documentDigest", "inputs", "testOrigin", "executionImage", "cleanup", "interpreter"} {
@@ -241,6 +244,8 @@ func TestCheckValidationAdmitsThePlanAndTargetFirst(t *testing.T) {
 			e.CodeVerifyFailed, ""},
 		{"a target the plan does not list", checkPlan, "e2e/missing", result, e.CodeUsage, "lists no such target"},
 		{"a target id that metadata cannot carry", func(t *testing.T) []byte { return encodedPlanOf(t, e2eTarget(long)) }, long, result,
+			e.CodeUnsupported, "cannot be carried"},
+		{"a short target id with an internal tab", func(t *testing.T) []byte { return encodedPlanOf(t, e2eTarget("e2e/a\tb")) }, "e2e/a\tb", result,
 			e.CodeUnsupported, "cannot be carried"},
 		// The target is refused before the result is read, so a result that would
 		// not decode is never reached.

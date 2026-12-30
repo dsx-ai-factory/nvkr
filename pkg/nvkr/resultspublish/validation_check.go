@@ -120,8 +120,8 @@ func planRefusal(err error) error {
 
 // checkStatuses refuses an overall status and a suite verdict that disagree as
 // ADR-35 section 1 states for nvke-e2e-gotest: the overall status equals the
-// suite's, a passed suite has no nonzero exit code, and a failed suite has no exit
-// code of zero.
+// suite's, a passed suite has no nonzero exit code and no termination other than
+// exited, and a failed suite has no exit code of zero.
 func checkStatuses(overall validation.ResultStatus, suite validation.ResultSuite) error {
 	status := *suite.Results.Status
 	if string(overall) != string(status) {
@@ -131,6 +131,8 @@ func checkStatuses(overall validation.ResultStatus, suite validation.ResultSuite
 	switch {
 	case status == validation.StatusPassed && code != nil && *code != 0:
 		return e.New(e.CodeVerifyFailed, "a passed validation suite reports a nonzero exit code")
+	case status == validation.StatusPassed && suite.Execution.Termination != nil && *suite.Execution.Termination != validation.TerminationExited:
+		return e.New(e.CodeVerifyFailed, "a passed validation suite reports a termination other than exited")
 	case status == validation.StatusFailed && code != nil && *code == 0:
 		return e.New(e.CodeVerifyFailed, "a failed validation suite reports an exit code of zero")
 	}

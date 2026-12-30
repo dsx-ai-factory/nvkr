@@ -10,12 +10,14 @@
   report. `resultspublish.PublishValidation` publishes a build with or without a report: the layout, the slug rules,
   the build name, the header keys, the create-only write protocol, the checks of a report against its recorded digest
   and length, its reading with the `junit-xml/v1` rules through `validation.ReadJUnitReport`, and the rewrite of
-  section 6. `resultspublish.CheckValidation` makes the checks of section 3 and holds a result to the
-  `nvke-e2e-gotest` row of the result table. The `validators` row is not implemented, because no planner emits a
-  `validators` target and ADR-32 admits an executor name only with the planner that produces it, so such a target is
-  refused as an executor with no entry. The helper subcommand does not exist. The `nvke-qualify` planner emits
-  `nvke-e2e-gotest` targets today, and no planner emits a `validators` target yet (ADR-32). ADR-31's publisher and
-  helper are implemented, and nothing publishes yet.
+  section 6. `resultspublish.CheckValidation` makes the checks of section 3 that compare a result with its plan target
+  and holds a result to the `nvke-e2e-gotest` row of the result table. The refusal of a report that is a symlink or
+  not a regular file under the reports directory is not implemented: it belongs to the helper that reads that
+  directory, and the helper subcommand does not exist. The `validators` row is not implemented, because no planner
+  emits a `validators` target and ADR-32 admits an executor name only with the planner that produces it. Such a target
+  is refused by `validationplan.DecodePlan` as an unknown executor, with `CodeUnsupported`, before the result table is
+  consulted. The `nvke-qualify` planner emits `nvke-e2e-gotest` targets today, and no planner emits a `validators`
+  target yet (ADR-32). ADR-31's publisher and helper are implemented, and nothing publishes yet.
 - **Acceptance-test maturity:** Contract tests only. Against an in-memory store they cover the build layout, the build
   name, the header keys, the write protocol, and the report checks and rewrite of a build (`validation_test.go`,
   `validation_report_test.go`, `junit_rewrite_test.go`). Contract tests also cover the checks of a result against its
@@ -99,8 +101,8 @@ The board's verdict is the result's overall `status`. Whoever writes an `nvke-e2
 `passed` means the tests ran, at least one test executed (Ginkgo's `-ginkgo.fail-on-empty`, for example) and the
 command exited with status zero. `failed` means they ran and exited with another status. `execution-error` means
 they never ran, such as after a failed provisioning. The overall `status` equals the suite's `results.status`, a
-`passed` status has no nonzero `execution.exitCode`, a `failed` status has no `execution.exitCode` of zero, and the
-publisher refuses any other combination. ADR-24's rule
+`passed` status has no nonzero `execution.exitCode` and no `execution.termination` other than `exited`, a `failed`
+status has no `execution.exitCode` of zero, and the publisher refuses any other combination. ADR-24's rule
 that statuses 125 to 127 are launch errors belongs to NVKR's container runtime and does not apply.
 
 For `validators`, the overall `status` follows the precedence that `validation.ResultStatus` records (`canceled`, then
@@ -309,8 +311,14 @@ enforce any of this on a workflow it did not generate.
 
 ## Acceptance evidence
 
-Each of the following is required before this decision can be accepted. Contract tests against an in-memory store
-exist for the build layout and name, the header keys, the write protocol and the checks of a build: a retry after a
+Each of the following is required before this decision can be accepted. Contract tests run part of it. Under **The
+contract**, `validation_check_test.go` runs every case for `nvke-e2e-gotest`, reaching an executor with no entry only
+by removing its row, `metadata_test.go` and `decode_test.go` run the metadata limits of the flag and of the decoder,
+and `validation_report_test.go` runs a report's digest and length checks and the refusal of a `passed` verdict over a
+failing report. Not executed there: every `validators` case, a report path that leaves the reports directory or is a
+symlink, which the helper that reads that directory will check, and an emitted `nvke-qualify` target with its executor
+job's real result. Under **Publication to TestGrid**, contract tests against an in-memory store exist for the build
+layout and name, the header keys, the write protocol and the checks of a build: a retry after a
 partial publish writing only the missing objects, a different object at an existing path failing as
 `CodeImmutableViolation`, the colliding `target-2649` and `target-19938` pair, the refusal of an empty, overlong or
 non-segment dashboard or tab, and, for a build with a report, the refusals of a report over the bound, a rewrite over
@@ -331,8 +339,9 @@ executed.
 - The publisher's decoder accepts a JSON `metadata` map at the same limits, and refuses one past each, a control
   or format character, a non-ASCII separator, invalid UTF-8, an empty value, a repeated member in the JSON object and a value that is not a string. A
   result that is not `v2` is refused.
-- An overall status that differs from the suite's status, and a `passed` status with a nonzero exit code, are refused
-  for `nvke-e2e-gotest`, and so is a `failed` status with an exit code of zero, while an omitted exit code is
+- An overall status that differs from the suite's status, and a `passed` status with a nonzero exit code or a
+  termination other than `exited`, are refused for `nvke-e2e-gotest`, and so is a `failed` status with an exit code of
+  zero, while an omitted exit code is
   accepted. A `validators` result whose cleanup failed is refused as `passed`. One whose suite passed and cleanup
   completed but whose Run release failed has the overall status `execution-error` and is accepted, which shows that
   the overall and suite statuses need not match for `validators`.
@@ -423,8 +432,8 @@ executed.
 - Hardware validator results appear in the `nvkr` TestGrid group, in one header format. The builds show in the
   TestGrid tab grids and "All runs". They do not appear in the Qualification matrix.
 - The ValidationResult moves to `v2`, which adds `metadata` and the report reference and makes the fields in section 1
-  optional. `client/v1` exports the record as `ValidationResult`, so its type changes with it. No code decodes the
-  record today.
+  optional. `client/v1` exports the record as `ValidationResult`, so its type changes with it.
+  `validation.DecodeResult` decodes it, and `resultspublish.CheckValidation` reads it through that decoder.
 - Only the TestGrid build is published. The plan, the result and the report stay as artifacts of the workflow run,
   which the job uploads, for as long as its artifact retention lasts.
 - The helper grows one subcommand and a larger dependency closure. `validators run` gains `--out` and `--metadata`.
