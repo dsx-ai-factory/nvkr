@@ -3,7 +3,8 @@
 - **Decision status:** Proposed (2026-12-11). Outside the 2026-11-14 acceptance of ADR-01 to ADR-31.
 - **Implementation maturity:** Partly implemented. `validators run` prints a `v2` ValidationResult with the `metadata`
   field, the optional report reference and the relaxed fields, takes `--metadata`, and `validation.DecodeResult` reads
-  a `v2` result from bytes another executor wrote. A suite that declares a `junit-xml/v1` report gets
+  a `v2` result from bytes another executor wrote. `validationplan.DecodePlan` reads a validation plan as its writer
+  encodes it, and `Plan.Target` finds a target by its id. A suite that declares a `junit-xml/v1` report gets
   `results.testReport` in that result when its command exited and wrote a readable one within the kept output limit
   and, under `--out`, the report could be copied. `validators run --out` writes `result.json` and a copy of each
   report. `resultspublish.PublishValidation` publishes a build with or without a report: the layout, the slug rules,
@@ -15,7 +16,8 @@
 - **Acceptance-test maturity:** Contract tests only. Against an in-memory store they cover the build layout, the build
   name, the header keys, the write protocol, and the report checks and rewrite of a build (`validation_test.go`,
   `validation_report_test.go`, `junit_rewrite_test.go`). With a fake suite executor they cover recording and retaining
-  a report after exit 0 and after a failing exit status, and the `--out` layout and refusals (`report_test.go`). The
+  a report after exit 0 and after a failing exit status, and the `--out` layout and refusals (`report_test.go`).
+  Decoding a validation plan, a real `nvke-qualify` plan included, is covered by `validationplan` contract tests. The
   other cases under Acceptance evidence are required, not executed.
 - **Deciders:** depohmel, njhensley (proposed)
 - **Index:** ADR-35 in the consolidated NVKR ADR set.
@@ -261,8 +263,8 @@ verdict is unaffected, because a publish failure never changes it.
 
 The SDK stays out of the release CLI: `resultspublish` gains the projection, the checks that the plan target and the
 result agree and the result table of section 1, and `cmd/nvkr-results-publish` keeps the store and maps flags.
-`validationplan` owns decoding a plan and `validation` owns decoding a ValidationResult. `validation.DecodeResult`
-exists, and the plan decoder does not exist yet.
+`validationplan` owns decoding a plan and `validation` owns decoding a ValidationResult. Both decoders exist:
+`validationplan.DecodePlan` and `validation.DecodeResult`.
 `resultspublish` imports both, which grows its own dependency closure from about 124 packages to about 550, and the
 helper's from about 690 to about 970.
 
