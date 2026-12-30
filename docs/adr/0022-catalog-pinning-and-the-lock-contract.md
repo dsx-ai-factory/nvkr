@@ -528,9 +528,8 @@ Nix-built components (ADR-10 §2) add a third pinned file to their catalog: the 
 beside `flake.nix`, `registry.yaml` and `pins.lock.yaml` in the catalog directory. It is a lock with the same
 standing as `pins.lock.yaml`: committed, reviewed by diff, strictly read, and never edited by hand. Nix's own
 tooling (`nix flake lock`, `nix flake update`) owns its format and updates; NVKR reads it and never rewrites it.
-Updating it is always that explicit step, for one input or all of them. Pinning and building pass
-`--no-update-lock-file`, so a missing or incomplete lock fails with Nix's own message and is never resolved on
-the fly.
+Require the file even when the flake has no inputs. Pinning and building use `--no-update-lock-file`
+to reject required updates. That flag alone permits an input-free flake without a lock.
 Each catalog's flake locks its own inputs, nixpkgs included, so catalogs stay independent pin cohorts.
 
 - **Identity and evaluated tree.** The catalog snapshot includes the digest of the **catalog flake tree**:
@@ -538,19 +537,20 @@ Each catalog's flake locks its own inputs, nixpkgs included, so catalogs stay in
   `flake.nix`, `flake.lock` or a Nix expression therefore changes `catalogDigest`. NVKR evaluates exactly that
   tree, from the authenticated snapshot, as a `path:` flake. Leaving out `pins.lock.yaml` keeps the pins from
   feeding back into the derivations they record: a package that uses the whole flake tree as its source still
-  evaluates to the same derivation path after re-pinning. A `path:` flake has no `self.rev`, so no derivation
-  can depend on a commit hash.
-- **Derivation pins.** For each `nix` component and each declared platform, `catalog pin` evaluates the
-  component's attribute purely in that tree and records the derivation path in `pins.lock.yaml`. These
-  entries require a new lock schema version; current strict readers reject them. A `flake.lock` change or a Nix
-  expression change that moves a derivation path makes the lock stale, and `--check` reports it like any other
-  drift. Every `nix` component has a derivation pin, because a `nix` build takes no non-Nix NVKR output as
-  input (ADR-10 §11).
+  evaluates to the same derivation path after re-pinning. Use `?lastModified=1` on the catalog's `path:` reference for
+  pinning, builds and consumer evaluation. This keeps checkout timestamps out of `self.lastModified`.
+  The catalog has no checkout revision in `self.rev`. Its locked inputs can still expose their revisions.
+- **Derivation pins.** For each component and platform, record the derivation path and the sorted output
+  names Nix selects by default in `pins.lock.yaml`. These entries require a new lock schema version.
+  Existing strict readers reject them. A change to either field makes the pin stale. A flake-only edit
+  must support refreshing those pins without changing a catalog source. `--check` reports drift without
+  writing. For paired changes, check agreement against the candidate lock before committing it atomically.
 - **Agreement with non-Nix pins.** When the same upstream is both a flake input and a catalog source, the
   catalog source names the input explicitly with `flakeInput: <input name>`. NVKR never infers the pairing
-  from repository URLs, which can spell one repository several ways. For each paired source the input locked
-  in `flake.lock` must agree with the catalog pin: the locked revision equals the source commit, and the tag
-  named in the input's original reference, when present, equals the catalog tag. A `flakeInput` that names no
+  from repository URLs. Resolve the name through the root node's `inputs` in `flake.lock`, following
+  `follows` paths from the root. Node identifiers may have suffixes and need not match input names.
+  For each pair, the locked revision must equal the catalog source commit. The tag
+  named in the input's original reference, when present, must match the catalog tag. A `flakeInput` that names no
   input in `flake.lock` is an error, and a source without `flakeInput` is not compared. The check reads only
   `flake.lock` and the catalog, needs no network, and fails closed with `CodePinSetMismatch`. It is part of
   catalog loading, so every CI step that loads a catalog fails on it. Making one side derive from the other is

@@ -33,8 +33,8 @@ Every field lives in exactly one tier:
 
 - **T1 — inside the Build Digest** (the hashed, compiled graph): resolved logical sources (stable catalog
   source key + commit + tree/content digest + source-date), per-component builder pins (`oci-hermetic` toolchain
-  digest; `nix` attribute, target system and pinned derivation path, proposed and not yet implemented: the IR still
-  carries the superseded flake fields described in ADR-10), prebuilt content digests and authenticated image-parent
+  digest; proposed `nix` attribute, target system, derivation path and sorted selected output names (the IR
+  still carries the superseded flake fields described in ADR-10), prebuilt content digests and authenticated image-parent
   content-selection constraints (ADR-22), the **builder type**, the pinned
   normalization / build-flag environment allowlist, and concrete target platform. A network URL, registry host,
   mirror path, credential reference, or other transport locator is never a T1 field.

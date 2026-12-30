@@ -1,7 +1,7 @@
 # ADR-08 — Reproducibility discipline & two-machine bake-off
 
-- **Decision status:** Accepted (2026-11-14); the revised `nix` bake-off text in §4–§5 proposed for maintainer
-  review.
+- **Decision status:** Accepted (2026-11-14); the revised Nix comparison in §2 and §4–§5, its validation
+  spikes and the ADR-10 follow-up are proposed for maintainer review.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -36,8 +36,8 @@ low without weakening the guarantee.
 
 ### 2. Protocol: emit / compare, isolated, deterministic
 
-- **Emit / compare split.** Each environment independently produces an expected-digests record; a separate
-  compare step asserts bit-identity and, on divergence, **names the first divergent component** with per-block
+- **Emit / compare split.** Each environment independently produces an expected-digests record, except for
+  the proposed Nix target check in §4. The comparison **names the first divergent component** with per-block
   and per-path granularity from the evidence bundle. The compared subject set is explicit. Reproducing a subset
   does not reproduce an aggregate or an omitted output that consumes that subset.
 - **Environment isolation.** Per-build environment settings are scoped to that build. Nothing mutates the process
@@ -65,26 +65,31 @@ demonstration.
 
 ### 4. Builder-agnostic
 
-The bake-off compares artifact digests for every builder type. For `nix`, both environments use the same pinned Nix version, execution mode and effective settings.
-The first builds the target from scratch and exports its closure to the CI cache. The second imports that
-output solely as the reference for `nix build --rebuild` (ADR-10 §9). This comparison runs separately
-from ordinary target requests, which disable substitution.
+The standard comparison uses artifact digests. The proposed Nix check asks a narrower question.
+Can a second environment rebuild the selected target outputs with the same bytes?
 
-Compare the closure-manifest digests and output NAR hashes. If the outputs differ, check the inputs
-before attributing the difference to the target (§5). Changing the Nix version tests a different profile.
+Use the same pinned Nix version, execution mode and settings in both environments. The first builds the
+target and exports its closure. The second realizes and measures its build inputs **before** importing
+that closure. Otherwise the import could supply the very libraries the comparison is meant to check.
+Require matching input records (§5), then use `nix build --rebuild --keep-failed` against the verified
+reference (ADR-10 §9). A successful check establishes target byte equality for those inputs. The imported
+manifest cannot count as a second independently produced closure or satisfy a full artifact comparison.
 
 ### 5. Input-tree byte-identity and normalization discipline
 
 Reproducibility across environments requires the *inputs* to be byte-identical, not just the sources:
 
 - **Pre-realized inputs must be byte-stable.** Vendored dependency trees (for `oci-hermetic`) must hash
-  identically across environments; for `nix`, both environments must evaluate the same derivation path, and every
-  realized input path must have the same NAR hash. Compare the complete input records (ADR-10 §9).
+  identically across environments; for `nix`, both environments must agree on the derivation and selected outputs.
+  Each realized input path must have the same NAR hash. Compare the complete input records (ADR-10 §9).
   Report any differing dependency first. Only matching inputs support attributing a difference to the
   target. Incomplete records cannot establish reproducibility.
 - **Normalization inputs are pinned.** The source-date value derived from the pinned commit, locale and timezone
   normalization, and the build-flag discipline that strips non-reproducible metadata are all pinned as part of
   the build identity. They apply uniformly to every build and cannot be overridden by a catalog.
+  For Nix, fix the catalog flake timestamp at evaluation (ADR-22 §9). Package recipes should omit
+  wall-clock timestamps or use the pinned source date, and omit random build IDs or derive stable
+  identifiers from pinned inputs. Generate instance-specific UUIDs at deployment or first use.
 
 ### 6. Pipeline-attested scope
 
@@ -126,11 +131,10 @@ agreement, boot success, and dependency identity are not alternate reproduction 
 
 ## De-risking spikes
 
-1. **Two distinct-machine bit-identity** — provision two deliberately-different environments and prove the hard
-   lanes (CGO, `nix`) reproduce bit-identically; feed any divergence into §3 graduation.
-2. **Byte-stable pre-realized inputs** — prove vendored trees hash identically across environments, and that a
-   `nix` target's input closure has identical derivation paths and NAR hashes whether its dependencies were
-   substituted or built locally.
+1. **Two-machine comparison.** Compare CGO artifacts across distinct environments. For Nix, exercise
+   the target check in §4, including a deliberately varying output. Investigate divergence under §3.
+2. **Input stability.** Compare vendored trees across environments. Exercise the Nix input comparison
+   with locally built and substituted dependencies, including a differing NAR hash at the same path.
 
 ## Follow-ups
 

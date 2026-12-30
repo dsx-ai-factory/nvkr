@@ -1,7 +1,7 @@
 # ADR-10 — Pluggable builder types (OCI-hermetic · Nix · VM image · prebuilt)
 
 - **Decision status:** Accepted (2026-11-14); the revised `nix` builder text (Nix terms, §2, §4, §6–§9, §11,
-  the `nix` lane rule and the `nix` rejected alternatives) proposed for maintainer review.
+  the `nix` lane rule, rejected alternatives and acceptance criteria) is proposed for maintainer review.
 - **Implementation maturity:** The revised Nix builder is unimplemented. Remote builds are deferred.
   Implementation and test evidence do not
   constitute governance ratification.
@@ -132,16 +132,15 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    For that reason each builder contributes **pins** to the digest. For `oci-hermetic` the pin is the toolchain
    image digest.
 
-   For `nix` the pin is the **derivation path** of the component's package on each platform, recorded with the
-   attribute and system it was evaluated from. The path identifies the evaluated recipe and its
-   dependencies. Editing an unused expression can leave the path unchanged. The proposed builder supports
-   input-addressed packages and ordinary fixed-output dependencies. Experimental `ca-derivations` are
-   outside its scope.
-   - `catalog pin` evaluates each package and records its derivation path (ADR-22 §9).
-   - Before building, NVKR evaluates again and stops if the result differs from the pin. That catches a
-     `flake.lock` or Nix expression change that moves this component's derivation and was not re-pinned. A
-     change that leaves the derivation path the same, such as a bump to an input only another component uses,
-     does not change this component's build and is not reported for it.
+   For each platform, `catalog pin` asks Nix which outputs the package selects by default. It records
+   the attribute, system, derivation path and sorted selected output names in the Build Digest (ADR-22 §9).
+   For example, changing `meta.outputsToInstall` from `out` to `dev` can leave the derivation unchanged
+   while selecting a different artifact. Before building, evaluate the defaults again and reject drift in
+   either the derivation or the selection. Request the pinned names explicitly with Nix's `^out,dev`
+   syntax when those are the selected outputs.
+
+   The proposal covers input-addressed packages and ordinary fixed-output dependencies. Experimental
+   `ca-derivations` remain outside its scope.
 
    Switching a component to another builder changes its pins and therefore its Build Digest; no authored build
    object or variant classifier is involved.
@@ -160,27 +159,20 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    vector; a `nix` component has no authored `buildCommand`, so the executed command cannot build something other
    than the declared attribute. NVKR invokes the runner's Nix against the catalog flake tree from the
    authenticated catalog snapshot (ADR-22 §9), as a `path:` flake with `pins.lock.yaml` left out, never against
-   a network flake reference or a Git checkout, with
-   `--print-out-paths`, `--no-update-lock-file` and the settings in §8. `--no-update-lock-file` makes a build
-   fail when `flake.lock` is missing or does not cover a flake input, where Nix would otherwise resolve that input
-   on the fly and build from an unpinned revision; updating the lock is always an explicit `nix flake lock` or
-   `nix flake update` (ADR-22 §9). NVKR passes `--out-link` into the Run's workspace, not `--no-link`, so Nix
-   holds a garbage-collection root on the output until the Run has observed and exported its closure. Artifact packaging and output selection remain an
-   orthogonal axis and are not overloaded to carry builder type.
+   a network flake reference or a Git checkout. NVKR requires a committed `flake.lock` and passes
+   `--no-update-lock-file` to prevent implicit updates. It reads the output map from `nix build --json` and places
+   `--out-link` in the Run workspace to retain the selected outputs through observation and export.
 
-   **A `nix` artifact is always its output store path with its full runtime closure.** A Nix-built program
-   references other store paths (its interpreter, libraries and scripts) and works only with them present, so
-   NVKR never copies a file out of the store, and a `nix` component declaring `artifactPath` is a catalog
-   error. The artifact is a **closure manifest**: for each store path in the output's runtime closure, its
-   path, NAR hash and references, sorted and serialized through the canonical codec. The manifest names its
-   **roots**: every output path Nix prints for the attribute. A package with several outputs has several roots,
-   and Nix's own default selects them. Verification first checks that the roots match the outputs selected
-   from the pinned derivation. Verification checks that the manifest's paths are exactly the transitive
-   closure of those roots, with no path missing and none added. Its digest is the
-   artifact identity, and because each NAR hash pins its path's bytes, it covers every store path the output
-   references. Host dependencies resolved at run time, such as the kernel or `/etc`, are outside it. Within
-   CI the store-path bytes travel in the pipeline's binary cache (§7); verification fetches each path and
-   re-hashes it against the manifest.
+   **The artifact covers the selected outputs and their full runtime closure.** A program may depend
+   on an interpreter, libraries and scripts elsewhere in the store. Declaring `artifactPath` for a
+   `nix` component is a catalog error.
+
+   The closure manifest maps each pinned output name to its root path. For every path in the closure,
+   it lists the path, NAR hash and references. Sort the entries and references and serialize them
+   through the canonical codec. Verify the roots against the pinned derivation and selection, then
+   compare membership, references and hashes with Nix's recursive path information. Use
+   `nix store verify --recursive` to check the contents against those registered hashes.
+   Host dependencies such as the kernel or `/etc` remain outside the closure.
 
    The closure-manifest digest is the only released identity; the output store path is a field inside the
    manifest. How released closures reach consumers outside CI is deferred to ADR-20; the CI cache is not a
@@ -207,9 +199,11 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
      required and verifies fixed-output sources against their declared hashes. An empty substituter list
      stops new downloads from caches. It leaves previously imported paths available in the local store.
      Changing the cache list does not change a component's derivation or Build Digest.
-   - NVKR realizes the dependencies first, then requests the target with substitution disabled
-     (`substitute = false`). Nix may reuse a valid local result. This restriction applies to the target
-     request. It says nothing about how an existing path first entered the store.
+   - Check the selected target paths in the local store before preparing dependencies. If all are
+     valid, root them and reuse the result without fetching missing build inputs. On a miss, realize
+     and root the dependencies first. Request the target with substitution disabled (`substitute = false`).
+     In a shared store another build can finish after the initial check. A miss alone cannot establish
+     fresh construction.
    - CI jobs share store paths through an internal Nix binary cache signed with a CI key. The cache can
      hold a library once and serve it to many jobs. The selected producer's receipt identifies the artifact
      a consumer may use (§11). The CI cache stays private to the pipeline.
@@ -228,19 +222,23 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
        `require-sigs`. Each Environment-declared substituter must be accepted without the daemon's
        untrusted-substituter warning.
      - **Declared:** the trusted key set, sandbox and fallback settings, effective `sandbox-paths`, build users,
-       `pre-build-hook`, `builders` and `experimental-features` are declared in the operator's builder profile.
+       `pre-build-hook` and `experimental-features` are declared in the operator's builder profile.
        NVKR compares that declaration with `/etc/nix/nix.conf` and fails on any disagreement. The
        comparison catches drift on a host whose file matches the running daemon; it does not prove the match,
        because the daemon may have been started with other options or not restarted after an edit. An operator
        who needs every setting observed uses single-user mode.
 
-     Evaluation runs in NVKR's own client process, so NVKR sets the evaluation settings itself in this mode too.
    - **Single-user mode** as root inside a CI runner container (for example a NixOS image, or an Ubuntu image
      with Nix installed). NVKR writes the complete configuration and never inherits the image's `nix.conf`,
      which in common images disables the sandbox. The sandbox is nested inside the runner container, so the
      container must be granted the privilege to create the sandbox's namespaces, which a default Docker or
      Kubernetes container does not have. The exact grant — capabilities, seccomp and AppArmor profiles, or
      privileged mode — is the mode's **container privilege set**.
+
+   Use a pinned Nix client supporting `path-info --json-format` (Nix 2.33 or later). For pinning and
+   building, run the client noninteractively with clean configuration and data directories. Exclude
+   inherited settings and saved flake approvals, set `allow-unsafe-native-code-during-evaluation = false`
+   and keep the shared store available. Apply the same evaluation settings during verification.
 
    In both modes NVKR requires `sandbox = true`, `sandbox-fallback = false` (the default silently disables the
    sandbox when it cannot be created), the pinned version's default `sandbox-paths`,
@@ -257,16 +255,14 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    runner route (ADR-18 §6, deferred) must admit the exact set, and a container granted a different set fails
    capability admission.
 
-   **Where builds run.** The sandbox probe checks one host. For now, that host must run every derivation
-   NVKR asks Nix to build, including dependencies. Nix can still fetch dependencies from binary caches (§7).
-   Separate CI jobs can run on different hosts, each of which must pass admission.
+   **Where builds run.** The sandbox probe covers one host. NVKR passes `--builders ''` on every
+   invocation that can start a build, including the probe, dependency builds and rebuilds. This gives
+   Nix's built-in remote build helper an empty worker list for that invocation. Operators can keep
+   remote builders configured for other work, and Nix can still fetch dependencies from binary caches.
+   Separate CI jobs can run on different admitted hosts.
 
-   Before running even the probe, NVKR requires an empty effective `builders` list. In single-user mode NVKR
-   sets it explicitly. In daemon mode the operator declares the list and NVKR checks the host configuration
-   as described above. Resolve machines-file references when checking the list.
-   The default `@/etc/nix/machines` contributes no builders if the file is absent or contains no entries.
-   If the check finds a worker or cannot determine the configured list, admission fails. A client-side
-   override alone cannot establish how the daemon schedules builds.
+   NVKR relies on the operator's build hook to honor the empty list. It does not inspect custom hooks
+   or parse the host's machines file.
 
    **Remote execution is deferred.** A future profile could let Nix schedule work across approved workers.
    It would need to authenticate each worker, check its isolation before dispatch and record which worker
@@ -292,15 +288,17 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    reconstruct the original inputs by fetching replacements. Without evidence of fresh construction,
    the Run makes no claim that it built the target from the measured inputs.
 
-   For the two-environment comparison (ADR-08 §4–§5), start with an isolated store that lacks the
-   target. Build it with substitution disabled for the target and retain its
-   manifest and input measurements. The second environment fetches the verified output as a reference
-   for `nix build --rebuild --keep-failed`. This comparison is separate from an ordinary Run. The imported
-   reference cannot serve as that Run's target. Compare the input paths and NAR hashes before attributing
-   an output difference to the target. Missing measurements make the comparison inconclusive. Investigate
-   differing outputs with diffoscope and record the findings under ADR-08 §3.
+   For the comparison in ADR-08 §4, start with two isolated stores without the target. The first builds
+   it and exports the reference closure. In the second, realize and root the build inputs before importing
+   the reference. Verify input contents in both stores with `nix store verify --recursive` and compare the
+   recorded paths and NAR hashes. Stop on missing or differing inputs. Keep the inputs rooted through
+   the rebuild.
 
-   Each component must reproduce bit for bit before it qualifies for a reproduction claim.
+   Import the reference into the second store and verify it against the first manifest (§6). Run
+   `nix build --rebuild --keep-failed` for the pinned selection. Nix compares rebuilt outputs with
+   registered outputs. Reading the store afterward returns the reference, so report the target check
+   separately from any independent closure comparison. Investigate differing outputs with diffoscope
+   and record the findings under ADR-08 §3.
 
 10. **Catalog adoption.** Acceptance requires demonstrating `nix` on at least one real component; that capability is not yet implemented. Which components a given catalog builds with Nix is a **catalog-content** decision, not part of
     this ADR.
@@ -315,8 +313,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
     - **Nix to non-Nix** is admitted. A `nix` closure may be a material of another producer, such as a VM image
       that installs node components. Before using the material, the consumer authenticates the closure
       manifest against the selected producer attempt's receipt, checks the roots and membership (§6),
-      and verifies each path's NAR hash against the manifest. Nix transfers the paths via the CI binary
-      cache. A valid cache signature alone cannot identify the selected producer.
+      and verifies each path's NAR hash against the manifest. The consumer keeps the imported roots
+      live from verification through final use. Nix transfers the paths via the CI binary cache.
+      A valid cache signature alone cannot identify the selected producer.
 
 ### Source lanes for v1 production
 
@@ -859,21 +858,36 @@ Current module evidence in `pkg/nvkr/buildgraph/nix_test.go`, `pkg/nvkr/buildgra
 `flake.lockDigest`, `flake.image`, an authored `buildCommand`, a required `artifactPath`) and the
 container-based dispatch predate §2–§8. The proposed catalog flake model supersedes them.
 
-For each execution mode, build a real component from a catalog flake and check the following.
+On 2026-12-30 we tested Nix 2.34.9 directly in two Linux ARM64 containers with separate stores on
+one VM. An untrusted client used the coordinator's daemon and Nix's built-in SSH build helper. With
+`--builders ''`, the probe and an uncached dependency built locally, and a signed file cache still
+served a dependency. A derivation requiring a feature available only on the worker failed locally.
+Removing the flag let the same derivation build on that worker.
 
-- Before running the probe, reject a remote builder configured directly or listed in a machines file.
-  Cover an unreadable file and the absent or empty default file. Verify that a local build can still
-  fetch dependencies from a binary cache.
+Each sandbox could read a test file naming its host. A local `--rebuild` matched the local reference
+and detected the deliberate difference from a remote reference. This exercised Nix routing and output
+comparison. The extra test mount and container privileges were specific to the experiment. NVKR
+integration, runner isolation and a comparison across separate machines remain untested.
+
+For each proposed execution mode, build a real component from a catalog flake and check the following.
+
+- With Nix's built-in helper, confirm that a remote worker can take a test build. Then run NVKR with
+  that worker still configured and verify that the probe, uncached dependencies and target build locally.
+  In daemon mode use an untrusted client. Confirm that binary cache downloads still work.
 - Reject a runner that cannot create the sandbox. In daemon mode, also test the probes against a daemon
   with the sandbox disabled and one with `require-sigs` disabled.
+- Test a manifest with the correct member set but an incorrect reference list.
+- Change only `meta.outputsToInstall` and reject a stale selection. Vary checkout timestamps and check
+  that the same catalog evaluates to the same pin. Exercise inherited client approvals in both modes.
 - Check that the evaluated derivation path matches its pin. Start with the target available only in a
   configured cache and confirm that Nix builds it. Repeat with a valid local target and allow reuse.
 - Check that garbage collection cannot remove inputs during measurement. Reuse a target after collecting
   its compiler and confirm that the record makes no claim about the original compiler bytes.
 - Reject a valid closure from a different attempt, an unrelated root and a partial set of outputs.
 - Transfer the closure through the CI binary cache and verify each path's NAR hash against the manifest.
-- In a second environment, run `nix build --rebuild` against the first environment's output and check
-  that the results match.
+- Measure the second environment's inputs before importing the reference. Check that matching inputs
+  and outputs pass `--rebuild`, a varying output fails, and a changed dependency stops the comparison
+  before the import.
 
 Separately, prove that byte-preserving acquisition has no profile and that deterministic repackaging
 changes the build graph and binds the output to the measured builder profile.

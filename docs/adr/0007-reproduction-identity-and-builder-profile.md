@@ -75,7 +75,8 @@ Profile fields are also classified by **how they can be measured**:
 - **Execution identities** are expected identities of artifacts or executables that participate in execution:
   the exact `nvkr-runner` bytes, the bootstrap toolchain image **when that execution actually bootstraps the
   runner**, the component toolchain image, the Nix executable and its effective settings, the re-evaluated Nix
-  derivation path and realized closure, and the sandbox configuration actually used. They are verified at their execution seam, never as pseudo-host observations. The expected
+  derivation path, selected outputs and realized closure, and the sandbox configuration actually used. Verify each at
+  execution time. The expected
   runner identity and any applicable bootstrap identity come from the profile (T2); expected component toolchain
   and closure identities come from the build/catalog lock (T1). Verification reports them together without
   duplicating either authority's pin.
@@ -94,7 +95,7 @@ Preflight has two explicit stages and no ambiguous “missing observation” fal
 2. **Execution-identity preflight, after trusted inputs are materialized but before artifact-producing work.**
    Hash the runner binary that will execute; inspect the actual component image manifest/toolchain, the
    configured sandbox, and (for Nix) the settings, queried, probed or checked against their declaration
-   (ADR-10 §8), and the re-evaluated derivation path; and compare each against its owning expected
+   (ADR-10 §8), and the re-evaluated derivation path and selected output names. Compare each against its expected
    pin — the profile for the runner, the catalog/lock for component tools. The observation also records the
    runner's origin. If this execution bootstrapped the runner, it measures and verifies the bootstrap toolchain;
    if the exact runner bytes were preexisting, bootstrap identity is neither required nor permitted in the

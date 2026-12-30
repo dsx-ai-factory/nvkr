@@ -66,16 +66,16 @@ reproducible identity.
 ### 3. `nix` provenance is builder-agnostic
 
 For a `nix` component, the reproduction statement's SLSA subject is the closure-manifest digest (ADR-10 §6). The builder ID
-is `profileDigest`. The external parameters include the package attribute, system and derivation path.
+is `profileDigest`. The external parameters include the package attribute, system, derivation path and sorted selected
+output names.
 The reproduction statement lists the catalog flake's locked inputs with their NAR hashes and revisions
 where available, plus fixed-output sources with their declared hashes. A hash pinned directly in a Nix
 expression can also constrain a fetch during pure evaluation without adding a flake input.
 
-Two compilers can share a store path and differ in bytes. Production provenance therefore includes the
-paths and NAR hashes observed for the build inputs (ADR-10 §9). On reuse these measurements describe
-the current store. They cannot establish which compiler produced an existing target. Record missing
-measurements explicitly. Nix enforces store trust when accepting paths. NVKR does not reconstruct
-their acquisition history or require a signer for each path.
+Two compilers can share a store path and differ in bytes. For a fresh build, production provenance
+includes the paths and NAR hashes of the measured inputs (ADR-10 §9). For a reused target, record
+the reuse and any gaps as Run observations. Keep the current store inventory out of the original
+producer's dependencies. Nix handles store trust, so NVKR need not reconstruct acquisition history.
 
 ### 4. `prebuilt` provenance
 
@@ -92,22 +92,24 @@ reproducible identity and cannot replace §1's reproduction predicate.
 
 | Field | Production contract |
 |---|---|
-| `buildType` | NVKR `/v2` URI identifying `hermetic-build`, `wrapped-build`, or `acquired`; any wrapped/network-enabled build makes the complete plan `wrapped-build`, regardless of build order |
+| `buildType` | NVKR `/v2` URI identifying `hermetic-build`, `wrapped-build`, or `acquired`; the aggregate rule below applies regardless of build order |
 | `builder.id` | Committed workflow path and ref; a local Run uses a distinct local builder URI; under the local publication profile that builder is selected by the profile, never by the process environment (deferred; the process environment still selects it) |
 | Invocation metadata | Exact Run identity with start and finish times |
 | `externalParameters` | Exactly `definitionDigest`, `environmentDigest`, `catalogDigest`, `planDigest`, and the descriptive `runPlanReference` |
 | `internalParameters` | Exactly generator version and signing mode, plus the local signer selection under the local publication profile (deferred); an authenticated helper-execution identity remains a distinct qualified-lane requirement |
-| `resolvedDependencies` | Source commits/trees, toolchains, plan, and declared embedded components; for `nix`, the §3 dependencies and observed input record, including any gaps. The Environment's cache URLs and keys are configuration covered by `environmentDigest` |
+| `resolvedDependencies` | Source commits/trees, toolchains, plan, and declared embedded components; for `nix`, the §3 recipe dependencies and any inputs established for the actual build. The Environment's cache URLs and keys are configuration covered by `environmentDigest` |
 
-The plan-level `buildType` is deliberately the weakest applicable production lane: one wrapped producer form or
-network-enabled `KindBuild` node keeps the complete plan `wrapped-build`. Network transport used only by
-`KindPull` acquisition nodes is not a network-enabled build; a pull-only plan remains `acquired`. A `nix`
-`KindBuild` node qualifies for `hermetic-build` only after ADR-10 §8 admission. Nix may fetch locked
-flake inputs and hash-pinned sources during pure evaluation, realize fixed-output derivations against
-their declared hashes and substitute dependencies under the admitted store policy. Other network use
-by the node is nonconforming. Stronger evidence for an exact component may remain independently inspectable, but it cannot promote the aggregate
-production predicate. Likewise, a list of matching resolved dependencies records what the producer consumed;
-it does not assert exact-byte reproduction of the produced subject.
+The weakest production lane determines the plan's `buildType`. One wrapped producer or network-enabled
+build makes the plan `wrapped-build`. A pull-only plan remains `acquired`.
+
+For an admitted `nix` node (ADR-10 §8), fetching locked flake inputs and hash-pinned sources during
+pure evaluation, realizing fixed-output derivations against declared hashes and substituting dependencies
+under the store policy are exempt from the network rule. Other network use by that node is nonconforming.
+On a store hit, `hermetic-build` describes the admitted job. It makes no claim that this Run built the
+target or that the original producer used the same settings.
+
+Stronger evidence for one component cannot promote the aggregate predicate. Matching resolved
+dependencies alone cannot establish byte-for-byte reproduction.
 
 The Definition and Environment parameters identify the admitted authored inputs directly. Run plan v5 carries
 those exact values and revalidates their identities before execution or attestation. The retired compile-spec
