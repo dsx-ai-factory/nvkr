@@ -36,8 +36,8 @@ low without weakening the guarantee.
 
 ### 2. Protocol: emit / compare, isolated, deterministic
 
-- **Emit / compare split.** Each environment independently produces an expected-digests record, except for
-  the proposed Nix target check in §4. The comparison **names the first divergent component** with per-block
+- **Emit / compare split.** For publisher qualification, each environment independently produces
+  an expected-digests record. The comparison **names the first divergent component** with per-block
   and per-path granularity from the evidence bundle. The compared subject set is explicit. Reproducing a subset
   does not reproduce an aggregate or an omitted output that consumes that subset.
 - **Environment isolation.** Per-build environment settings are scoped to that build. Nothing mutates the process
@@ -65,15 +65,17 @@ demonstration.
 
 ### 4. Builder-agnostic
 
-The standard comparison uses artifact digests. The proposed Nix check asks a narrower question.
-Can a second environment rebuild the selected target outputs with the same bytes?
+Publisher qualification requires an independent comparison of the full artifact for every builder class.
+For Nix, each machine must produce its own closure manifest and the corresponding artifact bytes
+(ADR-10 §6). The proposed `--rebuild` check below is a separate diagnostic for the selected target
+outputs. It cannot qualify a Nix release.
 
 Use the same pinned Nix version, execution mode and settings in both environments. The first builds the
 target and exports its closure. The second realizes and measures its build inputs **before** importing
 that closure. Otherwise the import could supply the very libraries the comparison is meant to check.
 Require matching input records (§5), then use `nix build --rebuild --keep-failed` against the verified
-reference (ADR-10 §9). A successful check establishes target byte equality for those inputs. The imported
-manifest cannot count as a second independently produced closure or satisfy a full artifact comparison.
+reference (ADR-10 §9). Success establishes target byte equality for those inputs. Reading the second store
+afterward measures the imported reference again.
 
 ### 5. Input-tree byte-identity and normalization discipline
 

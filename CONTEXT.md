@@ -780,9 +780,9 @@ copies retain their declared contracts while following an explicitly named catal
 _Avoid_: Inventory, registry destination
 
 **Catalog flake**:
-The `flake.nix`, `flake.lock` and Nix expressions inside one catalog directory that package that catalog's
-`nix` components (ADR-10 §2). Its tree, without `pins.lock.yaml`, is part of the catalog snapshot, and NVKR
-evaluates exactly that tree (ADR-22 §9). Each catalog has its own, so each locks its own nixpkgs.
+The `flake.nix` and Nix expressions that package one catalog's `nix` components (ADR-10 §2).
+Each catalog with flake inputs commits its own `flake.lock`. NVKR evaluates the catalog snapshot
+with `pins.lock.yaml` excluded (ADR-22 §9).
 _Avoid_: Root flake, catalog repository flake
 
 **Component producer**:

@@ -97,12 +97,10 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    acquisition. Exclusions remain catalog declarations but cannot be selected as artifact producers; an ordinary
    output requires a nonempty producer set.
 
-2. **What a `nix` component is.** A `nix` component is one package built by Nix from its catalog's
-   **catalog flake**: a `flake.nix` and `flake.lock` inside the catalog directory, beside `registry.yaml` and
-   `pins.lock.yaml`, that hold all of that catalog's Nix packaging. Each catalog that has `nix` components has
-   its own catalog flake, so it stays an independent pin cohort: it locks its own nixpkgs and moves when its
-   owner bumps it. Nix code that several catalogs share is a flake input each of them pins in its own
-   `flake.lock`, as `shared/` declarations are imported by digest today.
+2. **What a `nix` component is.** Each component selects a package from its **catalog flake**.
+   The catalog's `flake.nix` sits beside `registry.yaml` and `pins.lock.yaml`. Each catalog locks
+   its own flake inputs, including any shared Nix code, in a committed `flake.lock`. Only a flake
+   with no inputs may omit that file (ADR-22 §9).
    - **What the catalog declares.** The component names one package attribute, such as `nvke-agent`, and its
      platforms. It declares no build command, flake reference, lock digest or toolchain image; §4–§8 derive
      all of those.
@@ -132,8 +130,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    For that reason each builder contributes **pins** to the digest. For `oci-hermetic` the pin is the toolchain
    image digest.
 
-   For each platform, `catalog pin` asks Nix which outputs the package selects by default. It records
-   the attribute, system, derivation path and sorted selected output names in the Build Digest (ADR-22 §9).
+   For each Nix component and platform, `catalog pin` records the derivation path and sorted names
+   of the outputs Nix selects by default in `pins.lock.yaml` (ADR-22 §9). Those pins, the package
+   attribute and the system contribute to the Build Digest.
    For example, changing `meta.outputsToInstall` from `out` to `dev` can leave the derivation unchanged
    while selecting a different artifact. Before building, evaluate the defaults again and reject drift in
    either the derivation or the selection. Request the pinned names explicitly with Nix's `^out,dev`
@@ -158,9 +157,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    every CI backend emit an identical, byte-comparable invocation. For `nix`, NVKR owns the complete argument
    vector; a `nix` component has no authored `buildCommand`, so the executed command cannot build something other
    than the declared attribute. NVKR invokes the runner's Nix against the catalog flake tree from the
-   authenticated catalog snapshot (ADR-22 §9), as a `path:` flake with `pins.lock.yaml` left out, never against
-   a network flake reference or a Git checkout. NVKR requires a committed `flake.lock` and passes
-   `--no-update-lock-file` to prevent implicit updates. It reads the output map from `nix build --json` and places
+   authenticated catalog snapshot (ADR-22 §9). It excludes `pins.lock.yaml` and evaluates the
+   local `path:` reference with `?lastModified=1`. It passes `--no-update-lock-file` even for a
+   flake without inputs. It reads the output map from `nix build --json` and places
    `--out-link` in the Run workspace to retain the selected outputs through observation and export.
 
    **The artifact covers the selected outputs and their full runtime closure.** A program may depend
@@ -176,10 +175,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
 
    The closure-manifest digest is the only released identity; the output store path is a field inside the
    manifest. How released closures reach consumers outside CI is deferred to ADR-20; the CI cache is not a
-   publication target. A consumer can also evaluate the catalog flake tree of the release, which pure
-   evaluation resolves to the same store path. Because store paths are named by recipe, not by bytes, a
-   consumer's own local build of that path is equal in bytes to the release only if the derivation reproduces
-   (§9); the manifest's NAR hashes are what prove byte equality.
+   publication target. Consumers evaluating the release use the same catalog snapshot and
+   `path:` reference with `?lastModified=1`. Matching store paths alone cannot establish byte
+   equality. Consumers compare the contents against the manifest's NAR hashes.
 
 7. **Hermeticity and substitution.** Nix's sandbox denies network to every derivation except fixed-output
    derivations, whose outputs must match their declared hash. That is the enforced network boundary for a `nix`
@@ -261,8 +259,10 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    remote builders configured for other work, and Nix can still fetch dependencies from binary caches.
    Separate CI jobs can run on different admitted hosts.
 
-   NVKR relies on the operator's build hook to honor the empty list. It does not inspect custom hooks
-   or parse the host's machines file.
+   **Operator trust assumption.** If the operator replaces Nix's built-in helper, the operator must
+   ensure the custom `build-hook` honors the empty worker list. NVKR does not inspect that hook or
+   parse the machines file. A hook that ignores the flag could dispatch work to a host outside the
+   probe's scope. Such a configuration is unsupported and NVKR cannot detect it from the local probe.
 
    **Remote execution is deferred.** A future profile could let Nix schedule work across approved workers.
    It would need to authenticate each worker, check its isolation before dispatch and record which worker
@@ -323,7 +323,7 @@ Each component has exactly one declared production source lane, separate from th
 
 | Lane | Contract |
 |---|---|
-| `hermetic-build` | Pinned source commit/tree and pinned toolchain (a container image digest, or for `nix` the derivation path); enforced build network denial (for `nix`, the Nix sandbox, with the checked network uses in ADR-09 §5) |
+| `hermetic-build` | Pinned source commit/tree and pinned toolchain (a container image digest, or for `nix` the derivation path and selected output names); enforced build network denial (for `nix`, the Nix sandbox, with the checked network uses in ADR-09 §5) |
 | `wrapped-build` | Pinned external entrypoint at a pinned commit, inside a pinned container with declared network and privilege |
 | `acquired` | Digest-pinned upstream bytes; no build claim |
 
@@ -846,8 +846,9 @@ path, the local-vs-emitted byte-identity contract is preserved.
   sandbox needs on native AMD64 and ARM64 runners; none exists yet.
 - **ADR-20:** decide how released `nix` closures and their manifests reach consumers outside CI; the CI binary
   cache is not a publication target (§6–§7).
-- **ADR-22:** the catalog flake lock and per-platform derivation-path pins (§9 there).
-- **ADR-08:** the two-machine bake-off covers `nix` components.
+- **ADR-22:** the catalog flake lock and per-platform derivation and output pins (§9 there).
+- **ADR-08:** the Nix target rebuild is diagnostic. Publisher qualification still requires an
+  independent comparison of the complete artifact on two machines.
 - **SADD / design notes:** update *Design Alternatives* to reflect pluggable builders rather than a single chosen
   substrate.
 

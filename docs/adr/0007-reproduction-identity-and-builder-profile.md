@@ -72,14 +72,11 @@ Profile fields are also classified by **how they can be measured**:
 - **Observable host facts/capabilities** are facts the preflight process can measure without fetching or
   executing build inputs: architecture, kernel/libc constraints, availability and configured isolation mode of
   the host container runtime, and required host capabilities.
-- **Execution identities** are expected identities of artifacts or executables that participate in execution:
-  the exact `nvkr-runner` bytes, the bootstrap toolchain image **when that execution actually bootstraps the
-  runner**, the component toolchain image, the Nix executable and its effective settings, the re-evaluated Nix
-  derivation path, selected outputs and realized closure, and the sandbox configuration actually used. Verify each at
-  execution time. The expected
-  runner identity and any applicable bootstrap identity come from the profile (T2); expected component toolchain
-  and closure identities come from the build/catalog lock (T1). Verification reports them together without
-  duplicating either authority's pin.
+- **Execution identities** are checked before the build. The profile (T2) identifies the runner, any
+  bootstrap toolchain used to build it, the Nix executable, its effective settings and the sandbox
+  configuration. The catalog lock (T1) pins the component toolchain image or, for Nix, the derivation
+  path and selected output names. Preflight checks the exact runner bytes and compares the evaluated
+  Nix selection with those pins.
 
 `profile repin` changes expected execution identities. It MUST NOT make those identities appear to be values that
 generic host observation can discover.
@@ -128,9 +125,12 @@ starts nor holds, and whose settings an untrusted client cannot read. Stage two 
 that the runner user is not a trusted Nix user; it probes the sandbox and signature settings by their effect; and
 it takes the remaining settings, including the trusted key set, from the profile's declaration, checked against
 the host's `nix.conf` (ADR-10 §8). In single-user container mode NVKR holds the `nix` executable and writes the
-complete configuration itself. In both modes the realized closure is observed after the build (ADR-10 §9) and
-bound to the result. NVKR disables substitution for the target request. Nix may reuse a valid local path.
-A failed probe or a setting that differs from the required profile fails admission.
+complete configuration itself. A failed probe or a setting that differs from the required profile fails
+admission.
+
+NVKR checks the selected outputs in the local store first. On a miss it requests the target with
+substitution disabled. After a build or reuse, NVKR observes the runtime closure and binds its
+manifest digest to the result (ADR-10 §6). The catalog lock has no expected closure digest.
 
 
 ### 4. Signing & authentication

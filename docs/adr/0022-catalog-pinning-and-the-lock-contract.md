@@ -524,13 +524,10 @@ This ADR-33 feature is proposed and contract-tested only; no real Run has exerci
 
 ### 9. The catalog flake lock and Nix derivation pins
 
-Nix-built components (ADR-10 §2) add a third pinned file to their catalog: the catalog flake's `flake.lock`,
-beside `flake.nix`, `registry.yaml` and `pins.lock.yaml` in the catalog directory. It is a lock with the same
-standing as `pins.lock.yaml`: committed, reviewed by diff, strictly read, and never edited by hand. Nix's own
-tooling (`nix flake lock`, `nix flake update`) owns its format and updates; NVKR reads it and never rewrites it.
-Require the file even when the flake has no inputs. Pinning and building use `--no-update-lock-file`
-to reject required updates. That flag alone permits an input-free flake without a lock.
-Each catalog's flake locks its own inputs, nixpkgs included, so catalogs stay independent pin cohorts.
+Each catalog with flake inputs commits `flake.lock` alongside `flake.nix`. Review lock changes by
+diff and use `nix flake lock` or `nix flake update` to generate them. NVKR reads the lock and never
+rewrites it. Only an input-free flake may omit the file, since Nix generates no lock in that case.
+Pinning and building always pass `--no-update-lock-file` to reject implicit updates.
 
 - **Identity and evaluated tree.** The catalog snapshot includes the digest of the **catalog flake tree**:
   every file of the catalog directory that the flake can read, with `pins.lock.yaml` left out. A change to
@@ -540,8 +537,8 @@ Each catalog's flake locks its own inputs, nixpkgs included, so catalogs stay in
   evaluates to the same derivation path after re-pinning. Use `?lastModified=1` on the catalog's `path:` reference for
   pinning, builds and consumer evaluation. This keeps checkout timestamps out of `self.lastModified`.
   The catalog has no checkout revision in `self.rev`. Its locked inputs can still expose their revisions.
-- **Derivation pins.** For each component and platform, record the derivation path and the sorted output
-  names Nix selects by default in `pins.lock.yaml`. These entries require a new lock schema version.
+- **Derivation pins.** For every `nix` component on each declared platform, record the derivation path
+  and sorted default output names in `pins.lock.yaml`. These entries require a new lock schema version.
   Existing strict readers reject them. A change to either field makes the pin stale. A flake-only edit
   must support refreshing those pins without changing a catalog source. `--check` reports drift without
   writing. For paired changes, check agreement against the candidate lock before committing it atomically.
