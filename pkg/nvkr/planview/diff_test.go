@@ -151,6 +151,56 @@ func TestCompareExecutionClassesByName(t *testing.T) {
 	}
 }
 
+func TestCompareExecutionCapabilitiesByName(t *testing.T) {
+	withCapabilities := func(requests ...execution.CapabilityRequirement) *Document {
+		return inspectPlan(t, comparisonPlan(t, func(cat *catalog.Catalog, _ *definition.Definition, env *definition.Environment) {
+			env.ExecutionClasses = []execution.Class{{
+				Name: "build", RunsOn: "ubuntu-24.04", HostPlatform: execution.HostPlatformLinuxAMD64,
+				MaxTimeoutSeconds: 600, Capabilities: []execution.CapabilityName{execution.CapabilityKVM},
+			}}
+			component := cat.Components["containerd"]
+			component.BuildRequirements = &execution.Requirements{Capabilities: requests}
+			cat.Components["containerd"] = component
+		}))
+	}
+	kvm := execution.CapabilityRequirement{Name: execution.CapabilityKVM, Policy: execution.CapabilityRequired}
+	hvf := execution.CapabilityRequirement{Name: execution.CapabilityHVF, Policy: execution.CapabilityForbidden}
+	single, both := withCapabilities(kvm), withCapabilities(hvf, kvm)
+	const node = "/builds/@name=agent/executionGraph/nodes/@id=build-containerd"
+	for _, test := range []struct {
+		name          string
+		before, after *Document
+	}{
+		{"insertion", single, both},
+		{"removal", both, single},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			comparison, err := Compare(test.before, test.after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(comparison.Builds) != 0 || comparison.UnchangedBuilds != len(single.plan.Builds) {
+				t.Fatal("capability request changed logical build identities")
+			}
+			for _, prefix := range []string{
+				"/catalogSnapshot/Components/containerd/buildRequirements/capabilities/",
+				node + "/requirements/capabilities/",
+				node + "/executionBinding/capabilities/",
+			} {
+				var paths []string
+				for _, change := range comparison.Changes {
+					if strings.HasPrefix(change.Path, prefix) {
+						paths = append(paths, change.Path)
+					}
+				}
+				if !reflect.DeepEqual(paths, []string{prefix + "@name=hvf"}) {
+					t.Errorf("expected only the HVF change under %s, got %v", prefix, paths)
+				}
+			}
+		})
+	}
+}
+
 func TestComparisonTextEscapesPaths(t *testing.T) {
 	for _, test := range []struct {
 		name, key string
@@ -292,6 +342,8 @@ func TestSemanticCollectionsPreservePrecisionOrderAndAbsentValues(t *testing.T) 
 		{"named reorder", `{"builds":[{"name":"a"},{"name":"b"}]}`, `{"builds":[{"name":"b"},{"name":"a"}]}`, "/builds/@order", 1},
 		{"argv reorder", `{"command":["first","second"]}`, `{"command":["second","first"]}`, "/command/0", 2},
 		{"patch order", `{"patches":[{"name":"a"},{"name":"b"}]}`, `{"patches":[{"name":"b"},{"name":"a"}]}`, "/patches/0/name", 2},
+		{"capability policy", `{"capabilities":[{"name":"kvm","policy":"required"}]}`, `{"capabilities":[{"name":"kvm","policy":"preferred"}]}`, "/capabilities/@name=kvm/policy", 1},
+		{"class capability strings", `{"capabilities":["hvf"]}`, `{"capabilities":["kvm"]}`, "/capabilities/0", 1},
 		{"large integer", `{"size":9007199254740992}`, `{"size":9007199254740993}`, "/size", 1},
 		{"null vs absent", `{"x":null}`, `{}`, "/x", 1},
 		{"escaped selector", `{"nodes":[{"id":"a/b~c","x":1}]}`, `{"nodes":[{"id":"a/b~c","x":2}]}`, "/nodes/@id=a~1b~0c/x", 1},
