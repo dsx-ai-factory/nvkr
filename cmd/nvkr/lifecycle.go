@@ -27,11 +27,15 @@ func lifecycleInputFlags() []cli.Flag {
 
 // rejectUnusedArguments refuses positional arguments on a flag-only command,
 // so a filename that is never read cannot look as if it was checked.
-func rejectUnusedArguments(c *cli.Context, flag string) error {
-	if c.Args().Present() {
-		return e.New(e.CodeUsage, "%s accepts flags only; unexpected argument %q (its input is read only from --%s)", strings.TrimPrefix(c.Command.HelpName, c.App.Name+" "), c.Args().First(), flag)
+func rejectUnusedArguments(c *cli.Context, inputFlag string) error {
+	if !c.Args().Present() {
+		return nil
 	}
-	return nil
+	command := strings.TrimPrefix(c.Command.HelpName, c.App.Name+" ")
+	if inputFlag == "" {
+		return e.New(e.CodeUsage, "%s accepts flags only; unexpected argument %q", command, c.Args().First())
+	}
+	return e.New(e.CodeUsage, "%s accepts flags only; unexpected argument %q (its input is read only from --%s)", command, c.Args().First(), inputFlag)
 }
 
 func cmdDefinition() *cli.Command {
@@ -185,6 +189,9 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			&cli.StringFlag{Name: "source-commit", Usage: "freeze one exact source commit under the authored GitHub runtime source policy (requires --runtime-plan)"},
 			&cli.BoolFlag{Name: "check", Usage: "write nothing; fail on generated drift"},
 			&cli.StringFlag{Name: "projection-pilot", Hidden: true, Usage: "diagnostic: render through the reference projection plugin over `TRANSPORT` (in-process)"}), Action: func(c *cli.Context) error {
+			if err := rejectUnusedArguments(c, ""); err != nil {
+				return err
+			}
 			view, err := selectCommandPresentation(c)
 			if err != nil {
 				return err
