@@ -19,6 +19,7 @@ That target also vets and tests the separate MachineImage catalog Go module, whi
 with `--no-lazy-fetch` support for offline CRD reads. Its first build needs module-proxy access unless its
 hash-locked dependencies are already cached.
 Python is optional for the Packer observer's script-specific tests, which skip when `python3` is absent.
+The boot-smoke extraction tests skip without Python 3.12 or later.
 The Packer toolchain image retains Python for that observer and NVKE's image-input composer. NVKE's
 native deployment scripts also require Python on the execution host; see the native demo prerequisites.
 On macOS with Homebrew, install the additional JSON and timeout tools with:
