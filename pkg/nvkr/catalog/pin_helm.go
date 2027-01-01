@@ -20,10 +20,12 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/helmarchive"
 	"github.com/dsx-ai-factory/nvkr/internal/versionpolicy"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	yamlv2 "go.yaml.in/yaml/v2"
 	"sigs.k8s.io/yaml"
@@ -187,10 +189,12 @@ func readHelmOCI(ctx context.Context, chart HelmChart, version string, read helm
 	}
 	image, err := read(ctx, ref)
 	if err != nil {
-		return "", "", nil, e.Wrap(e.CodeFetchFailed, err, "reading Helm OCI chart %s", ref)
+		return "", "", nil, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "reading Helm OCI chart %s", ref)
 	}
 	manifest, err := image.Manifest()
 	if err != nil {
+		// remote.Image has already acquired the manifest; Manifest parses cached
+		// bytes. A parser EOF here is a permanent malformed-input failure.
 		return "", "", nil, e.Wrap(e.CodeFetchFailed, err, "reading Helm OCI manifest")
 	}
 	if manifest.Config.MediaType != helmConfigType || len(manifest.Layers) != 1 || manifest.Layers[0].MediaType != helmContentType {
@@ -202,15 +206,18 @@ func readHelmOCI(ctx context.Context, chart HelmChart, version string, read helm
 	}
 	layer, err := image.LayerByDigest(descriptor.Digest)
 	if err != nil {
-		return "", "", nil, e.Wrap(e.CodeFetchFailed, err, "reading Helm OCI layer")
+		return "", "", nil, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "reading Helm OCI layer")
 	}
 	reader, err := layer.Compressed()
 	if err != nil {
-		return "", "", nil, e.Wrap(e.CodeFetchFailed, err, "opening Helm OCI layer")
+		return "", "", nil, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "opening Helm OCI layer")
 	}
 	defer reader.Close()
 	body, err := io.ReadAll(io.LimitReader(reader, maxHelmPackageBytes+1))
-	if err != nil || int64(len(body)) != descriptor.Size {
+	if err != nil {
+		return "", "", nil, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "reading Helm OCI layer")
+	}
+	if int64(len(body)) != descriptor.Size {
 		return "", "", nil, e.New(e.CodeFetchFailed, "Helm OCI layer read failed or size differs from descriptor: %v", err)
 	}
 	location := "https://" + ref.RegistryStr() + "/v2/" + ref.RepositoryStr() + "/blobs/" + descriptor.Digest.String()
@@ -246,14 +253,20 @@ func fetchHelmWithClient(ctx context.Context, client *http.Client, location stri
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, e.Wrap(e.CodeFetchFailed, err, "fetching Helm chart data")
+		return nil, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "fetching Helm chart data")
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK || response.ContentLength > limit {
+	if response.StatusCode != http.StatusOK {
+		return nil, e.New(registryread.AcquisitionCode(ctx, &transport.Error{StatusCode: response.StatusCode}), "Helm download HTTP status %d", response.StatusCode)
+	}
+	if response.ContentLength > limit {
 		return nil, e.New(e.CodeFetchFailed, "Helm download HTTP status %d or content length exceeds %d bytes", response.StatusCode, limit)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil || int64(len(body)) > limit || (response.ContentLength >= 0 && int64(len(body)) != response.ContentLength) {
+	if err != nil {
+		return nil, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "reading Helm download")
+	}
+	if int64(len(body)) > limit || (response.ContentLength >= 0 && int64(len(body)) != response.ContentLength) {
 		return nil, e.New(e.CodeFetchFailed, "Helm download exceeds bound or is truncated: %v", err)
 	}
 	return body, nil
@@ -309,6 +322,25 @@ func (transport helmTransport) RoundTrip(request *http.Request) (*http.Response,
 		return nil, fmt.Errorf("helm OCI response exceeds size bound")
 	}
 	response.Body = &helmBoundedBody{ReadCloser: response.Body, remaining: maxHelmPackageBytes}
+	if request.Method == http.MethodGet && response.StatusCode == http.StatusOK &&
+		(response.Header.Get("Content-Type") == string(types.OCIImageIndex) || response.Header.Get("Content-Type") == string(types.DockerManifestList)) {
+		// remote.Image parses indexes (including nested children) before returning.
+		// Separate bounded transport reads from parsing complete bytes here, so
+		// parser EOF cannot be mistaken for an interrupted acquisition.
+		body, readErr := io.ReadAll(response.Body)
+		closeErr := response.Body.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		if _, err := v1.ParseIndexManifest(bytes.NewReader(body)); err != nil {
+			// Do not unwrap parser EOF: the registry client would retry malformed bytes.
+			return nil, e.New(e.CodeFetchFailed, "parsing Helm OCI index: %v", err)
+		}
+		response.Body = io.NopCloser(bytes.NewReader(body))
+	}
 	return response, nil
 }
 

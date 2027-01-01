@@ -4,14 +4,17 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/gitread"
 )
 
 // ResolvePin resolves an upstream tag to a full, immutable pin: the peeled commit
@@ -80,7 +83,11 @@ func resolveSourceRevisionWithGit(ctx context.Context, src Source, tag, commit s
 			if ctx.Err() != nil {
 				return Pin{}, pinContextError(ctx)
 			}
-			return Pin{}, e.Wrap(e.CodeFetchFailed, err, "git %s: %s", strings.Join(args, " "), out)
+			code := e.CodeFetchFailed
+			if args[0] == "fetch" {
+				code = gitread.FailureCode(ctx, err, out)
+			}
+			return Pin{}, e.Wrap(code, err, "git %s: %s", strings.Join(args, " "), out)
 		}
 	}
 	heldCommit, err := gitAt(ctx, tmp, "rev-parse", "FETCH_HEAD^{commit}")
@@ -162,7 +169,7 @@ func resolveTagCommit(ctx context.Context, repo, tag string) (string, error) {
 		if ctx.Err() != nil {
 			return "", pinContextError(ctx)
 		}
-		return "", e.Wrap(e.CodeFetchFailed, err, "ls-remote %s %s", repo, tag)
+		return "", e.Wrap(gitread.FailureCode(ctx, err, out), err, "ls-remote %s %s", repo, tag)
 	}
 	var direct, peeled string
 	for _, line := range strings.Split(out, "\n") {
@@ -195,7 +202,7 @@ func ListTags(ctx context.Context, repo string) ([]string, error) {
 		if ctx.Err() != nil {
 			return nil, pinContextError(ctx)
 		}
-		return nil, e.Wrap(e.CodeFetchFailed, err, "ls-remote --tags %s", repo)
+		return nil, e.Wrap(gitread.FailureCode(ctx, err, out), err, "ls-remote --tags %s", repo)
 	}
 	var tags []string
 	for _, line := range strings.Split(out, "\n") {
@@ -366,13 +373,20 @@ func SortedSourceNames(sources map[string]Source) []string {
 }
 
 func git(ctx context.Context, args ...string) (string, error) {
-	out, err := ownedcmd.CombinedOutput(ctx, "git", args...)
-	return string(out), err
+	if err := pinContextError(ctx); err != nil {
+		return "", err
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	// Classification consumes Git's own diagnostics, so use a stable locale.
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := ownedcmd.Run(ctx, cmd)
+	return out.String(), err
 }
 
 func gitAt(ctx context.Context, dir string, args ...string) (string, error) {
-	out, err := ownedcmd.CombinedOutput(ctx, "git", append([]string{"-C", dir}, args...)...)
-	return string(out), err
+	return git(ctx, append([]string{"-C", dir}, args...)...)
 }
 
 func pinContextError(ctx context.Context) error {

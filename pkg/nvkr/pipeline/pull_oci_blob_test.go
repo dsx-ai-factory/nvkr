@@ -170,7 +170,7 @@ func TestDownloadOCIBlobRejectsBadBytesWithoutPublishing(t *testing.T) {
 		{"truncated", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Length", "4096")
 			_, _ = w.Write(body[:16])
-		}, e.CodeFetchFailed},
+		}, e.CodeUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

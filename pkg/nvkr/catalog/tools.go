@@ -19,7 +19,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/releaseasset"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
 // ToolSource declares an upstream release executable, without byte identities.
@@ -235,11 +237,11 @@ func resolveToolWithClient(ctx context.Context, source ToolSource, pin Pin, clie
 		if ctx.Err() != nil {
 			return ToolPin{}, pinContextError(ctx)
 		}
-		return ToolPin{}, e.Wrap(e.CodeFetchFailed, err, "fetching tool")
+		return ToolPin{}, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "fetching tool")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return ToolPin{}, e.New(e.CodeFetchFailed, "tool download returned HTTP %d", response.StatusCode)
+		return ToolPin{}, e.New(registryread.AcquisitionCode(ctx, &transport.Error{StatusCode: response.StatusCode}), "tool download returned HTTP %d", response.StatusCode)
 	}
 	const limit = maxToolArchiveBytes
 	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
@@ -247,7 +249,7 @@ func resolveToolWithClient(ctx context.Context, source ToolSource, pin Pin, clie
 		if ctx.Err() != nil {
 			return ToolPin{}, pinContextError(ctx)
 		}
-		return ToolPin{}, e.Wrap(e.CodeFetchFailed, err, "reading tool")
+		return ToolPin{}, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "reading tool")
 	}
 	if len(raw) == 0 || len(raw) > limit {
 		return ToolPin{}, e.New(e.CodeVerifyFailed, "tool archive is empty or exceeds byte limit")

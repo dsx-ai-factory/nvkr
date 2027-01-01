@@ -164,7 +164,7 @@ func TestReleaseExecutableCarrierFailureCodes(t *testing.T) {
 		name string
 		code e.Code
 	}{
-		{name: "truncated body", code: e.CodeFetchFailed},
+		{name: "truncated body", code: e.CodeUnavailable},
 		{name: "oversized streaming body", code: e.CodeFetchFailed},
 		{name: "archive digest mismatch", code: e.CodeVerifyFailed},
 		{name: "mid-body cancellation", code: e.CodeTimeout},

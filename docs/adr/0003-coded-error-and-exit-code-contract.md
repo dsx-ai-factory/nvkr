@@ -90,6 +90,13 @@ transient failure from an input error. Network 5xx, dial, and EOF classify as `u
 cancellation classifies as `timeout`. For failures classified by NVKR, a gate retries the retryable
 class and fails closed on the rest.
 
+Source and artifact acquisition report the transient class whether or not the owner retried in-process.
+Source fetch, pin-tree, HTTPS status retry and native image acquisition retry in-process.
+Transient transport failures and HTTP 408, 429 and 5xx remain `unavailable` (30); deadlines remain `timeout` (31).
+HTTP acquisition treats a non-existent host (NXDOMAIN) as permanent: exit 20, previously 30.
+Permanent input, authentication, certificate, integrity, local storage and cleanup failures remain
+non-retryable. This acquisition classification does not authorize replaying publication or arbitrary builds.
+
 The step-process exception above preserves child statuses without establishing their meaning. A hosted
 utility can exit 30 for a permanent failure; NVKR preserves 30 and maps its cause to `unavailable`, so
 neither the integer nor `Retryable()` alone proves that failure is transient. A gate consuming these

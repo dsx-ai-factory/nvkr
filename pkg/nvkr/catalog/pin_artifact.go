@@ -16,7 +16,9 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
 // PrebuiltTarget is a prebuilt component's acquisition, resolved against its version
@@ -182,7 +184,7 @@ func httpGetBody(ctx context.Context, url string, maxBytes int64) ([]byte, error
 		if ctx.Err() != nil {
 			return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "GET %s canceled", url)
 		}
-		return nil, e.Wrap(e.CodeFetchFailed, err, "reading GET %s", url)
+		return nil, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "reading GET %s", url)
 	}
 	if int64(len(body)) > maxBytes {
 		return nil, e.New(e.CodeFetchFailed, "GET %s exceeds %d bytes", url, maxBytes)
@@ -205,7 +207,7 @@ func httpSHA256(ctx context.Context, url string, maxBytes int64) (string, error)
 		if ctx.Err() != nil {
 			return "", e.Wrap(e.CodeTimeout, ctx.Err(), "GET %s canceled", url)
 		}
-		return "", e.Wrap(e.CodeFetchFailed, err, "hashing GET %s", url)
+		return "", e.Wrap(registryread.AcquisitionCode(ctx, err), err, "hashing GET %s", url)
 	}
 	if written > maxBytes {
 		return "", e.New(e.CodeFetchFailed, "GET %s exceeds %d bytes", url, maxBytes)
@@ -229,11 +231,11 @@ func catalogHTTPResponse(ctx context.Context, url string) (*http.Response, error
 		if ctx.Err() != nil {
 			return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "GET %s canceled", url)
 		}
-		return nil, e.Wrap(e.CodeUnavailable, err, "GET %s", url)
+		return nil, e.Wrap(registryread.AcquisitionCode(ctx, err), err, "GET %s", url)
 	}
 	if response.StatusCode != http.StatusOK {
 		_ = response.Body.Close()
-		return nil, e.New(e.CodeUnavailable, "GET %s returned HTTP %s", url, response.Status)
+		return nil, e.New(registryread.AcquisitionCode(ctx, &transport.Error{StatusCode: response.StatusCode}), "GET %s returned HTTP %d", url, response.StatusCode)
 	}
 	return response, nil
 }

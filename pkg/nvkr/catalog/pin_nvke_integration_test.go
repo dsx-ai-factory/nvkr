@@ -218,7 +218,7 @@ func TestNVKEPinSetIntegrationFailuresPreserveLock(t *testing.T) {
 	fixture.commit(t, "controller/v1.2.0")
 	fixture.failTemporal.Store(true)
 	update, err := UpdateSourcePins(t.Context(), fixture.request("1.2.0"))
-	assertCatalogContractCode(t, err, e.CodeFetchFailed)
+	assertCatalogContractCode(t, err, e.CodeUnavailable)
 	if len(update.Artifacts) != 3 || !bytes.Equal(before, readPinFixtureLock(t, fixture.dir)) {
 		t.Fatalf("last acquisition failure did not preserve complete original set: %+v", update)
 	}

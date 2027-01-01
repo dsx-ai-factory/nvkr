@@ -21,6 +21,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/gitread"
 )
 
 const (
@@ -82,18 +83,9 @@ func pinTreeFetchTransient(err error) bool {
 	}
 	switch failure.Code {
 	case e.CodeTimeout:
-		return failure.Msg == "pin-set git fetch canceled"
-	case e.CodeFetchFailed:
-		if !strings.HasPrefix(failure.Msg, "pin-set git fetch: ") {
-			return false
-		}
-		message := strings.ToLower(failure.Msg)
-		for _, phrase := range []string{"could not resolve host", "failed to connect", "connection timed out",
-			"connection reset", "operation timed out", "early eof", "unexpected disconnect"} {
-			if strings.Contains(message, phrase) {
-				return true
-			}
-		}
+		return failure.Msg == "pin-set git fetch canceled" || strings.HasPrefix(failure.Msg, "pin-set git fetch: ")
+	case e.CodeUnavailable:
+		return strings.HasPrefix(failure.Msg, "pin-set git fetch: ")
 	}
 	return false
 }
@@ -344,7 +336,11 @@ func pinTreeGitWithLimit(ctx context.Context, dir string, limit int, fileLimit i
 		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "pin-set git %s canceled", args[0])
 	}
 	if err != nil {
-		return nil, e.Wrap(e.CodeFetchFailed, err, "pin-set git %s: %s", args[0], strings.TrimSpace(stderr.String()))
+		code := e.CodeFetchFailed
+		if args[0] == "fetch" {
+			code = gitread.FailureCode(ctx, err, stderr.String())
+		}
+		return nil, e.Wrap(code, err, "pin-set git %s: %s", args[0], strings.TrimSpace(stderr.String()))
 	}
 	return stdout.Bytes(), nil
 }

@@ -18,6 +18,8 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/gitread"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 )
 
 var sourceFetchAttemptTimeout = 10 * time.Minute
@@ -26,70 +28,9 @@ var sourceFetchWait = waitDownloadRetry
 var sourceFetchURLQuery = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s?]*\?[^\s]*`)
 var sourceFetchURLUserinfo = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/]*@`)
 var sourceFetchAuthorization = regexp.MustCompile(`(?i)authorization\s*:[^\n\r]*`)
-var sourceFetchQuotedURL = regexp.MustCompile(`(?i)'[a-z][a-z0-9+.-]*://[^'\n]*'`)
-var sourceFetchHTTPStatus = regexp.MustCompile(`(?im)(?:\bthe requested url returned error:[ \t]*|\bhttp(?:/[0-9]+(?:\.[0-9]+)?)?[ \t]+)([0-9]{3})\b`)
-var sourceFetchRPCCurl = regexp.MustCompile(`(?im)^(?:fatal|error):[ \t]*rpc failed;[ \t]*(?:http[ \t]+[0-9]{3}[ \t]+)?curl ([0-9]+)\b[^\r\n]*`)
-var sourceFetchTransport = regexp.MustCompile(`(?im)` +
-	`^(?:(?:fatal|error):[ \t]*)?(?:could not resolve host\b|connection (?:reset|timed out)\b)|` +
-	`^(?:fatal|error):[ \t]*early eof\b|` +
-	`^(?:fatal|error|fetch-pack|send-pack):[ \t]*unexpected disconnect\b|` +
-	`^(?:fatal|error):[ \t]*unable to access (?:'[^'\n]*'|url):[ \t]*(?:operation timed out\b|empty reply from server\b|send failure\b|failed to connect\b|could not resolve host\b|connection (?:reset|timed out)\b|recv failure:[ \t]*connection reset by peer\b)`)
-var sourceFetchHTTP2Reset = regexp.MustCompile(`(?i)\bhttp/2[ \t]+stream[ \t]+[0-9]+[ \t]+was not closed cleanly:[ \t]*(?:internal_error|cancel|refused_stream|enhance_your_calm)\b`)
 var sourceFetchTruncationMarker = regexp.MustCompile(`(?m)^\.\.\. omitting [1-9][0-9]* bytes \.\.\.\n`)
 
-// sourceFetchTransient recognizes only specific transport failures. Permanent
-// responses take precedence even if another line mentions a transient failure.
-func sourceFetchTransient(stderr string) bool {
-	lines := strings.Split(strings.ToLower(stderr), "\n")
-	lines = slices.DeleteFunc(lines, func(line string) bool {
-		return strings.HasPrefix(strings.TrimSpace(line), "remote:")
-	})
-	s := sourceFetchQuotedURL.ReplaceAllString(strings.Join(lines, "\n"), "url")
-	for _, phrase := range []string{"not our ref", "couldn't find remote ref", "unsupported protocol", "authentication failed", "permission denied", "credential", "authorization failed", "certificate", "verify", "verification"} {
-		if strings.Contains(s, phrase) {
-			return false
-		}
-	}
-	transientCurl := false
-	for _, match := range sourceFetchRPCCurl.FindAllStringSubmatch(s, -1) {
-		switch match[1] {
-		case "22":
-			statuses := sourceFetchHTTPStatus.FindAllStringSubmatch(match[0], -1)
-			if len(statuses) == 0 {
-				return false
-			}
-			for _, status := range statuses {
-				if status[1] != "429" && status[1][0] != '5' {
-					return false
-				}
-			}
-			transientCurl = true
-		case "92":
-			if !sourceFetchHTTP2Reset.MatchString(match[0]) {
-				return false
-			}
-			transientCurl = true
-		case "18", "28", "52", "55", "56":
-			transientCurl = true
-		default:
-			return false
-		}
-	}
-	transientStatus := false
-	for _, match := range sourceFetchHTTPStatus.FindAllStringSubmatch(s, -1) {
-		status := match[1]
-		if status[0] == '4' && status != "429" {
-			return false
-		}
-		if status == "429" || status[0] == '5' {
-			transientStatus = true
-		}
-	}
-	if transientStatus || transientCurl {
-		return true
-	}
-	return sourceFetchTransport.MatchString(s)
-}
+func sourceFetchTransient(stderr string) bool { return gitread.Transient(stderr) }
 
 // sourceFetchStderr sanitizes before taking the tail, so a cut cannot expose a
 // partial credential. If os/exec truncated a long stream, discard its partial
@@ -193,7 +134,11 @@ func sourceFetchStderr(stderr string, environment []string) string {
 }
 
 func fetchSourceWithRetry(ctx context.Context, commit, dir string, run func(context.Context) error, wait func(context.Context, time.Duration) error, environment []string, local bool) error {
-	delays := [...]time.Duration{2 * time.Second, 6 * time.Second}
+	// Keep the final attempt outside a short outage even when failures return
+	// immediately: 35s total backoff, at most 3 x 10m + 35s under the default
+	// attempt limit. An attempt deadline is terminal; caller deadlines stop
+	// both attempts and waits sooner.
+	delays := [...]time.Duration{5 * time.Second, 30 * time.Second}
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return e.Wrap(e.CodeTimeout, err, "source Git fetch canceled")
@@ -209,17 +154,19 @@ func fetchSourceWithRetry(ctx context.Context, commit, dir string, run func(cont
 			if errors.As(err, &exit) {
 				stderr = sourceFetchStderr(string(exit.Stderr), environment)
 			}
+			// Cleanup is a permanent local failure even if the fetch timed out.
+			failureCode := registryread.AcquisitionCode(context.WithoutCancel(ctx), err)
 			var coded *e.Error
 			if errors.As(err, &coded) {
-				if stderr == "" {
+				if stderr == "" && coded.Code == failureCode {
 					return err
 				}
-				return e.Wrap(coded.Code, err, "%s: %s", message, stderr)
+				return e.Wrap(failureCode, err, "%s: %s", message, stderr)
 			}
 			if stderr != "" {
 				message += ": " + stderr
 			}
-			return e.Wrap(e.CodeFetchFailed, err, "%s", message)
+			return e.Wrap(failureCode, err, "%s", message)
 		}
 		if ctx.Err() != nil {
 			return e.Wrap(e.CodeTimeout, ctx.Err(), "source Git fetch canceled")
@@ -229,7 +176,7 @@ func fetchSourceWithRetry(ctx context.Context, commit, dir string, run func(cont
 			policy = ". " + sourcegit.LocalCredentialPolicy
 		}
 		if attemptErr == context.DeadlineExceeded {
-			return e.Wrap(e.CodeFetchFailed, attemptErr, "source Git fetch of commit %s into %s attempt %d of 3 exceeded its time limit%s", commit, dir, attempt, policy)
+			return e.Wrap(e.CodeTimeout, attemptErr, "source Git fetch of commit %s into %s attempt %d of 3 exceeded its time limit%s", commit, dir, attempt, policy)
 		}
 		if err == nil {
 			return nil
@@ -247,12 +194,17 @@ func fetchSourceWithRetry(ctx context.Context, commit, dir string, run func(cont
 			return e.Wrap(e.CodeFetchFailed, err, "%s%s", failure, policy)
 		}
 		stderr := string(exit.Stderr)
-		if attempt > len(delays) || !sourceFetchTransient(stderr) {
+		transient := sourceFetchTransient(stderr)
+		if attempt > len(delays) || !transient {
+			failureCode := e.CodeFetchFailed
+			if transient {
+				failureCode = gitread.FailureCode(ctx, err, stderr)
+			}
 			message := sourceFetchStderr(stderr, environment)
 			if message == "" {
-				return e.New(e.CodeFetchFailed, "%s%s", failure, policy)
+				return e.New(failureCode, "%s%s", failure, policy)
 			}
-			return e.New(e.CodeFetchFailed, "%s: %s%s", failure, message, policy)
+			return e.New(failureCode, "%s: %s%s", failure, message, policy)
 		}
 		if err := wait(ctx, delays[attempt-1]); err != nil {
 			return e.Wrap(e.CodeTimeout, err, "source Git fetch retry canceled")
