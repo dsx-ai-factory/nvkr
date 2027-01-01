@@ -332,7 +332,8 @@ The profile selects a deterministic network-fetch owner for each exact repositor
 and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
 unavailable or invalid, without changing producer identities or Build Digests.
-Its disk route covers native QCOW2 build and observation on protected runners for protected refs.
+Run-built execution runtimes are still refused on GitLab; ADR-18 §1 proposes their use in unsigned Runs.
+The GitLab disk route covers native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
 Maintained native NVKE disk producers declare a 359-minute VM deadline under their unchanged

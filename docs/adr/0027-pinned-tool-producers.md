@@ -1,6 +1,7 @@
 # ADR-27 — Producers that run pinned release tools
 
 - **Decision status:** Accepted (2026-11-14)
+- **Revision proposed (2026-12-18):** GitLab Run-built toolchain admission in §8; not accepted or implemented.
 - **Implementation maturity:** Units T1–T7 are implemented, including one `bundle-oci` layout root and its explicit
   regular-file material closure.
 - **Acceptance-test maturity:** Contract-tested. Linux subprocess tests use a fake container runtime.
@@ -304,11 +305,35 @@ Admission runs before tool acquisition, staging, subprocess or output work.
 | `run local` on another host | `engine-capability`; held executable capabilities are Linux-only |
 | `run generate`, hosted GitHub Run | Supported once implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing |
 | Native ARC disk route | Pinned tools cannot execute in an ARC group (`engine-capability`). A separate generic native Run-built runtime group may coexist with unrelated ARC disk jobs in the same Plan. |
+| GitLab grouped runtime route | Proposed only: pinned-tool disk materials may execute within their protected disk group under the rules below. Current refusals remain in force. |
 | Qualified execution, `run check-artifacts`, `run qualify` over a pinned-tool output | Deferred; `engine-capability` |
 | Directory output form, companion staging | Deferred; `engine-capability`, or `invalid-catalog` for a malformed declaration (§11) |
 | Authored-file inputs and nested file staging | Implemented and contract-tested under ADR-34; bounded captured files and authenticated regular-file materials only |
 | Networked tool modes | Not admitted. An authored network request fails with `invalid-catalog`; a tool flag that needs network is not parsed (§3), so network denial stops it at run time with `build-failed` |
 | Tool-side signing or attestation | Not a producer capability and no catalog field to reject. Network denial or an extra output entry fails with `build-failed`; an offline in-place signature is not detected and confers no authority (§6) |
+
+#### Proposed: GitLab Run-built toolchain admission
+
+**Lane and maturity:** Proposed for ordinary unsigned GitLab at `static-unqualified`. It is not accepted,
+implemented, or externally exercised. GitHub support in the table does not imply GitLab support. ADR-18 §1 defines
+the separate software and disk acceptance, implementation, and contract-test gates for lifting current refusals.
+
+A selected native `pinned-tool` producer could use a Run-built OCI toolchain only inside the job and process that
+keep that toolchain's original production owner and required evidence. Its separately pinned released executable,
+captured files, regular-file materials, fixed arguments, offline sandbox, output form, and fixed post-render
+verification keep the rules in §§1–7. The same owner must stay alive through any fixed verifier that uses the
+runtime. An archive, local image ID, provider outcome, or matching digest cannot replace that live receipt. The
+toolchain's producer identity stays in logical Build identity; observed bytes and exact consumer-use bindings stay
+in Run evidence.
+
+Complete-closure admission must reject incompatible platforms or routes, cycles, missing bootstrap inputs,
+unsupported requirements, and budget overflow before acquisition, staging, or generated output. Only the
+timeout-only non-VM exception proposed in ADR-18 §1 is added; arbitrary CPU, memory, storage, host-set, or
+capability requests stay refused for these producers. A pinned-tool material may run inside its protected GitLab
+disk group under that group's operator-trusted boundary. The separate ARC refusal remains specific to ARC; it does
+not govern GitLab. Independent pinned-tool outputs gain no execution route through a disk group. Cross-job runtime receipt
+transport, stronger evidence lanes, and new publication capabilities stay deferred. Success requires complete tool
+and consumer evidence without adding internal tools to Release payload membership.
 
 ### 9. AICR: what v1.1.2 supports and what waits
 

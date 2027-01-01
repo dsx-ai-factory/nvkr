@@ -68,6 +68,13 @@ The GitLab disk route admits native QCOW2 build and observation on protected run
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.
 
+Run-built execution runtimes are still refused on GitLab. ADR-18 §1, ADR-19's internal-tool section, and ADR-27
+§8 propose native groups that keep runtime production, required evidence, and every live-receipt consumer in one
+job and process per compatible owner and platform. Software groups and each named disk's protected group keep
+separate bootstrap and authority boundaries. Complete-closure deadline and resource admission and exact
+internal-tool and use accounting are prerequisites. This design is proposed, unimplemented, and
+`static-unqualified`. It adds no cross-job receipt authority, signing, publication, or disk handoff.
+
 The tool and its catalogs are separate products: the tool owns resolution and verification rules; catalogs
 provide reusable component producers and pins, including tool releases and GitHub actions.
 Explicit digest-pinned fragments share authored declarations before resolution; each catalog retains its own
@@ -393,10 +400,14 @@ Run's execution and evidence, excluded from the named delivery-output set. Their
 and consumer uses must be frozen in the Plan, with authenticated producer bytes and exact Run receipts.
 Failure of a required internal tool prevents Run completion; success cannot add a Release member.
 Build-time tools bind logical consumer Build identity, while observation-only helpers retain ADR-13's
-separate observation identity. Each native disk job builds its Packer runtime through rootless BuildKit,
+separate observation identity. Each GitHub native disk job builds its Packer runtime through rootless BuildKit,
 loads the computed image into the job daemon and retains the original image owner through all consumers.
 Standalone Debian scanning may use an in-Run runtime through its bounded package profile.
 Cross-job restoration of live tool capabilities remains unavailable.
+The proposed GitLab owner would preserve this boundary and both required membership sets. Its finalizer would
+authenticate original jobs and exact evidence descriptions without recreating a runtime capability. Current GitLab
+refusals stay in force for each route until its governance acceptance, implementation, and contract tests. Recorded
+GitLab Runs are also needed for operational claims, as specified in ADR-18 §1.
 
 A proposed composite Definition (ADR-26) would enter this flow before the compiler: admission loads each
 digest-pinned member, rejects drift and structural conflicts, and derives one effective Definition that the same
