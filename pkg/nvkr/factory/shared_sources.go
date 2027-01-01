@@ -6,12 +6,13 @@ package factory
 import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 // sourceSeeds selects same-Run source owners; a nil eligible function admits
 // every fetch that does not require source preparation or a produced toolchain.
 func sourceSeeds(plan *Plan, ordered []Node, platformFor func(Node) (string, error), eligible func(ir.Node) bool) (map[string]Node, error) {
-	type pin struct{ repository, commit, tree string }
+	type pin = pipeline.SourceSeedKey
 	type closure struct {
 		pin
 		vendor   string
@@ -37,7 +38,7 @@ func sourceSeeds(plan *Plan, ordered []Node, platformFor func(Node) (string, err
 		if err != nil {
 			return nil, err
 		}
-		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
+		key := pipeline.SourceSeedKeyFor(instruction)
 		platform, err := platformFor(node)
 		if err != nil {
 			return nil, err

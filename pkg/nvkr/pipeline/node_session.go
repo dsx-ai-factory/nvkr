@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/dsx-ai-factory/nvkr/internal/securepath"
+
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -32,6 +34,21 @@ type nodeSessionState struct {
 	calls         map[context.Context]context.CancelFunc
 	sources       map[string]*preparedSourceCache
 	packerRuntime *nodeSessionPackerRuntime
+	localSeeds    *localSourceSeeds
+	closeErr      error
+}
+
+// NewLocalNodeSession additionally owns fetch-once seeds beneath this Run's
+// private state. Hosted sessions retain their adapter-selected seed owners.
+func NewLocalNodeSession(ctx context.Context, stateRoot string) (*NodeSession, error) {
+	if !securepath.WorkspaceRelative(stateRoot) || filepath.Clean(stateRoot) != stateRoot {
+		return nil, e.New(e.CodeUsage, "local source state requires an exact workspace-relative root")
+	}
+	session, err := NewNodeSession(ctx)
+	if err == nil {
+		session.state.localSeeds = &localSourceSeeds{root: stateRoot, entries: make(map[SourceSeedKey]*localSourceSeed)}
+	}
+	return session, err
 }
 
 func NewNodeSession(ctx context.Context) (*NodeSession, error) {
@@ -94,6 +111,7 @@ func (handle *NodeSession) ExecNode(node ir.Node, options RunOptions) (*Artifact
 	stop := context.AfterFunc(session.ctx, cancel)
 	defer func() { stop(); cancel() }()
 	options.Ctx = ctx
+	options.localSeeds = session.localSeeds
 	return (Local{}).ExecNode(node, options)
 }
 
@@ -118,6 +136,9 @@ func (handle *NodeSession) Close() {
 	session.cancel()
 	session.mu.Unlock()
 	session.active.Wait()
+	if session.localSeeds != nil {
+		session.closeErr = session.localSeeds.close()
+	}
 	for _, cache := range session.sources {
 		cache.close()
 	}
@@ -128,4 +149,14 @@ func (handle *NodeSession) Close() {
 		}
 	}
 	close(session.done)
+}
+
+// CloseWithError closes and joins the session and reports seed cleanup failures.
+// Close remains available for callers that do not own local Run seed state.
+func (handle *NodeSession) CloseWithError() error {
+	handle.Close()
+	if handle == nil || handle.state == nil {
+		return nil
+	}
+	return handle.state.closeErr
 }

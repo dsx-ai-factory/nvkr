@@ -88,6 +88,12 @@ func (l Local) fetchWithSourceVendorAdmission(n ir.Node, opts RunOptions,
 			}()
 		}
 	}
+	localSeeded := opts.localSeeds != nil && !opts.DryRun && n.SourcePreparation == nil
+	if localSeeded {
+		if err := opts.localSeeds.prepare(n, opts); err != nil {
+			return err
+		}
+	}
 	if opts.SourceSeed != nil && !opts.DryRun {
 		seed := opts.SourceSeed
 		if err := seedSourceWorkspace(opts.ctx(), opts.fetchWorkspace, seed.Instruction, seed.Root, n, opts.SourceRoot, seed.Platform, opts.SourceGitEnvironment, seed.FailureCode); err != nil {
@@ -143,6 +149,18 @@ func (l Local) fetchWithSourceVendorAdmission(n ir.Node, opts RunOptions,
 				returnErr = errors.Join(returnErr, e.Wrap(e.CodeFetchFailed, err, "closing held source Git directory"))
 			}
 		}()
+	}
+	if localSeeded {
+		// Restoration is the only acquisition route for this consumer. Even a
+		// subsequent checkout/metadata failure must never enter the fetch miss
+		// path below or silently repair a changed seed with another fetch.
+		if err := l.verifyTree(dir, n, opts); err != nil {
+			if sourceGitBoundaryError(err) {
+				return err
+			}
+			return e.Wrap(e.CodeVerifyFailed, err, "authenticating restored local source")
+		}
+		return l.completeFetch(n, dir, opts, vendor)
 	}
 	if probeExisting {
 		head, err := sourceFetchGitOut(opts, dir, "rev-parse", "HEAD")
