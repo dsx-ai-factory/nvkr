@@ -250,15 +250,21 @@ func TestGitHubSourceRefusesEmptyCredential(t *testing.T) {
 func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 	testutil.RequireExtended(t)
 	nvkeSplitRepository(t)
+	// All five plans load the NVKE catalog, including disk families whose
+	// outputs select the node-image catalog. Its pin sets use both URL forms.
+	wantRepositories := map[string]bool{
+		"https://github.com/dsx-ai-factory/nvke":     true,
+		"https://github.com/dsx-ai-factory/nvke.git": true,
+	}
 	for _, fixture := range []struct {
-		name, bundle string
-		pinSet       bool
+		name           string
+		withCredential bool
 	}{
-		{"combined", "nvkr-run", true},
-		{"core", "nvkr-run-nvke-core", true},
-		{"services", "nvkr-run-nvke-services", true},
-		{"disks", "nvkr-run-nvke-disks", false},
-		{"disks-ubuntu24", "nvkr-run-nvke-disks-ubuntu24", false},
+		{"combined", true},
+		{"core", true},
+		{"services", true},
+		{"disks", false},
+		{"disks-ubuntu24", false},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			var plan *Plan
@@ -267,15 +273,18 @@ func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 			} else {
 				plan = nvkeFamilyPlan(t, fixture.name)
 			}
-			if fixture.pinSet {
+			if fixture.withCredential {
 				addTestSourceCredential(t, plan)
 			}
-			wantRepositories := map[string]bool{}
-			if fixture.pinSet {
-				wantRepositories["https://github.com/dsx-ai-factory/nvke"] = true
+			// A runtime source could otherwise mask a missing pin set at the same URL.
+			catalogOnly := *plan
+			catalogOnly.Environment.GitHubRuntimeSource = nil
+			catalogOnly.Environment.GitHubRuntimeSources = nil
+			if got := catalogOnly.catalogPinSetRepositories(); !maps.Equal(got, wantRepositories) {
+				t.Fatalf("pin-set repositories = %v, want %v", got, wantRepositories)
 			}
-			if !maps.Equal(plan.catalogPinSetRepositories(), wantRepositories) {
-				t.Fatal("maintained catalog revalidation repository selection changed")
+			if got := plan.catalogPinSetRepositories(); !maps.Equal(got, wantRepositories) {
+				t.Fatalf("catalog revalidation repositories = %v, want %v", got, wantRepositories)
 			}
 			bundle, err := RenderGitHub(t.Context(), plan)
 			if err != nil {
@@ -285,8 +294,8 @@ func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 			// the workflow files actually emitted, entry and workers.
 			flatReference := githubFlatReference(t, plan, bundle)
 			flatDocument := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, flatReference))
-			assertMaintainedPinSetCredentialScope(t, plan, map[string]githubWorkflowDocument{"flat reference": flatDocument}, fixture.pinSet)
-			assertMaintainedPinSetCredentialScope(t, plan, githubEmittedWorkflows(t, plan, bundle), fixture.pinSet)
+			assertMaintainedPinSetCredentialScope(t, plan, map[string]githubWorkflowDocument{"flat reference": flatDocument}, fixture.withCredential)
+			assertMaintainedPinSetCredentialScope(t, plan, githubEmittedWorkflows(t, plan, bundle), fixture.withCredential)
 			if fixture.name == "combined" {
 				assertMaintainedPinSetCredentialMutations(t, plan, flatReference)
 			}
@@ -296,7 +305,7 @@ func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 
 // assertMaintainedPinSetCredentialScope checks documents keyed by the view or
 // workflow file that each failure names.
-func assertMaintainedPinSetCredentialScope(t testing.TB, plan *Plan, documents map[string]githubWorkflowDocument, wantPinSet bool) {
+func assertMaintainedPinSetCredentialScope(t testing.TB, plan *Plan, documents map[string]githubWorkflowDocument, wantCredential bool) {
 	t.Helper()
 	wantEnvironment := map[string]string{
 		"NVKR_PIN_SOURCE_TOKEN_0": "${{ secrets.TEST_SOURCE_READ_TOKEN }}",
@@ -393,7 +402,7 @@ func assertMaintainedPinSetCredentialScope(t testing.TB, plan *Plan, documents m
 					continue
 				}
 				found[step.ID]++
-				if !wantPinSet || !maps.Equal(step.Env, wantEnvironment) {
+				if !wantCredential || !maps.Equal(step.Env, wantEnvironment) {
 					t.Fatalf("catalog token, repository helper or mirror changed in %s/%s", at, step.ID)
 				}
 				if !(bootstrap && step.ID == "validate-catalog") && !(id == "nvkr-lifecycle-run" && step.ID == "finalize-catalog") {
@@ -407,8 +416,8 @@ func assertMaintainedPinSetCredentialScope(t testing.TB, plan *Plan, documents m
 			}
 		}
 	}
-	if bootstraps == 0 || wantPinSet && (found["validate-catalog"] != bootstraps || found["finalize-catalog"] != 1) ||
-		!wantPinSet && len(found) != 0 {
+	if bootstraps == 0 || wantCredential && (found["validate-catalog"] != bootstraps || found["finalize-catalog"] != 1) ||
+		!wantCredential && len(found) != 0 {
 		t.Fatalf("unexpected catalog revalidation credential steps: %v", found)
 	}
 }
