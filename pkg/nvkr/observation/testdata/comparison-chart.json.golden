@@ -79,7 +79,7 @@
             }
           ],
           "AmbiguousInstances": null,
-          "Reason": "required-instances-matched"
+          "Reason": "required-instances-unverified"
         }
       ],
       "Reason": "unsupported-installation-join"
