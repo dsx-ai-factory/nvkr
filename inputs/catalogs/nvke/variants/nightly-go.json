@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-site-go-1-27-4",
-  "requiresCatalogDigest": "sha256:a84516eb5ad271c143286f3ec471a5f842e9da0e64f476e93080b994617c9ebe",
+  "requiresCatalogDigest": "sha256:2366e200660ebb1b5a87d41020344ec4b7465be23b6e1723a5a52e431c051ab3",
   "components": {
     "nvke-controller-native-site": {
       "component": {

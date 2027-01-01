@@ -113,6 +113,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nvke"</code> | <code>"nvke-local-profiles-nvidia"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nvke-local-profiles-upstream"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nvke-nico-reference-profiles"</code> | <code>"source"</code> |
+| <code>"nvke"</code> | <code>"nvke-validate"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nvkectl"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nvkectl-arm64"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nvkectl-local-site"</code> | <code>"source"</code> |

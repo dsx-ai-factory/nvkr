@@ -57,6 +57,14 @@ by this wiring change; qualification-named policies do not enable the retired la
 | [Disks Ubuntu24](disks-ubuntu24.yaml) | 4 | Ubuntu 24.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
 | [Management](management.yaml) | 11 | Seed PostgreSQL and management NKTP charts and nine two-platform image indexes; the native AICR runtime is an internal tool |
 | [GB200 AICR](../accelerated-clusters/nvke-gb200.yaml) | 3 | Kubeflow training Helm, Flux and Argo CD bundles |
+| [Validation (optional)](validate.yaml) | 1 | Source-built `nvke-validate` OCI image index for AMD64 and ARM64; excluded from the maintained composites |
+
+The optional validation Definition uses the shared NVKE `v0.25.0-rc.6` source pin and selects its own
+NVKE catalog references and ordinary scanner/signing tools. Downstream composites may pin it as an
+additional complete member; it does not enlarge core or the maintained release and development selections. Its compile-pair entry reuses the core Environment
+as a comparison fixture, without enrolling a standalone workflow. See the
+[catalog guide](../../../docs/catalogs-and-components.md#nvke-validation-image) for its source contract
+and evidence limits.
 
 Only the release management member carries NKTP 0.4.0; development retains its
 existing selection. Management NKTP uses the independently pinned `management-nktp`
