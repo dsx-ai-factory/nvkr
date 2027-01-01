@@ -453,7 +453,7 @@ func captureHeldSigningOutput(ctx context.Context, output *heldfile.Output, labe
 func signedDocumentFromExactOutputs(document, signature, certificate, bundle []byte) (SignedDocument, error) {
 	selectedCertificate := certificate
 	if len(bundle) != 0 {
-		bundleCertificate, newBundle, err := bindBundleCertificate(bundle, certificate)
+		bundleCertificate, newBundle, err := bindBundleCertificate(bundle, certificate, signature)
 		if err != nil {
 			return SignedDocument{}, err
 		}

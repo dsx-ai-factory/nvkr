@@ -6,6 +6,7 @@ package sign
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"os"
@@ -30,10 +31,16 @@ func writeSigningOutputs(t *testing.T, args []string, certificate []byte) {
 		t.Fatal(err)
 	}
 	if containsArg(args, "--bundle") {
-		if err := os.WriteFile(argAfter(t, args, "--bundle"), []byte(`{"bundle":"fixture"}`), 0o600); err != nil {
+		if err := os.WriteFile(argAfter(t, args, "--bundle"), legacyBundleFor([]byte("detached-signature"), certificate), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+// legacyBundleFor builds the legacy Cosign bundle shape around detached outputs.
+func legacyBundleFor(signature, certificate []byte) []byte {
+	return []byte(`{"base64Signature":"` + base64.StdEncoding.EncodeToString(signature) +
+		`","cert":"` + base64.StdEncoding.EncodeToString(certificate) + `","rekorBundle":{}}`)
 }
 
 func TestQualifiedSignerConsumesExactPrivateBytesAndCapturesOutputs(t *testing.T) {
@@ -84,7 +91,7 @@ func TestQualifiedSignerConsumesExactPrivateBytesAndCapturesOutputs(t *testing.T
 		t.Fatalf("claims=(%v,%q)", signed.identities, signed.issuer)
 	}
 	bundle, err := signed.Bundle()
-	if err != nil || !bytes.Contains(bundle, []byte("fixture")) {
+	if err != nil || !bytes.Equal(bundle, legacyBundleFor([]byte("detached-signature"), certificate)) {
 		t.Fatalf("bundle=(%q,%v)", bundle, err)
 	}
 	if err := signed.RequireFor(context.Background(), append(append([]byte(nil), document...), ' ')); signCode(err) != "NVKR-E-SIGNATURE-INVALID" {

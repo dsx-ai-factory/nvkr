@@ -637,6 +637,39 @@ reports this regression passing with Syft v1.57.2 and `dpkg-deb`; native amd64 e
 has not been recorded. Rerun the opt-in regression when changing the selected factory catalog Syft pin;
 record which native executable was exercised.
 
+### Detached Cosign interoperability
+
+The detached signer's raw signature, PEM certificate and legacy bundle are checked against a real hosted
+run's material in [testdata/detached-cosign-interop](testdata/detached-cosign-interop); its
+`provenance.json` records the run, signer identity and file digests. The default suite verifies only the
+fixture's integrity, the archive round trip and NVKR's own legacy-bundle refusals (offline, over the committed bytes); the Cosign-owned refusals run only in the opt-in checks below. That is compiled
+coverage, not interoperability evidence. Run the real-binary checks with the pinned Cosign executable
+(on Linux, the stock descriptor-exec verifier; elsewhere, the injected-runner diagnostic path):
+
+```sh
+# Production sign-blob and verify-blob arguments, including deprecated hidden flags.
+# All network is forced to fail: nothing is contacted or signed.
+NVKR_TEST_COSIGN_BINARY=/path/to/cosign go test ./pkg/nvkr/sign \
+  -run '^TestPinnedCosignAcceptsProductionArguments$' -count=1 -v
+
+# Online verification and changed-byte refusals. Needs read-only network access to Sigstore (TUF root);
+# it never signs and never writes to Rekor or Fulcio.
+NVKR_TEST_COSIGN_BINARY=/path/to/cosign NVKR_TEST_COSIGN_NETWORK=1 go test ./pkg/nvkr/sign \
+  -run '^TestCosignDetachedInterop' -count=1 -v
+```
+
+On Linux only, also carry the material through aggregate staging and the stock verifier:
+
+```sh
+NVKR_TEST_COSIGN_BINARY=/path/to/cosign NVKR_TEST_COSIGN_NETWORK=1 go test ./pkg/nvkr/lifecycle \
+  -run '^TestAuthenticateNativeSmokeArtifactWithRealDetachedCosign$' -count=1 -v
+```
+
+That test decodes the fixture's worker report with the current worker schema; if the schema changes, it
+fails and the fixture is stale. Re-run all three after any Cosign bump. The logs record the binary digest; retain them when recording evidence.
+The fixture's Fulcio certificate is expired by design, since Cosign checks it against the Rekor time. These
+tests do not exercise hosted signing or qualification.
+
 ## Repository layout
 
 - `inputs/`: distribution, demo and diagnostic Definitions, shared catalogs, Environments, policies and nightly configuration; start with the [input index](inputs/README.md).

@@ -1,0 +1,39 @@
+{
+  "schema": "nvkr.dev/test-fixture/detached-cosign-provenance/v1",
+  "description": "Immutable detached keyless Cosign material (raw DER signature, PEM certificate, legacy bundle) produced by a hosted workflow run. Copied unmodified from the workflow artifact. The Fulcio certificate is expired by design; verification checks it against the Rekor integrated time.",
+  "source": {
+    "repository": "dsx-ai-factory/nvkr",
+    "workflowRunId": "39485746927",
+    "workflowRunAttempt": "1",
+    "artifactName": "nvkr-smoke-39485746927-1-amd64",
+    "artifactId": "12293793491",
+    "artifactArchiveSha256": "2fb5d6827f282d5ebb830dbe750569eb8c528845d9aab558d9927446da89ec2d",
+    "headSha": "fc4d17b66b84780a222ed17fd59b466b4e6fb8ff"
+  },
+  "signer": {
+    "certificateIdentity": "https://github.com/dsx-ai-factory/nvkr/.github/workflows/nvkr-dev-smoke.yml@refs/heads/codex/nvke-v022-beta1",
+    "oidcIssuer": "https://token.actions.githubusercontent.com",
+    "runInvocationUri": "https://github.com/dsx-ai-factory/nvkr/actions/runs/39485746927/attempts/1",
+    "certificateNotAfter": "2026-10-20T20:09:46Z",
+    "buildConfigUri": "https://github.com/dsx-ai-factory/nvkr/.github/workflows/nvkr-dev-qualify.yml@refs/heads/codex/nvke-v022-beta1"
+  },
+  "cosign": {
+    "signedWith": {
+      "version": "v3.1.3",
+      "linuxAmd64Sha256": "sha256:4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71",
+      "note": "digest pinned by the workflow at headSha"
+    },
+    "verifiedWith": {
+      "version": "v3.1.6",
+      "darwinArm64Sha256": "sha256:0ce6045c42e9f21427b3a8b70d54b130ca35cdd88a38358cc303fc6fec7366ba",
+      "linuxAmd64Sha256": "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
+      "linuxArm64Sha256": "sha256:bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334"
+    }
+  },
+  "files": {
+    "worker.json": "sha256:bec47031c6d52bd69ca58c0bfdbb204b93d54bb3eec646e5e7b945fc84d4e717",
+    "worker.sig": "sha256:ccb4db237c2af44883020160f47421402b88a5dce476a9633e0ffaf2c35206b2",
+    "worker.pem": "sha256:3a412ff340a58837f8b17808c45d24f1a30e64f8f3f43be1ddfc7717299c4a51",
+    "worker.bundle.json": "sha256:f913cc282e20609329f9d76a21b01da2bbead588d82649fbf1ec4e8b862ed1f0"
+  }
+}
