@@ -2,6 +2,7 @@
 
 - **Decision status:** Accepted (2026-11-14); Phase 2 storage and merge-queue decision accepted
   by njhensley (2026-12-04). GitLab extension below accepted by njhensley (2026-12-09).
+- **Scope:** Section 1's completed-disk consumer seam is Proposed and outside the accepted GitLab extension.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -447,6 +448,28 @@ catalog tool pins. Changing that selection requires regenerating every consuming
 including runtime-Plan baselines; rendered workflows are never patched to move a step independently
 of its authenticated platform and container. Root scanner acquisitions remain separate jobs, while
 output utilities join their native producer subject when authority, prerequisites and limits permit.
+
+#### Proposed: parent consumer of a completed disk Run
+
+**Lane and maturity:** Proposed and unimplemented for ordinary unsigned GitLab at `static-unqualified`. ADR-18 §1
+specifies admission to the ADR-36 Run handle. ADR-18 §1 refuses disk publication; ADR-20 §2 defers OCI disk publication. This seam does not relax the
+root grammar, generated namespace, drift checks, or the child's exact job membership.
+
+An operator-owned ordinary parent job would run after the existing successful `strategy: depend` bridge, either
+through a parent-local scheduling dependency with artifact download disabled or through a later-stage success
+barrier. Scheduling alone does not authorize reading any payload. Under ADR-18, the read authenticates the current
+consumer, the selected current bridge's unique downstream child, complete child success, the original finalizer,
+and the Run bindings. The parent pipeline may remain running. Skipped bridges and missing, failed, changed, or
+ambiguous children are errors when the consumer runs and never fall back to looking up another pipeline on the same ref. The child stays
+bound to its own `parent_pipeline` source and identity. The consumer rules must match or narrow the bridge rules,
+so a deliberately skipped bridge also skips the consumer. The one-day artifact expiry starts at each child upload;
+manual or delayed consumers have less time to read.
+
+Generated needs and internal carriers stay inside the child. The only proposed path out is the supported
+post-finalization reader, which hides internal artifact paths and validates bytes from the child's original job.
+This adds no `needs:pipeline`, parent artifact input, bridge variable, forwarded token, second trigger, or editable
+generated consumer hook. The Run handle and extended Run record require implementation and tests; this text is not a working YAML recipe. Single-include custom consumers, nested and sibling-child consumers,
+cross-project access, and later independent pipeline consumption remain deferred for this first step.
 
 ### 2. Drift detection is a fail-closed `--check` twin, run by a separate generated gate
 

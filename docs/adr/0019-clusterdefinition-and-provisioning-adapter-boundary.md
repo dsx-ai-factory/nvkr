@@ -1,6 +1,7 @@
 # ADR-19 — Artifact membership and downstream deployment ownership
 
 - **Decision status:** Accepted (2026-11-14)
+- **Scope:** The completed GitLab disk-consumption subsection in §3 is Proposed and outside that acceptance.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -153,6 +154,22 @@ This decision reserves no unused runtime interface or qualification record.
 Signer and authenticated-receipt roles remain mandatory security controls. Existing qualified release-policy
 compatibility and conformance receipts retain their exact subject, signer, policy and expiry checks. They do
 not gain deployment or runtime claims from removing cluster descriptions.
+
+#### Proposed: completed GitLab disk consumption downstream
+
+**Lane and maturity:** Proposed and unimplemented for ordinary unsigned GitLab at `static-unqualified`. ADR-18 §1
+owns the post-finalization read of one named disk, and ADR-21 §1 owns its immediate-parent consumer seam. This
+grants no internal-runtime receipt transport, Release publication, result reuse, or deployment authority.
+
+The full Run is still required even when a downstream job asks for only one output. The read binds that output
+name, Run attempt, Plan, platform, original producer result, digest, and size independently of any equal-digest
+sibling. The ADR-36 Run handle stages the checked bytes; the committed destination is the end of the read-time integrity
+claim. A later transfer needs its own checks. Serialized Run metadata cannot recreate an execution receipt or authorize publication, and
+no internal tool becomes a delivered output. A downstream media builder owns its changed bytes, producer identity,
+evidence, installer format, secret handling, and operational acceptance; checks on the source disk do not cover its
+result. Sensitive site configuration and credentials must not flow back into the source Run or its public
+summaries. A successful read does not add the media job to the completed source Run. A consumer failure fails that
+parent job; it neither rewrites source completion nor claims a successfully produced downstream artifact.
 
 ## Consequences
 
