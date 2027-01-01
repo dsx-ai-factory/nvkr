@@ -779,6 +779,12 @@ commit-only release-version use requires an authored packaging stream. Complete 
 copies retain their declared contracts while following an explicitly named catalog producer's source pin.
 _Avoid_: Inventory, registry destination
 
+**Catalog flake**:
+The `flake.nix` and Nix expressions that package one catalog's `nix` components (ADR-10 §2).
+Each catalog with flake inputs commits its own `flake.lock`. NVKR evaluates the catalog snapshot
+with `pins.lock.yaml` excluded (ADR-22 §9).
+_Avoid_: Root flake, catalog repository flake
+
 **Component producer**:
 A catalog declaration describing how to build or acquire a named component from pinned inputs and which target
 platforms it supports. It carries build or acquisition instructions, never a deployment placement taxonomy.

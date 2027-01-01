@@ -1,6 +1,7 @@
 # ADR-22 — Catalog pinning & the lock contract (declare vs. resolve)
 
-- **Decision status:** Accepted (2026-11-14)
+- **Decision status:** Accepted (2026-11-14); §9 (catalog flake lock and Nix derivation pins) proposed for
+  maintainer review.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -21,7 +22,7 @@
 NVKR aggregates a dozen-plus upstream components that each move independently as releases and CVE patches land.
 If every pin lived in a file compiled into the `nvkr` binary, keeping current would mean cutting a tool
 release constantly and the repository would churn forever. Multiple ADRs already *assume* a lockfile exists
-(ADR-02 "source-date derived from a lock", ADR-10 flake locks, ADR-15 locked closures), but the pin/lock
+(ADR-02 "source-date derived from a lock", ADR-10's catalog flake lock, ADR-15 locked closures), but the pin/lock
 contract itself — the declare-vs-resolve split, what feeds `buildDigest`, what a bump is, and where the
 lock stops and the builder profile begins — was never decided in an ADR. This ADR fixes it. It is upstream of
 both `resolve` and `catalog bump`.
@@ -521,6 +522,39 @@ separate source for the same repository and pin it independently.
 
 This ADR-33 feature is proposed and contract-tested only; no real Run has exercised it.
 
+### 9. The catalog flake lock and Nix derivation pins
+
+Each catalog with flake inputs commits `flake.lock` alongside `flake.nix`. Review lock changes by
+diff and use `nix flake lock` or `nix flake update` to generate them. NVKR reads the lock and never
+rewrites it. Only an input-free flake may omit the file, since Nix generates no lock in that case.
+Pinning and building always pass `--no-update-lock-file` to reject implicit updates.
+
+- **Identity and evaluated tree.** The catalog snapshot includes the digest of the **catalog flake tree**:
+  every file of the catalog directory that the flake can read, with `pins.lock.yaml` left out. A change to
+  `flake.nix`, `flake.lock` or a Nix expression therefore changes `catalogDigest`. NVKR evaluates exactly that
+  tree, from the authenticated snapshot, as a `path:` flake. Leaving out `pins.lock.yaml` keeps the pins from
+  feeding back into the derivations they record: a package that uses the whole flake tree as its source still
+  evaluates to the same derivation path after re-pinning. Use `?lastModified=1` on the catalog's `path:` reference for
+  pinning, builds and consumer evaluation. This keeps checkout timestamps out of `self.lastModified`.
+  The catalog has no checkout revision in `self.rev`. Its locked inputs can still expose their revisions.
+- **Derivation pins.** For every `nix` component on each declared platform, record the derivation path
+  and sorted default output names in `pins.lock.yaml`. These entries require a new lock schema version.
+  Existing strict readers reject them. A change to either field makes the pin stale. A flake-only edit
+  must support refreshing those pins without changing a catalog source. `--check` reports drift without
+  writing. For paired changes, check agreement against the candidate lock before committing it atomically.
+- **Agreement with non-Nix pins.** When the same upstream is both a flake input and a catalog source, the
+  catalog source names the input explicitly with `flakeInput: <input name>`. NVKR never infers the pairing
+  from repository URLs. Resolve the name through the root node's `inputs` in `flake.lock`, following
+  `follows` paths from the root. Node identifiers may have suffixes and need not match input names.
+  For each pair, the locked revision must equal the catalog source commit. The tag
+  named in the input's original reference, when present, must match the catalog tag. A `flakeInput` that names no
+  input in `flake.lock` is an error, and a source without `flakeInput` is not compared. The check reads only
+  `flake.lock` and the catalog, needs no network, and fails closed with `CodePinSetMismatch`. It is part of
+  catalog loading, so every CI step that loads a catalog fails on it. Making one side derive from the other is
+  a later simplification, not part of this contract.
+- **Boundary.** Substituters, trusted keys and Nix settings are Environment and builder-profile inputs (§6,
+  ADR-10 §7–§8), never lock content.
+
 ## Consequences
 
 **Positive**
@@ -591,6 +625,8 @@ still reject commit-only selections; recipes must explicitly support their selec
 - **ADR-13 (deferred):** define aggregate SBOM curation edges from an umbrella to its members.
 - **ADR-10:** bind any explicitly authored `embeds` to its exact pinned upstream declaration;
   automatic curated-set derivation remains deferred.
+- **ADR-10 (deferred):** implement §9's derivation pins and check catalog sources against the catalog
+  flake's locked inputs.
 
 ## Acceptance evidence
 
