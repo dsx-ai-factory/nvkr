@@ -4,9 +4,10 @@
 // nvkr-results-publish is the generated publish job's helper. select chooses what
 // one producer Run publishes and writes the one errored outcome it may build;
 // publish admits and plans the same outcomes again and writes them to the results
-// bucket. The selection lives in pkg/nvkr/qualificationoutcome and the bucket
-// layout in pkg/nvkr/resultspublish; this command maps flags, the job's environment
-// and the store. It is the only NVKR code that links the cloud SDK (gcs.go), so it
+// bucket. publish-validation publishes the TestGrid build of one validation plan
+// target from the files its executor's job wrote (ADR-35). The selection lives in
+// pkg/nvkr/qualificationoutcome and the bucket layout in pkg/nvkr/resultspublish;
+// this command maps flags, the job's environment and the store. It is the only NVKR code that links the cloud SDK (gcs.go), so it
 // is not part of the release CLI. Its errors name no bucket, identity or project.
 package main
 
@@ -59,7 +60,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, lookup fu
 	if err == nil {
 		return 0
 	}
-	fmt.Fprintf(stderr, "nvkr-results-publish: %v. %s\n", err, verdictNote)
+	note := verdictNote
+	if len(args) > 0 && args[0] == "publish-validation" {
+		note = validationNote
+	}
+	fmt.Fprintf(stderr, "nvkr-results-publish: %v. %s\n", err, note)
 	return e.ExitCode(err)
 }
 
@@ -70,9 +75,11 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer, look
 			return runSelect(ctx, args[1:], stdout, stderr, lookup, now)
 		case "publish":
 			return runPublish(ctx, args[1:], stderr, lookup, now, open)
+		case "publish-validation":
+			return runPublishValidation(ctx, args[1:], stderr, lookup, open)
 		}
 	}
-	return e.New(e.CodeUsage, "nvkr-results-publish requires the select or publish subcommand")
+	return e.New(e.CodeUsage, "nvkr-results-publish requires the select, publish or publish-validation subcommand")
 }
 
 // selectionFlags registers the flags select and publish share: where the Run's

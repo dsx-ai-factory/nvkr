@@ -145,6 +145,19 @@ func PublishValidation(ctx context.Context, store ObjectStore, build ValidationB
 	return nil
 }
 
+// CheckValidationBuild makes every check PublishValidation makes before its first
+// write, with no store: the build's own fields, the dashboard and tab, the run
+// identity and, for a report, its digest, length, reading and rewrite. A caller
+// that opens a store only for a build that can be published calls it first, so a
+// refusal keeps its own code whatever opening the store would return.
+func CheckValidationBuild(ctx context.Context, build ValidationBuild) error {
+	if ctx == nil {
+		return e.New(e.CodeUsage, "checking a validation build requires context")
+	}
+	_, err := projectValidation(ctx, build)
+	return err
+}
+
 func projectValidation(ctx context.Context, b ValidationBuild) ([]object, error) {
 	if err := checkValidation(b); err != nil {
 		return nil, err

@@ -80,7 +80,11 @@ func CheckValidation(plan []byte, targetID string, result []byte) (checked Check
 		}
 	}
 	for _, path := range rule.null {
-		if decoded.Presence(path) != validation.Null {
+		switch decoded.Presence(path) {
+		case validation.Null:
+		case validation.Absent:
+			return CheckedValidation{}, e.New(e.CodeVerifyFailed, "the validation result omits a field its executor requires to be present and null")
+		default:
 			return CheckedValidation{}, e.New(e.CodeVerifyFailed, "the validation result sets a field its executor requires to be null")
 		}
 	}

@@ -106,6 +106,7 @@ func TestPublishValidationRefusesAReportBeforeAnyWrite(t *testing.T) {
 			build := validationOf()
 			build.Report = reportOf(passing)
 			tc.mutate(&build)
+			requireCode(t, resultspublish.CheckValidationBuild(t.Context(), build), e.CodeVerifyFailed)
 			store := newMemStore()
 			requireCode(t, resultspublish.PublishValidation(t.Context(), store, build), e.CodeVerifyFailed)
 			if len(store.calls) != 0 {
