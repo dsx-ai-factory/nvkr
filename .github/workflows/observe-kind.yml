@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+---
+name: Observation kind acceptance
+
+'on':
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'pkg/nvkr/observation/**'
+      - 'pkg/nvkr/internal/kubeprofile/**'
+      - 'pkg/nvkr/conformance/**'
+      - 'cmd/nvkr/observe*'
+      - 'cmd/nvkr/main.go'
+      - 'scripts/test-observe-kind.sh'
+      - '.github/workflows/observe-kind.yml'
+      - '.go-version'
+      - 'go.mod'
+      - 'go.sum'
+  push:
+    branches: [main]
+    paths:
+      - 'pkg/nvkr/observation/**'
+      - 'pkg/nvkr/internal/kubeprofile/**'
+      - 'pkg/nvkr/conformance/**'
+      - 'cmd/nvkr/observe*'
+      - 'cmd/nvkr/main.go'
+      - 'scripts/test-observe-kind.sh'
+      - '.github/workflows/observe-kind.yml'
+      - '.go-version'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: observe-kind-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  observe:
+    name: Live observation and controlled image change
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOMAXPROCS: '2'
+    steps:
+      - name: Check out the tested source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the exact repository Go toolchain
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Install the pinned kind client
+        run: go install sigs.k8s.io/kind@v0.31.0
+      - name: Run the same kind test used locally
+        run: bash scripts/test-observe-kind.sh
